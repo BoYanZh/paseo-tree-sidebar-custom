@@ -24,7 +24,7 @@ The public repository does not carry the private history. Its `main` is Atrium 0
    ```bash
    git fetch github
    C=$(git commit-tree "main^{tree}" -p github/main -m "Tree Sidebar <version>")
-   git push github "$C:refs/heads/main"
+   git push github "${C}:refs/heads/main"   # braces: zsh reads "$C:r" as a modifier
    git tag -a v<version> "$C" -m "Tree Sidebar <version>" && git push github v<version>
    ```
 

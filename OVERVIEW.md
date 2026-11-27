@@ -43,6 +43,7 @@ Requires Paseo 0.16.1 or later. Only the tree needs to be turned on (see above);
 - The toolbox uses the CLIs installed on the daemon host: `claude`, `codex` and `agy`. A missing CLI shows as not installed.
 - Worktree badges need `git` on the daemon host and are left out without it.
 - Usage cards need the extra account configured as a Paseo provider and logged in.
+- Tree Sidebar and Atrium cannot be enabled at the same time: both register the same usage source. To switch, install Tree Sidebar, choose it as the sidebar view, then disable Atrium.
 
 The sidebar, panes and toolbox are available in English, Korean, Japanese, Simplified Chinese, Spanish, French, Portuguese (Brazil), Russian and Arabic, following the app language.
 

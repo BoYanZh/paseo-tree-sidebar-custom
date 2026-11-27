@@ -7,6 +7,12 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-11-28
+
+### Fixed
+
+- The Simplified Chinese overview matches the English one again; it no longer describes the Paseo plugin manager that moved to Paseo's Settings → Plugins. Both overviews say Atrium and Tree Sidebar cannot be enabled together.
+
 ## [0.7.1] - 2026-11-28
 
 ### Changed

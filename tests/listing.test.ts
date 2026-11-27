@@ -141,3 +141,15 @@ test("#anchor links into markdown files point at an existing heading", () => {
   }
   assert.deepEqual(problems, []);
 });
+
+// The Paseo plugin manager moved to Paseo's own Settings → Plugins. Overviews (in every language)
+// must not describe it, or its catalog and npm/git lookups, as Tree Sidebar features.
+test("overviews do not describe the removed Paseo plugin manager", () => {
+  const removed = [/plugins\.paseo\.sh/, /registry\.npmjs\.org/, /git ls-remote/, /`plugin (?:ls|add|update|enable|disable|remove)`/];
+  const problems: string[] = [];
+  for (const name of overviews) {
+    const text = readFileSync(join(root, name), "utf8");
+    for (const pattern of removed) if (pattern.test(text)) problems.push(`${name}: ${pattern}`);
+  }
+  assert.deepEqual(problems, []);
+});

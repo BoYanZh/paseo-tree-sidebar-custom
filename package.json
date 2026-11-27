@@ -1,6 +1,6 @@
 {
   "name": "tree-sidebar",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "description": "A tree sidebar for Paseo: sub-agents nest under the agent that started them, even across projects and worktrees.",
   "license": "MIT",
