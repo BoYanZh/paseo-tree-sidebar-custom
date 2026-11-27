@@ -1,14 +1,19 @@
-Atrium 面向在 Paseo 中同时运行多个代理的用户。子代理嵌套显示在启动它们的代理之下，它们的聊天可以并排放在同一个屏幕上。Atrium 还会显示你的其他 Claude 和 Codex 账号的用量，它的 `/mcp` 和 `/plugins` 屏幕适用于所有代理 CLI。
+树状侧栏 面向在 Paseo 中同时运行多个代理的用户。子代理嵌套显示在启动它们的代理之下，它们的聊天可以并排放在同一个屏幕上。树状侧栏 还会显示你的其他 Claude 和 Codex 账号的用量，它的 `/mcp` 和 `/plugins` 屏幕适用于所有代理 CLI。
 
 ## 代理树侧边栏
 
-在“设置 → 侧边栏 → 侧边栏视图”中选择 Atrium 即可启用。子代理按任意层级显示在启动它们的代理之下，即使它们运行在各自的 worktree 工作区中也一样。每一行会显示提供方，以及代理是在运行、等待权限确认还是已失败。
+在“设置 → 侧边栏 → 侧边栏视图”中选择树状侧栏（Tree Sidebar）即可启用。以血缘为主：子代理按任意层级显示在启动它们的代理之下，即使它们运行在别的 worktree 或别的项目里。每一行会显示提供方，以及代理是在运行、等待权限确认还是已失败。
 
+- 工作区行代表其中的第一个代理；同一工作区里其他顶层代理各占一行。行上会显示该工作区打开的终端和脚本数量（点一下即可打开），以及它的改动统计。
+- 如果一个项目的会话挂在另一个项目的代理下面，这个项目会显示一行指引（“2 个会话在 acme-web · Ship the checkout redesign”）。点它会跳到那个代理的行并短暂高亮；点它的箭头可以展开列出这些会话。
+- 没有任何代理认领的空工作区，会收进项目末尾的“空闲工作区”分组，分组的展开状态会被记住。
 - worktree 徽标显示每个会话所在的 `git worktree` 和分支，每个 worktree 对应一种颜色。
 - 拖动项目和会话即可设置自己的顺序，所有客户端都会按这个顺序显示。在手机上，请改为长按项目标题。
-- 可以重命名工作区；名称会保存为它的 Paseo 标题，因此所有客户端都会显示新名称。
-- 可以从 Paseo 中移除项目：项目的会话会被归档，文件仍保留在磁盘上。归档会话时，如果其工作区中没有其他会话在运行，该工作区也会一并归档。
-- 不属于任何项目的聊天放在固定于底部的“通用”分组中。
+- 重命名一行时，名字会同时写成工作区的 Paseo 标题和代理名，所以 Paseo 的标签页也一致。其他主机上的代理保留原名（只有插件所在主机能改代理名）。Custom Title 插件写入 AI 标题时，该行的代理也会改成这个名字。
+- 置顶一行会把它的代理固定在置顶分组里。
+- 归档一行只归档代理，工作区保留。“清理 worktree”会在确认后移除工作区及其 worktree 文件夹；其中有东西在运行时不可用。
+- “隐藏”只让树状侧栏不再显示某个项目，可在“已隐藏的项目”中恢复，Paseo 里什么都不变。“从 Paseo 移除”（仅限插件所在主机的项目）会归档项目的会话（运行中的会停止）、关闭终端，并从 Paseo 中移除这个项目；磁盘上的文件夹和文件保留。
+- 不属于任何项目的聊天放在固定于底部的“通用”分组中。在网页和桌面端，折叠的行和分组在重新加载后保持折叠。
 
 ## 分屏
 
@@ -20,7 +25,7 @@ Atrium 面向在 Paseo 中同时运行多个代理的用户。子代理嵌套显
 
 ## 其他账号的用量
 
-Paseo 的用量面板涵盖你的默认 Claude 和 Codex 账号。对于每个配置为 Paseo 提供方的其他账号，Atrium 会增加一张卡片，例如一个扩展 `claude` 并使用自己的 `CLAUDE_CONFIG_DIR` 的自定义提供方。卡片显示套餐、5 小时额度、每周额度和按模型划分的额度及其重置时间，以及本地统计的 token 总量。更多细节见[用量监控说明](https://github.com/Mr-DooSun/atrium/blob/main/docs/usage-monitor.md)。
+Paseo 的用量面板涵盖你的默认 Claude 和 Codex 账号。对于每个配置为 Paseo 提供方的其他账号，树状侧栏 会增加一张卡片，例如一个扩展 `claude` 并使用自己的 `CLAUDE_CONFIG_DIR` 的自定义提供方。卡片显示套餐、5 小时额度、每周额度和按模型划分的额度及其重置时间，以及本地统计的 token 总量。更多细节见[用量监控说明](docs/usage-monitor.md)。
 
 ## MCP 与插件工具箱
 
@@ -43,7 +48,7 @@ Paseo 的用量面板涵盖你的默认 Claude 和 Codex 账号。对于每个�
 
 ## 数据访问与限制
 
-Atrium 运行在守护进程所在的主机上，使用你的用户权限。它不会向作者发送任何数据，也不收集遥测数据。账号邮箱会显示在用量卡片和工具箱中。MCP 的环境变量值和请求头不会发送给应用，工具箱还会对命令输出中出现的令牌和其他机密信息做遮盖处理。
+树状侧栏 运行在守护进程所在的主机上，使用你的用户权限。它不会向作者发送任何数据，也不收集遥测数据。账号邮箱会显示在用量卡片和工具箱中。MCP 的环境变量值和请求头不会发送给应用，工具箱还会对命令输出中出现的令牌和其他机密信息做遮盖处理。
 
 **插件发出的网络请求**
 
@@ -56,7 +61,7 @@ Atrium 运行在守护进程所在的主机上，使用你的用户权限。它�
 
 - 各配置自己的 CLI，使用该配置的环境：`claude`（`auth status`、`mcp`、`plugin`、`plugin marketplace`）、`codex`（`login status`、`mcp`、`plugin`、`plugin marketplace`）和 `agy`（`--version`、`plugin`）。列表查询在打开屏幕时运行；更改仅在你确认后运行。这些 CLI 可能会访问它们自己的服务，例如检查 MCP 服务器或下载插件。
 - 插件更改：`claude plugin install`、`uninstall`、`enable`、`disable` 和 `update`（用 `-s` 指定范围；市场尚未添加时用 `--marketplace`），以及 `claude plugin marketplace add`、`remove` 和 `update`；`codex plugin add` 和 `remove`，以及 `codex plugin marketplace add`、`remove` 和 `upgrade`；`agy plugin install`、`uninstall`、`enable` 和 `disable`。
-- Paseo CLI 的 `project ls` 和 `project delete`，以及它的 `plugin ls`、`plugin add`、`plugin update`（也可带 `--check`）、`plugin enable`、`plugin disable` 和 `plugin remove` 子命令。当守护进程设置了 `PASEO_HOME` 时，会用它传入 `--home`，使命令作用于这个守护进程；否则使用 CLI 的默认 home。git 和 npm 来源由 Paseo CLI 获取。
+- Paseo CLI 的 `agent update --name`（重命名一行或收到 AI 标题时）和 `project delete`（仅在你确认“从 Paseo 移除”之后），以及它的 `plugin ls`、`plugin add`、`plugin update`（也可带 `--check`）、`plugin enable`、`plugin disable` 和 `plugin remove` 子命令。当守护进程设置了 `PASEO_HOME` 时，会用它传入 `--home`，使命令作用于这个守护进程；否则使用 CLI 的默认 home。git 和 npm 来源由 Paseo CLI 获取。
 - 当从 git 安装 Paseo 插件且指定了分支、标签或未指定 ref 时，会对输入的仓库运行 `git ls-remote`（关闭终端提示），将其解析为单个提交，供预览使用。
 - 在每个会话的文件夹中运行只读的 `git`（`rev-parse`、`worktree list`、`symbolic-ref`、`for-each-ref`），用于 worktree 徽标和默认分支。它针对会话所在的文件夹运行，不受为守护进程设置的 `GIT_DIR` 等类似变量影响，每个文件夹的结果会复用几秒钟。
 - 在 macOS 上，使用 `/usr/bin/security find-generic-password` 从钥匙串读取其他 Claude 账号的登录信息。
@@ -72,11 +77,11 @@ Atrium 运行在守护进程所在的主机上，使用你的用户权限。它�
 
 **写入的文件**
 
-- `~/.paseo/atrium/project-order.json`（或 `$PASEO_HOME` 下的对应位置），用于保存项目和会话的顺序。如果它尚不存在，会把早期版本保存在同一文件夹 `nested-agents/project-order.json` 中的顺序复制过来一次；旧文件只读取，不会删除。
+- `~/.paseo/tree-sidebar/project-order.json`（或 `$PASEO_HOME` 下的对应位置），用于保存项目和会话的顺序。如果它尚不存在，会把同一 daemon 目录下旧名字保存的顺序（先找 `atrium/`，再找 `nested-agents/`）复制过来一次；旧文件只读取，不会删除。
 - `~/.paseo-chat` 文件夹，用于“通用”聊天。
 - Antigravity 的 `~/.gemini/config/mcp_config.json` 或 `<project>/.agents/mcp_config.json`，仅在你添加或移除 Antigravity MCP 服务器时写入。
 
-**确认插件更改时由各 CLI 写入的文件**（Atrium 不会编辑这些文件）
+**确认插件更改时由各 CLI 写入的文件**（树状侧栏 不会编辑这些文件）
 
 - Claude Code：user 范围会修改该配置的配置目录中的 `settings.json`，project 范围会修改聊天文件夹中的 `.claude/settings.json`，local 范围会修改其 `.claude/settings.local.json`。从尚未添加的市场安装时，还会把该市场添加到该配置的用户设置中。插件文件存放在该配置的配置目录下的 `plugins` 中。
 - Paseo：git 和 npm 插件存放在守护进程 home 下的插件存储中；本地文件夹则直接使用其所在位置。

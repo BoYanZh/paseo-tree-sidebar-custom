@@ -451,7 +451,7 @@ function LiveBody({
   const lost = live.status === "error" || live.status === "closed";
   const liveError = live.status === "error" ? live.error : null;
   useEffect(() => {
-    if (liveError) console.warn(`[atrium] chat pane ${agent.id}: live updates stopped`, liveError);
+    if (liveError) console.warn(`[tree-sidebar] chat pane ${agent.id}: live updates stopped`, liveError);
   }, [liveError, agent.id]);
   const timelineError = timeline?.error ?? null;
   const banner = errorBanner(lost, timelineError, (timeline?.items.length ?? 0) > 0);
@@ -473,7 +473,7 @@ function LiveBody({
     return () => clearTimeout(timer);
   }, [hostStatus, banner, onRetry]);
   useEffect(() => {
-    if (timelineError) console.warn(`[atrium] chat pane ${agent.id}: timeline error: ${timelineError}`);
+    if (timelineError) console.warn(`[tree-sidebar] chat pane ${agent.id}: timeline error: ${timelineError}`);
   }, [timelineError, agent.id]);
 
   const fetchOlder = useRpc(chatOlder);
@@ -498,7 +498,7 @@ function LiveBody({
         // Dropped if a snapshot replaced the rows while the page was in flight.
         .then((page) => setState((s) => applyOlder(s, agent.id, tl.epoch, page, oldest.seq)))
         .catch((error: unknown) => {
-          console.warn(`[atrium] chat pane ${agent.id}: older messages failed`, error);
+          console.warn(`[tree-sidebar] chat pane ${agent.id}: older messages failed`, error);
           setOlderFailed(true);
         })
         .finally(() => {
@@ -689,11 +689,11 @@ function Composer({
           onHostRefused();
           return;
         }
-        console.warn(`[atrium] chat pane ${agent.id}: send refused (${answer.error.code}): ${answer.error.message}`);
+        console.warn(`[tree-sidebar] chat pane ${agent.id}: send refused (${answer.error.code}): ${answer.error.message}`);
         toast.error(t("sendFailed"));
       })
       .catch((error: unknown) => {
-        console.warn(`[atrium] chat pane ${agent.id}: send failed`, error);
+        console.warn(`[tree-sidebar] chat pane ${agent.id}: send failed`, error);
         const reason = unavailableReason(error);
         if (reason) onUnavailable(reason);
         else toast.error(t("sendFailed"));

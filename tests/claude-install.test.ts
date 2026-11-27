@@ -18,7 +18,7 @@ const calls = async (): Promise<string[][]> =>
 const mutations = async () => (await calls()).filter((args) => !args.includes("list"));
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), "atrium-claude-install-"));
+  dir = await mkdtemp(join(tmpdir(), "tree-sidebar-claude-install-"));
   log = join(dir, "calls.log");
   const command = join(dir, "claude-fixture");
   await writeFile(command, `#!/usr/bin/env node
@@ -298,7 +298,7 @@ else console.log(JSON.stringify(installed));
 test("one install recorded under a symlink and the real path shows once", async () => {
   const { symlink } = await import("node:fs/promises");
   const { parseInstalled } = await import("../server/adapters/claude/parsers.ts");
-  const real = await mkdtemp(join(tmpdir(), "atrium-claude-real-"));
+  const real = await mkdtemp(join(tmpdir(), "tree-sidebar-claude-real-"));
   const link = real + "-link";
   await symlink(real, link);
   try {

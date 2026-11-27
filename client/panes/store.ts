@@ -2,13 +2,10 @@
 // and mirrored to localStorage where the platform has it (web, Electron).
 import { useSyncExternalStore } from "react";
 import { clampPaneWidth, parsePaneWidths, parsePanes, serializePanes, type PaneRef } from "./layout";
+import { readMoving, type MaybeStorage } from "../legacy-storage";
 
-const STORAGE_KEY = "atrium.panes.v1";
-
-interface MaybeStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+const STORAGE_KEY = "tree-sidebar.panes.v1";
+const LEGACY_STORAGE_KEY = "atrium.panes.v1";
 
 function storage(): MaybeStorage | null {
   try {
@@ -21,7 +18,7 @@ function storage(): MaybeStorage | null {
 
 function readSaved(): string | null {
   try {
-    return storage()?.getItem(STORAGE_KEY) ?? null;
+    return readMoving(storage(), STORAGE_KEY, LEGACY_STORAGE_KEY);
   } catch {
     // Storage access can throw (blocked cookies, sandboxed frames): start empty.
     return null;

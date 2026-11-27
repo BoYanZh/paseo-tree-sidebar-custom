@@ -1,7 +1,7 @@
 // General: conversations that belong to no project. Paseo agents always run in a folder, so
 // they run in one scratch folder on the daemon (~/.paseo-chat). The section is pinned under the
 // tree, and the tree leaves that folder's workspaces out.
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -15,6 +15,7 @@ import {
   type AgentRef,
   type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
+import type { PluginAgentSnapshot, PluginProjectSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { ensureChatDir } from "../shared/chat/rpc";
 import { chatText } from "./chat-strings";
@@ -26,8 +27,10 @@ import { PanesButton, SessionMenu } from "./project-order";
 import { openInPanes } from "./panes/drop-bus";
 import { useCollapsed } from "./collapsed-store";
 
+const NEVER = () => false;
+
 /** The General section's key in the folded set; never a ref key. */
-const GENERAL_KEY = "atrium:general";
+const GENERAL_KEY = "tree-sidebar:general";
 
 /** Rows shown before "show more"; the list scrolls inside its own box past this. */
 const VISIBLE = 5;
@@ -45,7 +48,7 @@ export function useChatDir(): string | null {
   return query.data?.path ?? null;
 }
 
-export function ChatSection({
+export const ChatSection = memo(function ChatSection({
   view,
   p,
   chatDir,
@@ -63,14 +66,31 @@ export function ChatSection({
   const [expanded, setExpanded] = useState(false);
   const [starting, setStarting] = useState(false);
 
-  const project = useProjects({ where: (pr) => chatDir !== null && pr.rootPath === chatDir })[0] ?? null;
+  const whereProject = useCallback(
+    (pr: PluginProjectSnapshot) => chatDir !== null && pr.rootPath === chatDir,
+    [chatDir],
+  );
+  const whereWorkspace = useCallback(
+    (w: PluginWorkspaceSnapshot) => chatDir !== null && w.projectRootPath === chatDir && !w.archivingAt,
+    [chatDir],
+  );
+  const project = useProjects({ where: chatDir !== null ? whereProject : NEVER })[0] ?? null;
   const workspaces = useWorkspaces({
-    where: (w) => chatDir !== null && w.projectRootPath === chatDir && !w.archivingAt,
+    where: chatDir !== null ? whereWorkspace : NEVER,
   });
   const workspaceKeys = useMemo(() => new Set(workspaces.map((w) => w.key)), [workspaces]);
+  const hasChatWorkspaces = workspaceKeys.size > 0;
+  const whereAnyChatAgent = useCallback(
+    (a: PluginAgentSnapshot) => workspaceKeys.has(a.workspace.key) && !a.background,
+    [workspaceKeys],
+  );
+  const whereRootChatAgent = useCallback(
+    (a: PluginAgentSnapshot) => workspaceKeys.has(a.workspace.key) && !a.background && !a.parentAgent,
+    [workspaceKeys],
+  );
   // Every agent in the chat folder, sub-agents included, to tell which chats own their workspace.
   const byWorkspace = useAgents({
-    where: (a) => workspaceKeys.has(a.workspace.key) && !a.background,
+    where: hasChatWorkspaces ? whereAnyChatAgent : NEVER,
     groupBy: (a) => a.workspace.key,
   });
   const sharedWorkspaces = useMemo(
@@ -79,7 +99,7 @@ export function ChatSection({
   );
   // One conversation per root agent; sub-agents it starts open from its own tabs.
   const chats = useAgents({
-    where: (a) => workspaceKeys.has(a.workspace.key) && !a.background && !a.parentAgent,
+    where: hasChatWorkspaces ? whereRootChatAgent : NEVER,
     orderBy: ["lastActivityAt", "desc"],
   });
 
@@ -182,9 +202,9 @@ export function ChatSection({
       ) : null}
     </View>
   );
-}
+});
 
-function ChatRow({
+const ChatRow = memo(function ChatRow({
   reference,
   sharedWorkspaces,
   view,
@@ -224,7 +244,7 @@ function ChatRow({
   const active = view.active.agent?.key === reference.key;
   const bucket = agentBucket(agent);
   const canArchive = !isAgentTurnActive(agent.status);
-  const openPanes = () => openInPanes({ kind: "atrium.session", agent: reference, title: agent.label });
+  const openPanes = () => openInPanes({ kind: "tree-sidebar.session", agent: reference, title: agent.label });
   return (
     <>
       {/* Long press (compact layouts have no hover) offers the same actions as the hover buttons. */}
@@ -286,4 +306,4 @@ function ChatRow({
       </Pressable>
     </>
   );
-}
+});

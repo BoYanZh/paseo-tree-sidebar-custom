@@ -48,7 +48,7 @@ describe("project.worktrees handler and the host id", () => {
   };
 
   before(() => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "atrium-project-host-")));
+    root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-project-host-")));
     home = join(root, "home");
     mkdirSync(home);
     process.env.PASEO_HOME = home;

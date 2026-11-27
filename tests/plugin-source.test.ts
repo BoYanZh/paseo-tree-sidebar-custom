@@ -70,7 +70,7 @@ test("npm names and versions: bad names and ranges are rejected, exact versions 
 });
 
 test("local directories must be absolute, existing directories", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "atrium-source-"));
+  const dir = await mkdtemp(join(tmpdir(), "tree-sidebar-source-"));
   t.after(() => rm(dir, { recursive: true }));
   await writeFile(join(dir, "file.txt"), "x");
   const relative = await checkLocalDir("relative/dir");
@@ -86,7 +86,7 @@ test("local directories must be absolute, existing directories", async (t) => {
 });
 
 test("marketplace sources: owner/repo, https URL or absolute path only", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "atrium-market-"));
+  const dir = await mkdtemp(join(tmpdir(), "tree-sidebar-market-"));
   t.after(() => rm(dir, { recursive: true }));
   const manifest = join(dir, "marketplace.json");
   await writeFile(manifest, "{}");
@@ -119,7 +119,7 @@ test("safeHttpsUrl keeps only credential-free https URLs", () => {
 });
 
 test("antigravity direct install rejects invalid sources before running anything", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "atrium-agy-"));
+  const dir = await mkdtemp(join(tmpdir(), "tree-sidebar-agy-"));
   t.after(() => rm(dir, { recursive: true }));
   const profile = { command: "/example/agy-not-run", args: [], env: {}, id: "agy", configHome: null };
   for (const [source, reason] of [

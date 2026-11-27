@@ -1,16 +1,16 @@
 {
-  "name": "atrium",
-  "version": "0.6.0",
+  "name": "tree-sidebar",
+  "version": "0.7.0",
   "private": true,
-  "description": "Run many Paseo agents without losing track: sub-agents nest under their parent and chats open side by side.",
+  "description": "A tree sidebar for Paseo: sub-agents nest under the agent that started them, even across projects and worktrees.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mr-DooSun/atrium.git"
+    "url": "git+https://github.com/NightWatcher314/paseo-tree-sidebar.git"
   },
-  "homepage": "https://github.com/Mr-DooSun/atrium#readme",
+  "homepage": "https://github.com/NightWatcher314/paseo-tree-sidebar#readme",
   "bugs": {
-    "url": "https://github.com/Mr-DooSun/atrium/issues"
+    "url": "https://github.com/NightWatcher314/paseo-tree-sidebar/issues"
   },
   "files": [
     "paseo-plugin.json",
@@ -42,5 +42,14 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "type": "module"
+  "type": "module",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "sidebar",
+    "tree",
+    "sub-agent",
+    "nested",
+    "worktree"
+  ]
 }

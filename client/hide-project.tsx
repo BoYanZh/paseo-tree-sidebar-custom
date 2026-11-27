@@ -1,4 +1,4 @@
-// Hide a project from the Atrium sidebar, and show it again. Only this sidebar's view changes: the
+// Hide a project from Tree Sidebar, and show it again. Only this sidebar's view changes: the
 // Paseo project, its sessions and its files stay as they are, and Paseo's own sidebar still lists
 // it. The daemon keeps the hidden list with the project order (project.hide / project.unhide).
 //
@@ -7,9 +7,10 @@
 import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { useHosts, useProjects, useRpc, useTranslation, type ProjectRef } from "@getpaseo/plugin/client";
+import { useAgents, useHosts, useProjects, useRpc, useTranslation, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { hideProject, unhideProject, type HiddenProject } from "../shared/project-rpc";
+import { deleteProject, hideProject, unhideProject, type HiddenProject } from "../shared/project-rpc";
+import { useOwnHost } from "./own-host";
 import { ArchiveModal, type ArchiveState } from "./archive";
 import { ROW, type Palette } from "./look";
 import { PROJECT_ORDER_KEY, type Saved } from "./project-order";
@@ -72,8 +73,112 @@ export function useHideProject(reference: ProjectRef): HideProjectState {
   };
 }
 
+export interface DeleteProjectState extends HideProjectState {
+  /** False for a project on another host: the plugin's daemon removes only its own. */
+  available: boolean;
+}
+
+/** Removes the project from Paseo (sessions archived, project forgotten, folders kept), after asking. */
+export function useDeleteProject(reference: ProjectRef): DeleteProjectState {
+  const remove = useRpc(deleteProject);
+  const applyHidden = useApplyHidden();
+  const ownHost = useOwnHost();
+  const toast = useToast();
+  const { t } = useTranslation(sidebarText);
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const available = !!ownHost && reference.hostId === ownHost;
+  const confirm = useCallback(() => {
+    if (pending || !available) return;
+    setPending(true);
+    setError(null);
+    remove({ projectId: reference.id, hostId: reference.hostId })
+      .then(({ hiddenProjects }) => {
+        applyHidden(hiddenProjects);
+        setConfirming(false);
+        toast.show(t("removeProjectDone"));
+      })
+      .catch((failure: unknown) => {
+        setError(failure instanceof Error && failure.message ? failure.message : t("removeProjectFailed"));
+      })
+      .finally(() => setPending(false));
+  }, [remove, applyHidden, reference.id, reference.hostId, pending, available, toast, t]);
+  return {
+    available,
+    confirming,
+    pending,
+    error,
+    begin: useCallback(() => {
+      setError(null);
+      setConfirming(true);
+    }, []),
+    cancel: useCallback(() => setConfirming(false), []),
+    confirm,
+  };
+}
+
+/**
+ * Asks before removing: what goes (sessions, terminals, the project in Paseo), what stays (files),
+ * and how many sessions are running right now.
+ */
+export function DeleteProjectModal(props: {
+  name: string;
+  state: DeleteProjectState;
+  /** Whether a workspace key belongs to the project; counts its running sessions. */
+  inProject(workspaceKey: string): boolean;
+  p: Palette;
+}) {
+  if (!props.state.confirming) return null;
+  return <DeleteProjectModalInner {...props} />;
+}
+
+function DeleteProjectModalInner({
+  name,
+  state,
+  inProject,
+  p,
+}: {
+  name: string;
+  state: DeleteProjectState;
+  inProject(workspaceKey: string): boolean;
+  p: Palette;
+}) {
+  const { t } = useTranslation(sidebarText);
+  const running = useAgents({ where: (a) => a.status === "running" && inProject(a.workspace.key) }).length;
+  const lines = [t("removeProjectBody")];
+  if (running > 0) lines.push(t("removeProjectRunning", { n: running }));
+  return (
+    <ArchiveModal
+      state={state}
+      title={name}
+      warning={lines.map((line) => `• ${line}`).join("\n")}
+      error={state.error}
+      confirmHidden={false}
+      danger
+      p={p}
+      labels={{
+        heading: t("removeProjectTitle"),
+        icon: "Trash2",
+        confirm: t("removeProjectConfirm"),
+        pending: t("removingProject"),
+        cancel: t("cancel"),
+      }}
+    />
+  );
+}
+
 /** The confirmation: what hiding does and does not touch. */
-export function HideProjectModal({
+export function HideProjectModal(props: {
+  name: string;
+  state: HideProjectState;
+  p: Palette;
+}) {
+  if (!props.state.confirming) return null;
+  return <HideProjectModalInner {...props} />;
+}
+
+function HideProjectModalInner({
   name,
   state,
   p,

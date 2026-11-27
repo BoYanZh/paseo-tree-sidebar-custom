@@ -31,7 +31,7 @@ test("run: a non-zero exit code is reported with its output", async () => {
 });
 
 test("run: a missing command yields spawnError and no code, never a rejection", async () => {
-  const r = await run("atrium-definitely-not-installed-xyz", ["--version"]);
+  const r = await run("tree-sidebar-definitely-not-installed-xyz", ["--version"]);
   assert.equal(r.code, null);
   assert.ok(r.spawnError && /ENOENT/.test(r.spawnError), `spawnError: ${r.spawnError}`);
   assert.equal(r.timedOut, false);
@@ -112,7 +112,7 @@ test("run: cwd null or undefined uses the current directory", async () => {
 });
 
 test("run: a cwd that does not exist is a failure, not a throw", async () => {
-  const r = await run(node, ["-e", "1"], { cwd: join(tmpdir(), "atrium-no-such-dir-" + Date.now()) });
+  const r = await run(node, ["-e", "1"], { cwd: join(tmpdir(), "tree-sidebar-no-such-dir-" + Date.now()) });
   assert.equal(r.code, null);
   assert.ok(r.spawnError);
   assert.ok(failure(r));
@@ -133,16 +133,16 @@ test("run: a child that exits without reading a large stdin does not crash the h
 });
 
 test("run: env overrides apply, undefined removes a variable, NO_COLOR is set", async () => {
-  process.env.ATRIUM_EXEC_TEST_REMOVE = "present";
+  process.env.TREE_SIDEBAR_EXEC_TEST_REMOVE = "present";
   try {
     const r = await run(
       node,
-      ["-e", "process.stdout.write(JSON.stringify([process.env.ATRIUM_EXEC_TEST_SET ?? null, process.env.ATRIUM_EXEC_TEST_REMOVE ?? null, process.env.NO_COLOR ?? null]))"],
-      { env: { ATRIUM_EXEC_TEST_SET: "값 1", ATRIUM_EXEC_TEST_REMOVE: undefined } },
+      ["-e", "process.stdout.write(JSON.stringify([process.env.TREE_SIDEBAR_EXEC_TEST_SET ?? null, process.env.TREE_SIDEBAR_EXEC_TEST_REMOVE ?? null, process.env.NO_COLOR ?? null]))"],
+      { env: { TREE_SIDEBAR_EXEC_TEST_SET: "값 1", TREE_SIDEBAR_EXEC_TEST_REMOVE: undefined } },
     );
     assert.deepEqual(JSON.parse(r.stdout), ["값 1", null, "1"]);
   } finally {
-    delete process.env.ATRIUM_EXEC_TEST_REMOVE;
+    delete process.env.TREE_SIDEBAR_EXEC_TEST_REMOVE;
   }
 });
 

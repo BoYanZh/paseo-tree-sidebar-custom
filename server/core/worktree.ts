@@ -20,6 +20,69 @@ const GIT_CONFIG_ENV = new Set(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_C
 const gitLineEnding = process.platform === "win32" ? /\r?\n$/ : /\n$/;
 const cached = new Map<string, { info: WorktreeInfo; expiresAt: number }>();
 const inFlight = new Map<string, Promise<WorktreeInfo>>();
+const defaultBranchCache = new Map<string, { branch: string | null; expiresAt: number }>();
+const inFlightDefaultBranch = new Map<string, Promise<string | null>>();
+
+function putCache(key: string, info: WorktreeInfo, expiresAt: number): void {
+  cached.delete(key);
+  cached.set(key, { info, expiresAt });
+  if (cached.size > MAX_CACHE_ENTRIES) {
+    const oldest = cached.keys().next();
+    if (!oldest.done) cached.delete(oldest.value);
+  }
+}
+
+function getDefaultBranchCached(repoKey: string, cwd: string): Promise<string | null> {
+  const pending = inFlightDefaultBranch.get(repoKey);
+  if (pending) return pending;
+
+  const previous = defaultBranchCache.get(repoKey);
+  if (previous && previous.expiresAt > performance.now()) {
+    return Promise.resolve(previous.branch);
+  }
+  defaultBranchCache.delete(repoKey);
+
+  const lookup = findDefaultBranch(cwd)
+    .catch(() => null)
+    .then((branch) => {
+      if (inFlightDefaultBranch.get(repoKey) === lookup) {
+        inFlightDefaultBranch.delete(repoKey);
+        defaultBranchCache.set(repoKey, { branch, expiresAt: performance.now() + CACHE_TTL_MS });
+        if (defaultBranchCache.size > MAX_CACHE_ENTRIES) {
+          const oldest = defaultBranchCache.keys().next();
+          if (!oldest.done) defaultBranchCache.delete(oldest.value);
+        }
+      }
+      return branch;
+    });
+  inFlightDefaultBranch.set(repoKey, lookup);
+  return lookup;
+}
+
+function parseEntry(
+  entry: readonly string[],
+  worktreePath: string,
+  mainWorktreePath: string,
+  isMain: boolean,
+  defaultBranch: string | null,
+): WorktreeInfo {
+  if (entry.includes("bare")) return { kind: "none" };
+  const branch = entry.find((field) => field.startsWith(BRANCH_PREFIX));
+  const detached = entry.includes("detached");
+  const objectId = entry.find((field) => field.startsWith(HEAD_PREFIX))?.slice(HEAD_PREFIX.length);
+  if ((!branch && !detached) || !objectId) return { kind: "none" };
+
+  return {
+    kind: "git",
+    worktreePath,
+    mainWorktreePath,
+    isMain,
+    branch: detached ? null : (branch?.slice(BRANCH_PREFIX.length) ?? null),
+    defaultBranch,
+    head: /^0+$/.test(objectId) ? null : objectId.slice(0, 7),
+    detached,
+  };
+}
 
 function git(cwd: string, ...args: string[]) {
   // Discover the repository from cwd even when the daemon was launched by Git or a hook.
@@ -108,21 +171,41 @@ async function inspectWorktree(cwd: string): Promise<WorktreeInfo> {
   const mainWorktreePath = isMain ? worktreePath : mainPath;
   if (mainWorktreePath === null) return { kind: "none" };
 
-  const branch = current.find((field) => field.startsWith(BRANCH_PREFIX));
-  const detached = current.includes("detached");
-  const objectId = current.find((field) => field.startsWith(HEAD_PREFIX))?.slice(HEAD_PREFIX.length);
-  if ((!branch && !detached) || !objectId) return { kind: "none" };
+  const repoKey = mainPath ?? mainWorktreePath;
+  const defaultBranch = await getDefaultBranchCached(repoKey, cwd);
+  const info = parseEntry(current, worktreePath, mainWorktreePath, isMain, defaultBranch);
+  if (info.kind !== "git") return info;
 
-  return {
-    kind: "git",
-    worktreePath,
-    mainWorktreePath,
-    isMain,
-    branch: detached ? null : (branch?.slice(BRANCH_PREFIX.length) ?? null),
-    defaultBranch: await findDefaultBranch(cwd),
-    head: /^0+$/.test(objectId) ? null : objectId.slice(0, 7),
-    detached,
-  };
+  // Warm sibling worktrees reported by the same `git worktree list` call so multi-worktree
+  // batches reuse one repo inspection without re-spawning Git per linked worktree.
+  if (mainPath !== null) {
+    const expiresAt = performance.now() + CACHE_TTL_MS;
+    for (const entry of entries) {
+      if (entry === current) continue;
+      if (!entry[0]?.startsWith(WORKTREE_PREFIX)) continue;
+      if (entry.includes("bare")) continue;
+      if (entry.some((field) => field === "prunable" || field.startsWith("prunable "))) continue;
+      const rawPath = entry[0].slice(WORKTREE_PREFIX.length);
+      if (!isAbsolute(rawPath)) continue;
+      let siblingKey: string;
+      try {
+        siblingKey = realpathSync.native(rawPath);
+      } catch {
+        continue;
+      }
+      if (siblingKey === cwd || inFlight.has(siblingKey)) continue;
+      const existing = cached.get(siblingKey);
+      if (existing && existing.expiresAt > performance.now()) continue;
+      const siblingIsMain = entry === mainEntry;
+      const siblingMainPath = siblingIsMain ? siblingKey : mainPath;
+      const siblingInfo = parseEntry(entry, siblingKey, siblingMainPath, siblingIsMain, defaultBranch);
+      if (siblingInfo.kind === "git") {
+        putCache(siblingKey, siblingInfo, expiresAt);
+      }
+    }
+  }
+
+  return info;
 }
 
 export function getWorktreeInfo(cwd: string): Promise<WorktreeInfo> {
@@ -151,11 +234,7 @@ export function getWorktreeInfo(cwd: string): Promise<WorktreeInfo> {
       // Clearing the cache also invalidates lookups that were already running.
       if (inFlight.get(key) === lookup) {
         inFlight.delete(key);
-        cached.set(key, { info, expiresAt: performance.now() + CACHE_TTL_MS });
-        if (cached.size > MAX_CACHE_ENTRIES) {
-          const oldest = cached.keys().next();
-          if (!oldest.done) cached.delete(oldest.value);
-        }
+        putCache(key, info, performance.now() + CACHE_TTL_MS);
       }
       return info;
     });
@@ -166,4 +245,6 @@ export function getWorktreeInfo(cwd: string): Promise<WorktreeInfo> {
 export function clearWorktreeCache(): void {
   cached.clear();
   inFlight.clear();
+  defaultBranchCache.clear();
+  inFlightDefaultBranch.clear();
 }

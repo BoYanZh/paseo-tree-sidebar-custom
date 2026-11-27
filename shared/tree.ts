@@ -1,9 +1,15 @@
 // Pure tree building: no React, no Paseo runtime. Keys are entity ref keys.
 //
 // Depth means parentage and nothing else: an agent sits directly under the agent that started
-// it, wherever it runs inside the same project; a parent in another project makes it a root of its own. Where it runs (a worktree workspace) is an attribute of its row, not a
-// level of the tree. Top-level rows are workspaces whose agents have no parent, as in Paseo's
-// own sidebar.
+// it, wherever it runs, even in another project: a session started from another project's session
+// sits under that session, and its own project shows a pointer to it instead. Where it runs (a
+// worktree workspace) is an attribute of its row, not a level of the tree.
+//
+// Every row is an agent. The first root agent of a workspace is drawn as a workspace node with
+// `agentKey` set, so its row also carries what Paseo keeps per workspace (title, pin, diff,
+// worktree); further root agents in the same workspace are plain agent rows beside it. The only
+// rows that are not agents are workspaces with none: under the agent that created them, or else in
+// their project's idle group.
 
 export interface TreeInput {
   /** Workspace keys in display order. */
@@ -21,7 +27,7 @@ export type TreeNode =
   | {
       readonly kind: "workspace";
       readonly key: string;
-      /** Set when the workspace has exactly one root agent; its row stands for that agent. */
+      /** The agent the row stands for; null for a workspace with no agent (an empty row). */
       readonly agentKey: string | null;
       readonly children: readonly TreeNode[];
     }
@@ -33,12 +39,30 @@ export type TreeNode =
        * number for the whole worktree, so only this agent's row carries it.
        */
       readonly ownsWorkspace: boolean;
+      /** The project the agent runs in, set only when it differs from its parent's. */
+      readonly foreignProject?: string | null;
       readonly children: readonly TreeNode[];
     };
 
 export interface ProjectTree {
   readonly projectKey: string;
   readonly roots: readonly TreeNode[];
+  /** Sessions of this project drawn under a root that lives in another project. */
+  readonly pointers?: readonly TreePointer[];
+  /** Empty workspace rows no agent claims, drawn in a collapsible group after the rest. */
+  readonly idle?: readonly TreeNode[];
+}
+
+/** One row standing for this project's sessions that sit under another project's root row. */
+export interface TreePointer {
+  readonly key: string;
+  /** The project whose block holds the root row. */
+  readonly rootProject: string;
+  /** The top-level row they sit under, and the agent it stands for when it has one. */
+  readonly rootKey: string;
+  readonly rootAgent: string | null;
+  /** This project's agents under that root, in tree order (empty workspaces are not counted). */
+  readonly agents: readonly string[];
 }
 
 export function buildTree(input: TreeInput): ProjectTree[] {
@@ -47,18 +71,12 @@ export function buildTree(input: TreeInput): ProjectTree[] {
   const projectOfWorkspace = (workspace: string | undefined) =>
     workspace ? (input.workspaceProject.get(workspace) ?? null) : null;
   const projectOfAgent = (agent: string) => projectOfWorkspace(agentWorkspace.get(agent));
-  const sameProject = (a: string, b: string) => {
-    const pa = projectOfAgent(a);
-    return pa !== null && pa === projectOfAgent(b);
-  };
 
   // Parent links that point at a known agent, with cycles cut.
   const parentOf = new Map<string, string>();
   for (const agent of known) {
     const parent = agentParent.get(agent) ?? null;
-    // Parentage only counts inside one project: an agent started from another project's session
-    // is a root of its own project, so every project shows its own sessions.
-    if (parent && known.has(parent) && parent !== agent && sameProject(agent, parent)) parentOf.set(agent, parent);
+    if (parent && known.has(parent) && parent !== agent) parentOf.set(agent, parent);
   }
   for (const agent of known) {
     const seen = new Set<string>([agent]);
@@ -91,7 +109,7 @@ export function buildTree(input: TreeInput): ProjectTree[] {
   for (const workspace of workspaces) {
     if (agentCount.has(workspace)) continue;
     const creator = workspaceParentAgent.get(workspace) ?? null;
-    if (creator && known.has(creator) && projectOfWorkspace(workspace) === projectOfAgent(creator)) {
+    if (creator && known.has(creator)) {
       push(emptyCreated, creator, workspace);
       placedUnderAgent.add(workspace);
     }
@@ -108,8 +126,16 @@ export function buildTree(input: TreeInput): ProjectTree[] {
     kind: "agent",
     key: agent,
     ownsWorkspace: firstInWorkspace.get(agentWorkspace.get(agent)!) === agent,
+    foreignProject: foreignProjectOf(agent),
     children: childrenOfAgent(agent),
   });
+
+  function foreignProjectOf(agent: string): string | null {
+    const parent = parentOf.get(agent);
+    if (!parent) return null;
+    const own = projectOfAgent(agent);
+    return own !== null && own !== projectOfAgent(parent) ? own : null;
+  }
 
   // Siblings that share a workspace sit together, in order of that workspace's first sibling.
   function groupByWorkspace(siblings: readonly string[]): string[] {
@@ -131,21 +157,17 @@ export function buildTree(input: TreeInput): ProjectTree[] {
   }
 
   function workspaceNode(workspace: string): TreeNode {
-    const roots = rootAgentsOf.get(workspace) ?? [];
-    if (roots.length === 1) {
-      return {
-        kind: "workspace",
-        key: workspace,
-        agentKey: roots[0],
-        children: childrenOfAgent(roots[0]),
-      };
-    }
-    return {
-      kind: "workspace",
-      key: workspace,
-      agentKey: null,
-      children: groupByWorkspace(roots).map(agentNode),
-    };
+    return workspaceRows(workspace)[0];
+  }
+
+  /** The workspace's first root agent carries the workspace; any others sit beside it. */
+  function workspaceRows(workspace: string): TreeNode[] {
+    const [first, ...rest] = rootAgentsOf.get(workspace) ?? [];
+    if (first === undefined) return [{ kind: "workspace", key: workspace, agentKey: null, children: [] }];
+    return [
+      { kind: "workspace", key: workspace, agentKey: first, children: childrenOfAgent(first) },
+      ...rest.map(agentNode),
+    ];
   }
 
   // Top level: workspaces holding a root agent, or holding nothing and claimed by no agent.
@@ -158,49 +180,51 @@ export function buildTree(input: TreeInput): ProjectTree[] {
     const project = input.workspaceProject.get(workspace);
     if (project) push(byProject, project, workspace);
   }
-  return [...byProject].map(([projectKey, roots]) => ({
-    projectKey,
-    roots: roots.map(workspaceNode),
-  }));
+  const blocks = new Map<string, { roots: TreeNode[]; pointers: TreePointer[]; idle: TreeNode[] }>();
+  const blockOf = (project: string) => {
+    let block = blocks.get(project);
+    if (!block) blocks.set(project, (block = { roots: [], pointers: [], idle: [] }));
+    return block;
+  };
+  for (const [project, keys] of byProject) {
+    const block = blockOf(project);
+    for (const key of keys) {
+      if (agentCount.has(key)) block.roots.push(...workspaceRows(key));
+      else block.idle.push(workspaceNode(key));
+    }
+  }
+  // Pointers: per root row, this project's agents found anywhere under it, when it lives elsewhere.
+  for (const rootProject of byProject.keys()) {
+    for (const root of blocks.get(rootProject)!.roots) {
+      const found = new Map<string, string[]>();
+      const walk = (nodes: readonly TreeNode[]) => {
+        for (const n of nodes) {
+          if (n.kind === "agent") {
+            const project = projectOfAgent(n.key);
+            if (project && project !== rootProject) push(found, project, n.key);
+          }
+          walk(n.children);
+        }
+      };
+      walk(root.kind === "agent" ? [root] : root.children);
+      for (const [project, agents] of found) {
+        blockOf(project).pointers.push({
+          key: `pointer:${root.key}`,
+          rootProject,
+          rootKey: root.key,
+          rootAgent: root.kind === "workspace" ? root.agentKey : root.key,
+          agents,
+        });
+      }
+    }
+  }
+  return [...blocks].map(([projectKey, block]) => ({ projectKey, ...block }));
 }
 
 function push(map: Map<string, string[]>, key: string, value: string) {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
-}
-
-/**
- * Workspaces left with no agent once `node`'s row is archived: Paseo archives the row's agent
- * with everything under it, but the workspaces those agents ran in stay behind, empty. A
- * workspace counts when every agent in it (per `agentWorkspace`) is in the subtree; empty
- * workspaces placed under the subtree's agents count too. A workspace row's own workspace is
- * left out, since archiving that row already archives it.
- */
-export function workspacesEmptiedBy(
-  node: TreeNode,
-  agentWorkspace: ReadonlyMap<string, string>,
-): string[] {
-  const agents = new Set<string>();
-  const candidates = new Set<string>();
-  const walk = (n: TreeNode, top: boolean) => {
-    if (n.kind === "agent") {
-      agents.add(n.key);
-      const workspace = agentWorkspace.get(n.key);
-      if (workspace) candidates.add(workspace);
-    } else {
-      if (!top) candidates.add(n.key);
-      if (n.agentKey) agents.add(n.agentKey);
-    }
-    for (const child of n.children) walk(child, false);
-  };
-  walk(node, true);
-  if (node.kind === "workspace") candidates.delete(node.key);
-  const occupied = new Set<string>();
-  for (const [agent, workspace] of agentWorkspace) {
-    if (!agents.has(agent)) occupied.add(workspace);
-  }
-  return [...candidates].filter((w) => !occupied.has(w));
 }
 
 /** How a row's worktree color bar meets its neighbours on screen; see `checkoutLanes`. */
@@ -284,4 +308,40 @@ export function branchesBelow(
   };
   for (const root of roots) walk(root);
   return result;
+}
+
+/** A project as `worktreeProjectAliases` needs it: its key, host and root folder. */
+export interface ProjectRoot {
+  readonly key: string;
+  readonly hostId: string;
+  readonly rootPath: string;
+}
+
+/**
+ * Projects Paseo opened on a linked Git worktree (a folder an agent made with `git worktree add`
+ * and then worked in), each mapped to the project of that worktree's main checkout on the same
+ * host. The sidebar draws such a project's sessions inside the main project, so one repository is
+ * one block and parentage inside it nests. `mainCheckoutOf` gives a folder's main checkout, or
+ * null when it is not a Git worktree or is not known yet. A project whose main checkout has no
+ * project of its own, or that is the main checkout, keeps its own block.
+ */
+export function worktreeProjectAliases(
+  projects: readonly ProjectRoot[],
+  mainCheckoutOf: (hostId: string, rootPath: string) => string | null,
+): Map<string, string> {
+  const at = (hostId: string, path: string) => `${hostId}\u0000${trimSlash(path)}`;
+  const byRoot = new Map<string, string>();
+  for (const p of projects) if (!byRoot.has(at(p.hostId, p.rootPath))) byRoot.set(at(p.hostId, p.rootPath), p.key);
+  const aliases = new Map<string, string>();
+  for (const p of projects) {
+    const main = mainCheckoutOf(p.hostId, p.rootPath);
+    if (!main || trimSlash(main) === trimSlash(p.rootPath)) continue;
+    const target = byRoot.get(at(p.hostId, main));
+    if (target && target !== p.key) aliases.set(p.key, target);
+  }
+  return aliases;
+}
+
+function trimSlash(path: string): string {
+  return path.length > 1 ? path.replace(/\/+$/u, "") : path;
 }

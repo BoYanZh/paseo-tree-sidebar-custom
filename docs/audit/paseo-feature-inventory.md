@@ -1,5 +1,7 @@
 # Atrium 기능 전수조사
 
+> Historical snapshot (2026-11-22) of Atrium 0.3.1, before the rename to Tree Sidebar and the lineage-first tree. Line references and behavior described here are out of date; see README and OVERVIEW for current behavior.
+
 2026-11-22 기준. Atrium 0.3.1의 `f4780b2` 소스와 Paseo 0.17.1을 대조했다. 마켓플레이스 등록 정보와 지원 하한은 `paseo-plugin.json`, 개발 SDK 핀은 `package.json`에 있으며 둘 다 0.16.1이다. 기능의 출시 이력과 현행 설명은 `CHANGELOG.md`, `README.md`, `OVERVIEW.md`를, 검증 환경은 `RELEASING.md`를 기준으로 삼았다.
 
 - GitHub의 최신 안정 릴리스는 2026-11-21 공개된 **v0.17.1**이다. 이 컴퓨터에서도 앱 번들의 버전, 번들 CLI의 `--version`, 실행 중인 데몬의 `daemonVersion`이 모두 **0.17.1**이었다. [릴리스](https://github.com/getpaseo/paseo/releases/tag/v0.17.1) · [태그 고정 변경 이력](https://github.com/getpaseo/paseo/blob/v0.17.1/CHANGELOG.md)

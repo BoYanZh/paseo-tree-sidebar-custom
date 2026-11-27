@@ -88,34 +88,34 @@ function resetCalls(): void {
 }
 
 before(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "atrium-worktree-edge-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-worktree-edge-")));
   fakeBin = join(root, "bin");
   mkdirSync(fakeBin);
   logFile = join(root, "git-calls.log");
   sleepFile = join(root, "git-sleep");
   failFile = join(root, "git-fail");
-  // ATRIUM_* names survive the module's GIT_* scrubbing. The sleep file holds a pattern: calls whose
+  // TREE_SIDEBAR_* names survive the module's GIT_* scrubbing. The sleep file holds a pattern: calls whose
   // arguments contain it hang until the module's timeout kills them. While the fail file exists,
   // every call answers "not a git repository" without starting the real Git (cheap bulk lookups).
   writeFileSync(
     join(fakeBin, "git"),
     [
       "#!/bin/sh",
-      'printf "%s\\t%s\\t%s\\t%s\\n" "$*" "${GIT_DIR-<unset>}" "${GIT_WORK_TREE-<unset>}" "${GIT_INDEX_FILE-<unset>}" >> "$ATRIUM_FAKE_LOG"',
-      'if [ -f "$ATRIUM_FAKE_FAIL" ]; then echo "fatal: not a git repository" >&2; exit 128; fi',
-      'if [ -f "$ATRIUM_FAKE_SLEEP" ]; then',
-      '  case "$*" in *"$(cat "$ATRIUM_FAKE_SLEEP")"*) sleep 30 ;; esac',
+      'printf "%s\\t%s\\t%s\\t%s\\n" "$*" "${GIT_DIR-<unset>}" "${GIT_WORK_TREE-<unset>}" "${GIT_INDEX_FILE-<unset>}" >> "$TREE_SIDEBAR_FAKE_LOG"',
+      'if [ -f "$TREE_SIDEBAR_FAKE_FAIL" ]; then echo "fatal: not a git repository" >&2; exit 128; fi',
+      'if [ -f "$TREE_SIDEBAR_FAKE_SLEEP" ]; then',
+      '  case "$*" in *"$(cat "$TREE_SIDEBAR_FAKE_SLEEP")"*) sleep 30 ;; esac',
       "fi",
-      'exec "$ATRIUM_REAL_GIT" "$@"',
+      'exec "$TREE_SIDEBAR_REAL_GIT" "$@"',
       "",
     ].join("\n"),
   );
   chmodSync(join(fakeBin, "git"), 0o755);
   process.env.PATH = `${fakeBin}:${process.env.PATH ?? ""}`;
-  process.env.ATRIUM_FAKE_LOG = logFile;
-  process.env.ATRIUM_FAKE_SLEEP = sleepFile;
-  process.env.ATRIUM_FAKE_FAIL = failFile;
-  process.env.ATRIUM_REAL_GIT = realGit;
+  process.env.TREE_SIDEBAR_FAKE_LOG = logFile;
+  process.env.TREE_SIDEBAR_FAKE_SLEEP = sleepFile;
+  process.env.TREE_SIDEBAR_FAKE_FAIL = failFile;
+  process.env.TREE_SIDEBAR_REAL_GIT = realGit;
   // The module's Git calls use the user's config otherwise; keep them hermetic.
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
@@ -481,6 +481,32 @@ describe("aliases share one lookup", () => {
     assert.deepEqual(output.worktrees["__proto__"], { kind: "none" });
     assert.deepEqual(output.worktrees.constructor, { kind: "none" });
     assert.equal(calls().filter((c) => c.args.includes("rev-parse --show-toplevel")).length, 1);
+  });
+
+  test("inspecting one worktree warms sibling worktrees in the same repo without extra Git calls", async () => {
+    const wtMain = join(root, "warm-main");
+    initRepo(wtMain);
+    const wtA = join(root, "warm-a");
+    const wtB = join(root, "warm-b");
+    git(wtMain, "worktree", "add", "-q", "-b", "feat/a", wtA);
+    git(wtMain, "worktree", "add", "-q", "-b", "feat/b", wtB);
+
+    resetCalls();
+    const mainInfo = asGit(await getWorktreeInfo(wtMain));
+    assert.equal(mainInfo.isMain, true);
+    assert.equal(mainInfo.branch, "main");
+
+    resetCalls();
+    const infoA = asGit(await getWorktreeInfo(wtA));
+    const infoB = asGit(await getWorktreeInfo(wtB));
+    assert.equal(calls().length, 0, "sibling worktrees were warmed from the main repo lookup");
+    assert.equal(infoA.isMain, false);
+    assert.equal(infoA.branch, "feat/a");
+    assert.equal(infoA.mainWorktreePath, realpathSync(wtMain));
+    assert.equal(infoA.defaultBranch, "main");
+    assert.equal(infoB.isMain, false);
+    assert.equal(infoB.branch, "feat/b");
+    assert.equal(infoB.mainWorktreePath, realpathSync(wtMain));
   });
 });
 

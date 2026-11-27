@@ -7,6 +7,32 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+### Renamed
+
+- New icon and listing images; the Atrium artwork is gone. Published from `github.com/NightWatcher314/paseo-tree-sidebar`.
+
+- Atrium is now **Tree Sidebar** (plugin id `tree-sidebar`), maintained separately from Mr-DooSun/atrium. Its files move to `$PASEO_HOME/tree-sidebar/`; project order and folded rows saved under `atrium/` (or the older `nested-agents/`) are copied over on first run and the old files are left in place. Pins (agent metadata), open panes and folded rows (browser storage) saved under `atrium.*` keys move to `tree-sidebar.*` keys the first time they are read, and the old keys are removed. To switch, install `tree-sidebar`, choose it under Settings → Sidebar → Sidebar view, then remove `atrium`.
+
+### Added
+
+- Lineage-first tree: sub-agents stay under the agent that started them across projects as well as worktrees. The project they run in gets a pointer row; pressing it jumps to the root row and highlights it, and its chevron lists the sessions.
+- Idle workspaces: empty workspaces no agent claims fold into a group at the end of their project, which remembers whether it is open.
+- Rows count their workspace's open terminals and scripts; press a count to open one.
+- Remove from Paseo in a project's menu (projects on this plugin's host): after a confirmation that counts running sessions, the project's sessions are archived, its terminals close and Paseo forgets the project. Files stay. Hide stays as the sidebar-only option.
+- A pointer row reads "1 in acme-web · …" instead of the ungrammatical "1 sessions in …".
+- When Custom Title writes an AI title to a workspace, the agent its row stands for takes the same name, so Paseo's tabs match the sidebar.
+- Session rows list what the session is running under them: provider sub-agents and workflows (Claude Code Agent/Task/Workflow, Codex sub-threads) and background work (shells, monitors, heartbeats). Rows appear while the work runs and disappear when it ends. A failed sub-agent stays, in red, until you open its session. Background shells can be stopped from the row's hover button or right-click menu. A folded row shows a running count instead, red when a sub-agent failed. Settings → Tree Sidebar adds "Show running background work and sub-agents" (on by default) and the number of running rows per session (extra items fold into one "N more running" row).
+- Known limit: Paseo does not yet let plugins list provider sub-agents, so a sub-agent that started before the sidebar loaded appears at its next status change. `docs/upstream-provider-subagents-pr.md` drafts the Paseo change that removes this limit; Tree Sidebar uses it automatically once available.
+
+### Changed
+
+- A workspace row stands for its first agent; other top-level agents in the workspace get their own rows, and each row shows one title. Rename sets the workspace title and the agent's name; pin pins the agent. Archiving an agent row no longer removes its workspace; "Clean up worktree" does that, after asking.
+- Renaming an agent on another host is unavailable (the plugin renames through its own host's CLI); for such a workspace row only the workspace title changes.
+- Terminal counts no longer re-render the whole sidebar, and a host whose terminal list fails no longer breaks the sidebar.
+- AI Rename appears only when a title plugin can answer it. On this daemon's sessions, the row menu, the rename dialog and the multi-select bar offer it only while Paseo plugins are on and Custom Title (`paseo-custom-title`) is enabled; sessions on other hosts still offer it, since Tree Sidebar cannot read their configuration. After a press Tree Sidebar waits up to 8 seconds for the title plugin to pick the request up and says "No title plugin answered" instead of claiming success when nothing did.
+
 ## [0.6.0] - 2026-11-23
 
 ### Added

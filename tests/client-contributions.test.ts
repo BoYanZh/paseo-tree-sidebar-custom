@@ -1,6 +1,6 @@
 // R-1: Paseo's app rejects a contribution whose id (or slash command name) is not /^[a-z][a-z0-9-]*$/
 // (packages/app/src/plugins/evaluate.ts requireId) and a throw there fails the whole client entry, so
-// no Atrium sidebar, panes or toolbox. The rule lives in the app, so this is our own copy of it, applied
+// no Tree Sidebar, panes or toolbox. The rule lives in the app, so this is our own copy of it, applied
 // to what the real registration code contributes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -51,6 +51,7 @@ function loadEntry(warnings: unknown[][] = []) {
     modules: {
       "./client/nested-sidebar": { NestedSidebar: () => null },
       "./client/sidebar-strings": { sidebarText: message },
+      "./client/sidebar/settings-screen": { SidebarSettingsScreen: () => null },
       "./client/toolbox": toolbox,
       "./client/panes": panes,
       "./client/worktree-badge-item": badge,
@@ -61,8 +62,8 @@ function loadEntry(warnings: unknown[][] = []) {
 
 describe("contributed ids follow the app's rule (R-1)", () => {
   test("the rule itself rejects what broke 0.3.x: dots, capitals, leading digits, underscores, empty", () => {
-    for (const bad of ["atrium.worktree", "Atrium", "1panes", "_x", "a_b", "", "a b", "a/b"]) assert.equal(APP_ID_RULE.test(bad), false, bad);
-    for (const ok of ["atrium", "panes-open-this", "toolbox-mcp", "worktree", "a1"]) assert.equal(APP_ID_RULE.test(ok), true, ok);
+    for (const bad of ["tree-sidebar.worktree", "TreeSidebar", "1panes", "_x", "a_b", "", "a b", "a/b"]) assert.equal(APP_ID_RULE.test(bad), false, bad);
+    for (const ok of ["tree-sidebar", "panes-open-this", "toolbox-mcp", "worktree", "a1"]) assert.equal(APP_ID_RULE.test(ok), true, ok);
   });
 
   test("every item, badge, screen, command and slash command the client contributes passes it, and none throws", () => {
@@ -78,7 +79,8 @@ describe("contributed ids follow the app's rule (R-1)", () => {
     const { client, contributions } = fakeClient();
     loadEntry()(client);
     const idsOf = (method: string) => contributions.filter((c) => c.method === method).map((c) => c.value).sort();
-    assert.deepEqual(idsOf("addSidebarView"), ["atrium"]);
+    assert.deepEqual(idsOf("addSidebarView"), ["tree-sidebar"]);
+    assert.deepEqual(idsOf("addSettingsScreen"), ["tree-sidebar-settings"]);
     assert.deepEqual(idsOf("addScreen"), ["mcp", "panes", "plugins"]);
     assert.deepEqual(idsOf("addSidebarHeaderItem"), ["panes"]);
     assert.deepEqual(idsOf("addSlashCommand"), ["mcp", "plugin", "plugins"]);
@@ -106,7 +108,7 @@ describe("contributed ids follow the app's rule (R-1)", () => {
   test("no contribution method outside the ones audited here slips in unchecked", () => {
     const { client, contributions } = fakeClient();
     loadEntry()(client);
-    const audited = new Set(["addSidebarView", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addWorkspaceRowBadgeItem", "addCommandCenterItem"]);
+    const audited = new Set(["addSidebarView", "addSettingsScreen", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addWorkspaceRowBadgeItem", "addCommandCenterItem"]);
     for (const { method } of contributions) assert.ok(audited.has(method), `${method} is new: check its id rule`);
   });
 });
@@ -120,7 +122,7 @@ describe("the optional worktree badge cannot take the client down (R-1, 6d13626)
     const kinds = new Set(contributions.map((c) => c.method));
     for (const kept of ["addSidebarView", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addCommandCenterItem"]) assert.ok(kinds.has(kept), kept);
     assert.equal(kinds.has("addWorkspaceRowBadgeItem"), false);
-    assert.equal(contributions.length, 12, "the sidebar, panes and toolbox contributions are all there");
+    assert.equal(contributions.length, 13, "the sidebar, settings, panes and toolbox contributions are all there");
     assert.ok(warnings.some((w) => String(w[0]).includes("worktree badge")), "logged, not thrown");
     assert.doesNotThrow(() => cleanup());
   });
@@ -128,7 +130,7 @@ describe("the optional worktree badge cannot take the client down (R-1, 6d13626)
   test("an invalid badge id alone would be refused by the host, and is swallowed the same way", () => {
     const { client, contributions } = fakeClient({ refuse: (method) => method === "addWorkspaceRowBadgeItem" });
     loadEntry()(client);
-    assert.ok(contributions.some((c) => c.method === "addSidebarView" && c.value === "atrium"));
+    assert.ok(contributions.some((c) => c.method === "addSidebarView" && c.value === "tree-sidebar"));
   });
 
   test("the other registrations are NOT shielded: an invalid id elsewhere still fails loudly", () => {

@@ -1,4 +1,4 @@
-// Which projects the Atrium sidebar shows, and where hidden ones keep their place (U-1). Pure: no
+// Which projects Tree Sidebar shows, and where hidden ones keep their place (U-1). Pure: no
 // React or react-native, so tests import it directly.
 import { legacyRoot } from "../shared/project-order";
 import { hiddenProjectKey, type HiddenProject } from "../shared/project-rpc";

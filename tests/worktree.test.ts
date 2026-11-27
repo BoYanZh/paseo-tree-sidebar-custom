@@ -51,7 +51,7 @@ let featureB: string;
 let detachedTree: string;
 
 before(() => {
-  root = mkdtempSync(join(tmpdir(), "atrium-worktree-"));
+  root = mkdtempSync(join(tmpdir(), "tree-sidebar-worktree-"));
   realRoot = realpathSync(root);
   main = join(root, "main repo");
   initRepo(main);

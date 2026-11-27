@@ -20,6 +20,21 @@ export const unhideProject = defineRpc({ name: "project.unhide", input: projectV
 /** @deprecated Use hideProject. Kept as a safe sidebar-hide alias for older clients. */
 export const removeProject = defineRpc({ name: "project.remove", input: projectVisibilityInputSchema, output: visibilityOutput });
 
+/**
+ * Removes the project from Paseo itself, as Paseo's own "Remove project" does: its sessions are
+ * archived (running ones stop), its terminals close and the project is forgotten. Folders on
+ * disk stay. Only projects on this plugin's own host; it also drops the project from the hidden list.
+ */
+export const deleteProject = defineRpc({
+  name: "project.delete",
+  input: z.object({ projectId: z.string().min(1), hostId: projectHostIdSchema }),
+  output: z.object({
+    ok: z.literal(true),
+    removedWorkspaces: z.number().int().nonnegative(),
+    hiddenProjects: z.array(hiddenProjectSchema),
+  }),
+});
+
 /** A host-scoped key; project ids alone can collide across connected hosts. */
 export const hiddenProjectKey = (hostId: string, projectId: string): string => JSON.stringify([hostId, projectId]);
 

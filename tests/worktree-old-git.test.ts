@@ -38,11 +38,11 @@ let prunable: string;
 const calls = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
 const listCalls = () => calls().filter((c) => c.includes("worktree list"));
 // The shim logs `$*`, which starts with `-C <cwd>`: the temp directory's random name can contain "-z"
-// (e.g. atrium-old-git-zQ1234), so look at the last argument, never anywhere in the line.
+// (e.g. tree-sidebar-old-git-zQ1234), so look at the last argument, never anywhere in the line.
 const triedZ = (call: string) => call.endsWith(" --porcelain -z");
 
 before(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "atrium-old-git-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-old-git-")));
   const bin = join(root, "bin");
   mkdirSync(bin);
   logFile = join(root, "calls.log");
@@ -52,23 +52,23 @@ before(() => {
     join(bin, "git"),
     [
       "#!/bin/sh",
-      'echo "$*" >> "$ATRIUM_SHIM_LOG"',
+      'echo "$*" >> "$TREE_SIDEBAR_SHIM_LOG"',
       'for a in "$@"; do',
       '  if [ "$a" = "-z" ]; then',
       "    echo \"error: unknown switch \\`z'\" >&2",
-      '    if [ "$(cat "$ATRIUM_SHIM_MODE" 2>/dev/null)" = "other" ]; then exit 1; fi',
+      '    if [ "$(cat "$TREE_SIDEBAR_SHIM_MODE" 2>/dev/null)" = "other" ]; then exit 1; fi',
       "    exit 129",
       "  fi",
       "done",
-      'exec "$ATRIUM_REAL_GIT" "$@"',
+      'exec "$TREE_SIDEBAR_REAL_GIT" "$@"',
       "",
     ].join("\n"),
   );
   chmodSync(join(bin, "git"), 0o755);
   process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
-  process.env.ATRIUM_SHIM_LOG = logFile;
-  process.env.ATRIUM_SHIM_MODE = modeFile;
-  process.env.ATRIUM_REAL_GIT = realGit;
+  process.env.TREE_SIDEBAR_SHIM_LOG = logFile;
+  process.env.TREE_SIDEBAR_SHIM_MODE = modeFile;
+  process.env.TREE_SIDEBAR_REAL_GIT = realGit;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 

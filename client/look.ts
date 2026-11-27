@@ -1,5 +1,6 @@
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import type { WorktreeInfo } from "../shared/project-rpc";
+import type { SelectionStyle } from "../shared/sidebar-settings";
 
 // Geometry and colors taken from Paseo's own sidebar (packages/app, sidebar-workspace-list,
 // sidebar-workspace-row-content, status-ring, identity-colors) so the plugin view reads as the
@@ -76,6 +77,13 @@ export interface Palette {
   hover: string;
   pressed: string;
   selected: string;
+  accent: string;
+  accentForeground: string;
+  accentTint: string;
+  accentTintStrong: string;
+  accentBorder: string;
+  warningTint: string;
+  dangerTint: string;
   running: string;
   warning: string;
   danger: string;
@@ -102,9 +110,30 @@ export function worktreeColor(p: Palette, worktreePath: string): string {
   return p.worktrees[(h >>> 0) % p.worktrees.length];
 }
 
+export function withAlpha(color: string, alpha: number): string {
+  const rgb = parseRgb(color);
+  if (!rgb) return color;
+  const clamped = Math.max(0, Math.min(1, alpha));
+  return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${clamped})`;
+}
+
+export function selectionColors(
+  p: Palette,
+  style: SelectionStyle,
+): { backgroundColor: string; borderColor: string; barColor: string | null } {
+  if (style === "accent-fill") {
+    return { backgroundColor: p.accentTintStrong, borderColor: p.accentBorder, barColor: null };
+  }
+  if (style === "neutral") {
+    return { backgroundColor: p.selected, borderColor: p.guide, barColor: p.foreground };
+  }
+  return { backgroundColor: p.accentTint, borderColor: "transparent", barColor: p.accent };
+}
+
 export function palette(c: Colors): Palette {
   const dark = isDark(c.surface0);
   const dot = dark ? DOT.dark : DOT.light;
+  const accent = c.accent || dot.running;
   return {
     background: c.surface0,
     foreground: c.foreground,
@@ -114,6 +143,13 @@ export function palette(c: Colors): Palette {
     hover: c.surface1,
     pressed: c.surface2,
     selected: c.surface2,
+    accent,
+    accentForeground: c.accentForeground || c.foreground,
+    accentTint: withAlpha(accent, dark ? 0.18 : 0.12),
+    accentTintStrong: withAlpha(accent, dark ? 0.28 : 0.18),
+    accentBorder: withAlpha(accent, dark ? 0.45 : 0.36),
+    warningTint: withAlpha(dot.warning, dark ? 0.2 : 0.14),
+    dangerTint: withAlpha(dot.danger, dark ? 0.2 : 0.14),
     running: dot.running,
     warning: dot.warning,
     danger: dot.danger,

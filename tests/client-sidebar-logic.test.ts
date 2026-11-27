@@ -8,6 +8,7 @@ import { createReact, loadClient, plain, textOf } from "./helpers/client-sandbox
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 import * as naming from "../client/workspace-naming.ts";
+import * as legacyStorage from "../client/legacy-storage.ts";
 const source = (file: string) => readFileSync(file, "utf8");
 const keep = (next: string[], previous: string[], hidden: string[]) => plain(keepHiddenSlots(next, previous, new Set(hidden)));
 
@@ -48,33 +49,53 @@ describe("hidden projects are scoped to their host", () => {
     assert.equal(hidden.has(hiddenProjectKey("srv_b", "same")), false);
   });
 
-  test("the sidebar no longer has any project removal path", () => {
+  test("removing a project from Paseo goes only through the confirmed project.delete RPC", () => {
+    // The deprecated project.remove alias only hides; the client never calls it.
     for (const file of ["client/nested-sidebar.tsx", "client/project-order.tsx", "client/hide-project.tsx", "index.client.tsx"]) {
-      assert.doesNotMatch(source(file), /removeProject|remove-project|project\.remove|useRemoveProject/, file);
+      assert.doesNotMatch(source(file), /\bremoveProject\b|project\.remove\b|useRemoveProject/, file);
     }
+    const hide = source("client/hide-project.tsx");
+    assert.match(hide, /useRpc\(deleteProject\)/);
+    // The menu item only opens the dialog; the dialog's confirm runs the RPC.
+    assert.match(source("client/nested-sidebar.tsx"), /id: "remove-project"[\s\S]{0,300}onPress: removal\.begin/);
   });
 });
 
 describe("folded rows persist across reloads (U-7)", () => {
   function fresh(initial?: string) {
-    const store = new Map<string, string>(initial === undefined ? [] : [["atrium.sidebar.collapsed.v1", initial]]);
+    const store = new Map<string, string>(initial === undefined ? [] : [["tree-sidebar.sidebar.collapsed.v1", initial]]);
     const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage } });
+    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage }, modules: { "./legacy-storage": legacyStorage } });
     return { mod, store, mount };
   }
-  const saved = (store: Map<string, string>) => JSON.parse(store.get("atrium.sidebar.collapsed.v1") ?? "null");
+  const saved = (store: Map<string, string>) => JSON.parse(store.get("tree-sidebar.sidebar.collapsed.v1") ?? "null");
 
   test("toggling writes the folded keys; a reload reads them back; toggling again unfolds", () => {
     const first = fresh();
     first.mod.toggleCollapsed("[\"srv_a\",\"p1\"]");
-    first.mod.toggleCollapsed("atrium:general");
-    assert.deepEqual(saved(first.store), ["[\"srv_a\",\"p1\"]", "atrium:general"]);
-    const reloaded = fresh(first.store.get("atrium.sidebar.collapsed.v1"));
+    first.mod.toggleCollapsed("tree-sidebar:general");
+    assert.deepEqual(saved(first.store), ["[\"srv_a\",\"p1\"]", "tree-sidebar:general"]);
+    const reloaded = fresh(first.store.get("tree-sidebar.sidebar.collapsed.v1"));
     const [collapsed, toggle] = reloaded.mount(() => reloaded.mod.useCollapsed(), undefined).tree();
-    assert.deepEqual([...collapsed].sort(), ["[\"srv_a\",\"p1\"]", "atrium:general"]);
-    toggle("atrium:general");
+    assert.deepEqual([...collapsed].sort(), ["[\"srv_a\",\"p1\"]", "tree-sidebar:general"]);
+    toggle("tree-sidebar:general");
     assert.deepEqual(saved(reloaded.store), ["[\"srv_a\",\"p1\"]"]);
+  });
+
+  test("folded rows saved under the Atrium key load, move to the new key, and General keeps its fold", () => {
+    const store = new Map<string, string>([["atrium.sidebar.collapsed.v1", JSON.stringify(["x", "atrium:general"])]]);
+    const localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    const { react, mount } = createReact();
+    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage }, modules: { "./legacy-storage": legacyStorage } });
+    const [collapsed] = mount(() => mod.useCollapsed(), undefined).tree();
+    assert.deepEqual([...collapsed].sort(), ["tree-sidebar:general", "x"]);
+    assert.equal(store.has("atrium.sidebar.collapsed.v1"), false);
+    assert.deepEqual(JSON.parse(store.get("tree-sidebar.sidebar.collapsed.v1") ?? "null"), ["x", "atrium:general"]);
   });
 
   test("malformed saved text reads as nothing folded", () => {
@@ -100,7 +121,7 @@ describe("folded rows persist across reloads (U-7)", () => {
 
   test("without localStorage (native) it still folds for the session and never throws", () => {
     const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react });
+    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, modules: { "./legacy-storage": legacyStorage } });
     mod.toggleCollapsed("k");
     const [collapsed] = mount(() => mod.useCollapsed(), undefined).tree();
     assert.deepEqual([...collapsed], ["k"]);
@@ -109,8 +130,8 @@ describe("folded rows persist across reloads (U-7)", () => {
     assert.doesNotThrow(() => safe.toggleCollapsed("k"));
   });
 
-  test("both the tree and the General section use the same persisted store (source check)", () => {
-    assert.match(source("client/nested-sidebar.tsx"), /useCollapsed\(\)/);
+  test("both the tree and the General section use persisted collapse stores (source check)", () => {
+    assert.match(source("client/nested-sidebar.tsx"), /useSidebarCollapse\(/);
     assert.match(source("client/chat.tsx"), /useCollapsed\(\)/);
     assert.doesNotMatch(source("client/nested-sidebar.tsx"), /useState<ReadonlySet<string>>/);
   });
@@ -120,7 +141,7 @@ describe("naming and input checks", () => {
   test("renameFallback: the branch when there is one, else the folder name (U-8)", () => {
     const { renameFallback } = loadClient<Any>("client/rename.tsx");
     assert.deepEqual(plain(renameFallback("feat/x", "/a/b")), { kind: "branch", name: "feat/x" });
-    assert.deepEqual(plain(renameFallback(null, "/Users/me/work/atrium")), { kind: "folder", name: "atrium" });
+    assert.deepEqual(plain(renameFallback(null, "/Users/me/work/tree-sidebar")), { kind: "folder", name: "tree-sidebar" });
     assert.deepEqual(plain(renameFallback(null, "C:\\work\\proj\\")), { kind: "folder", name: "proj" });
     assert.deepEqual(plain(renameFallback("", "/")), { kind: "folder", name: "/" });
   });

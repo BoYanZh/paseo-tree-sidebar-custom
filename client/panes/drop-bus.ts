@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import type { AgentRef } from "@getpaseo/plugin/client";
 
 export interface SessionDragPayload {
-  kind: "atrium.session";
+  kind: "tree-sidebar.session";
   agent: AgentRef;
   title?: string;
 }

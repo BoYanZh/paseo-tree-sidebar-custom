@@ -1,5 +1,7 @@
 # Atrium UX 전수조사 보고서 (uxtester)
 
+> Historical snapshot (2026-11-22) of Atrium 0.3.1, before the rename to Tree Sidebar and the lineage-first tree. Line references and behavior described here are out of date; see README and OVERVIEW for current behavior.
+
 > 스크린샷은 로컬에 보관했으며 저장소에는 포함하지 않았다.
 
 - 대상: 작업 트리의 Atrium 0.3.1 (`main`, 로컬 폴더 설치)

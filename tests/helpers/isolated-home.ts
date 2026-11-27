@@ -1,6 +1,6 @@
-// Import this FIRST (before any server module) in every test that loads a module touching the Atrium
+// Import this FIRST (before any server module) in every test that loads a module touching the Tree Sidebar
 // store. server/project-order.ts reads PASEO_HOME when it is first imported, so a test that sets it
-// afterwards would read and write the developer's real ~/.paseo/atrium.
+// afterwards would read and write the developer's real ~/.paseo/tree-sidebar.
 //
 // When PASEO_HOME is unset (the mode RELEASING.md also requires) or points at the real ~/.paseo, it is
 // replaced by a fresh temp dir. Default-home resolution is still covered through the injected `home`
@@ -17,7 +17,7 @@ const current = process.env.PASEO_HOME;
 export const wasRealHome = !current || real(current) === realHome;
 
 export const isolatedHome: string = wasRealHome
-  ? realpathSync(mkdtempSync(join(tmpdir(), "atrium-test-home-")))
+  ? realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-test-home-")))
   : (current as string);
 
 if (wasRealHome) {

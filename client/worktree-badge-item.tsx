@@ -1,7 +1,7 @@
-// Atrium's worktree badge on Paseo's own sidebar rows, for people who keep the default sidebar.
+// Tree Sidebar's worktree badge on Paseo's own sidebar rows, for people who keep the default sidebar.
 // Paseo calls it for every workspace of the plugin's host, the only host whose folders the plugin's
 // daemon can look into. It says only what Paseo's row does not: a linked worktree's folder, a
-// detached HEAD, or a main checkout off its default branch (same rule as the Atrium tree).
+// detached HEAD, or a main checkout off its default branch (same rule as the Tree Sidebar tree).
 import { useTranslation, useWorkspaces, type PluginClientContext, type PluginWorkspaceRowBadgeItemProps } from "@getpaseo/plugin/client";
 import { WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
 import { worktreeKey } from "../shared/project-rpc";
@@ -50,7 +50,7 @@ export function registerWorktreeBadge(client: PluginClientContext): () => void {
       void remove();
     };
   } catch (error) {
-    console.warn("[atrium] worktree badge not registered", error);
+    console.warn("[tree-sidebar] worktree badge not registered", error);
     return () => {};
   }
 }

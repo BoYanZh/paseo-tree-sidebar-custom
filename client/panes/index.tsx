@@ -52,7 +52,7 @@ export function registerPanes(client: PluginClientContext): () => void {
       keywords: ["panes", "split", "grid", "columns"],
       context: "agent",
       // The global listener adds the pane and opens the screen.
-      onSelect: (ctx) => openInPanes({ kind: "atrium.session", agent: ctx.agent.ref, title: ctx.agent.title ?? undefined }),
+      onSelect: (ctx) => openInPanes({ kind: "tree-sidebar.session", agent: ctx.agent.ref, title: ctx.agent.title ?? undefined }),
     }),
   ];
   return () => {

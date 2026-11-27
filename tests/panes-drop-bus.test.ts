@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../client/panes/drop-bus.ts';
-const payload = {kind:'atrium.session',agent:{kind:'agent',key:'a',hostId:'h',id:'a'}} as B.SessionDragPayload;
+const payload = {kind:'tree-sidebar.session',agent:{kind:'agent',key:'a',hostId:'h',id:'a'}} as B.SessionDragPayload;
 afterEach(()=>B.resetDropBus());
 test('register, hover, hit, miss, cancel and unregister', async () => {
  const h: unknown[]=[]; const drops: unknown[]=[];

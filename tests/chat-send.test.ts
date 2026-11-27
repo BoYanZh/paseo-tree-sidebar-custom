@@ -58,7 +58,7 @@ describe("chat.send", () => {
   // The host id falls back to $PASEO_HOME/server-id; keep a real daemon home out of these cases.
   const savedHome = process.env.PASEO_HOME;
   let home = "";
-  before(() => { home = mkdtempSync(join(tmpdir(), "atrium-chat-send-")); process.env.PASEO_HOME = home; });
+  before(() => { home = mkdtempSync(join(tmpdir(), "tree-sidebar-chat-send-")); process.env.PASEO_HOME = home; });
   after(() => {
     clearOwnHostId();
     if (savedHome === undefined) delete process.env.PASEO_HOME; else process.env.PASEO_HOME = savedHome;

@@ -1,6 +1,6 @@
 // Hand-set order of projects and sessions: the saved order from the daemon, the bar shown while reordering, and the
 // long-press menu of compact layouts, where a long press used to remove the project directly.
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
@@ -19,7 +19,7 @@ const NO_HIDDEN: readonly HiddenProject[] = [];
 export interface Saved {
   order: readonly string[];
   nodes: NodeOrders;
-  /** Projects hidden from the Atrium sidebar, by host and id. Absent from older servers. */
+  /** Projects hidden from Tree Sidebar, by host and id. Absent from older servers. */
   hiddenProjects?: readonly HiddenProject[];
 }
 
@@ -81,13 +81,19 @@ export function useProjectOrder(): ProjectOrder {
       ),
     [optimistic, setNodes],
   );
-  return {
-    saved: query.data?.order ?? NONE,
-    nodes: query.data?.nodes ?? NO_NODES,
-    hidden: query.data?.hiddenProjects ?? NO_HIDDEN,
-    save,
-    saveNodes,
-  };
+  const saved = query.data?.order ?? NONE;
+  const nodes = query.data?.nodes ?? NO_NODES;
+  const hidden = query.data?.hiddenProjects ?? NO_HIDDEN;
+  return useMemo(
+    () => ({
+      saved,
+      nodes,
+      hidden,
+      save,
+      saveNodes,
+    }),
+    [saved, nodes, hidden, save, saveNodes],
+  );
 }
 
 /** `nodes` with one group's order set back to `order`, or the group dropped when it had none. */

@@ -23,7 +23,7 @@ interface FakeStorage {
 }
 const fakeStorage = (initial?: string): FakeStorage => {
   const data = new Map<string, string>();
-  if (initial !== undefined) data.set("atrium.panes.v1", initial);
+  if (initial !== undefined) data.set("tree-sidebar.panes.v1", initial);
   const writes: string[] = [];
   return {
     data,
@@ -271,17 +271,17 @@ test("watchOtherWindows follows another window's save, ignores unrelated or iden
 
     listener({ key: "something.else", newValue: saveText("z") });
     assert.deepEqual(keys(store.getPanes()), ["a"]);
-    listener({ key: "atrium.panes.v1", newValue: saveText("a") });
+    listener({ key: "tree-sidebar.panes.v1", newValue: saveText("a") });
     assert.equal(calls, 0, "an identical value changes nothing");
 
-    listener({ key: "atrium.panes.v1", newValue: saveText("a", "b") });
+    listener({ key: "tree-sidebar.panes.v1", newValue: saveText("a", "b") });
     assert.deepEqual(keys(store.getPanes()), ["a", "b"]);
     assert.equal(calls, 1);
-    listener({ key: "atrium.panes.v1", newValue: null });
+    listener({ key: "tree-sidebar.panes.v1", newValue: null });
     assert.deepEqual(store.getPanes(), []);
 
     // key null means storage was cleared or replaced wholesale: reread it.
-    storage.data.set("atrium.panes.v1", saveText("q"));
+    storage.data.set("tree-sidebar.panes.v1", saveText("q"));
     listener({ key: null });
     assert.deepEqual(keys(store.getPanes()), ["q"]);
 

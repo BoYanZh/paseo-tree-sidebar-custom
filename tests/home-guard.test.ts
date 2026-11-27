@@ -1,4 +1,4 @@
-// Guards against tests touching the developer's real Paseo home (~/.paseo/atrium and friends).
+// Guards against tests touching the developer's real Paseo home (~/.paseo/tree-sidebar and friends).
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,10 +15,10 @@ describe("tests never use the real Paseo home", () => {
   test("the helper always leaves PASEO_HOME on a temp dir, never ~/.paseo", () => {
     assert.equal(process.env.PASEO_HOME, isolatedHome);
     assert.notEqual(isolatedHome, join(homedir(), ".paseo"));
-    if (wasRealHome) assert.ok(isolatedHome.includes("atrium-test-home-"));
+    if (wasRealHome) assert.ok(isolatedHome.includes("tree-sidebar-test-home-"));
   });
 
-  test("every test that loads the Atrium store imports the isolation helper before anything else", () => {
+  test("every test that loads the Tree Sidebar store imports the isolation helper before anything else", () => {
     const offenders: string[] = [];
     let checked = 0;
     for (const name of files) {

@@ -3,14 +3,14 @@
 // refs) plus a few fixed section names, so one set serves the tree and the General section.
 import { useCallback, useSyncExternalStore } from "react";
 
-const STORAGE_KEY = "atrium.sidebar.collapsed.v1";
+import { readMoving, type MaybeStorage } from "./legacy-storage";
+
+const STORAGE_KEY = "tree-sidebar.sidebar.collapsed.v1";
+const LEGACY_STORAGE_KEY = "atrium.sidebar.collapsed.v1";
+/** Fixed section keys saved under the Atrium name, and what they are called now. */
+const RENAMED_KEYS: Readonly<Record<string, string>> = { "atrium:general": "tree-sidebar:general" };
 /** Oldest entries go first past this: rows of projects long removed should not pile up. */
 export const MAX_COLLAPSED = 500;
-
-interface MaybeStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
 
 function storage(): MaybeStorage | null {
   try {
@@ -27,7 +27,12 @@ export function parseCollapsed(text: string | null): ReadonlySet<string> {
   try {
     const value: unknown = JSON.parse(text);
     if (!Array.isArray(value)) return new Set();
-    return new Set(value.filter((k): k is string => typeof k === "string").slice(-MAX_COLLAPSED));
+    return new Set(
+      value
+        .filter((k): k is string => typeof k === "string")
+        .map((k) => RENAMED_KEYS[k] ?? k)
+        .slice(-MAX_COLLAPSED),
+    );
   } catch {
     return new Set();
   }
@@ -35,7 +40,7 @@ export function parseCollapsed(text: string | null): ReadonlySet<string> {
 
 function read(): ReadonlySet<string> {
   try {
-    return parseCollapsed(storage()?.getItem(STORAGE_KEY) ?? null);
+    return parseCollapsed(readMoving(storage(), STORAGE_KEY, LEGACY_STORAGE_KEY));
   } catch {
     return new Set();
   }

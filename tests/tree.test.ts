@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, workspacesEmptiedBy, type TreeInput, type TreeNode } from "../shared/tree.ts";
+import { buildTree, worktreeProjectAliases, type TreeInput, type TreeNode } from "../shared/tree.ts";
 
 function input(spec: {
   workspaces: Array<[key: string, project: string, parentAgent?: string]>;
@@ -100,7 +100,7 @@ test("depth follows parentage only, at any depth and across workspaces", () => {
   ]);
 });
 
-test("workspace with several root agents lists them; unknown parent counts as root", () => {
+test("several root agents in a workspace are rows side by side; the first carries the workspace", () => {
   const tree = buildTree(
     input({
       workspaces: [["w", "p"]],
@@ -110,7 +110,10 @@ test("workspace with several root agents lists them; unknown parent counts as ro
       ],
     }),
   );
-  assert.deepEqual(shape(tree[0].roots), [{ "w:w": ["a:x", "a:y"] }]);
+  // "y" names a parent that is gone, so it is a root too.
+  assert.deepEqual(shape(tree[0].roots), ["w:w", "a:y"]);
+  const first = tree[0].roots[0];
+  assert.equal(first.kind === "workspace" && first.agentKey, "x");
 });
 
 test("empty workspace created by an agent sits under that agent", () => {
@@ -124,7 +127,8 @@ test("empty workspace created by an agent sits under that agent", () => {
       agents: [["a0", "w0"]],
     }),
   );
-  assert.deepEqual(shape(tree[0].roots), [{ "w:w0": ["w:fresh"] }, "w:loose"]);
+  assert.deepEqual(shape(tree[0].roots), [{ "w:w0": ["w:fresh"] }]);
+  assert.deepEqual(shape(tree[0].idle ?? []), ["w:loose"]);
 });
 
 test("parent cycles do not hide agents", () => {
@@ -142,12 +146,13 @@ test("parent cycles do not hide agents", () => {
   assert.ok(text.includes("b"), text);
 });
 
-test("a child started from another project's session is a root of its own project", () => {
+test("a child started from another project's session stays under it; its project points there", () => {
   const tree = buildTree(
     input({
       workspaces: [
         ["archonWs", "archon"],
         ["pluginWs", "plugin"],
+        ["fresh", "plugin", "handoff"],
       ],
       agents: [
         ["orch", "archonWs"],
@@ -156,47 +161,106 @@ test("a child started from another project's session is a root of its own projec
       ],
     }),
   );
-  const byProject = Object.fromEntries(tree.map((p) => [p.projectKey, shape(p.roots)]));
-  assert.deepEqual(byProject, {
-    archon: ["w:archonWs"],
-    plugin: [{ "w:pluginWs": ["a:worker"] }],
-  });
+  const byProject = Object.fromEntries(tree.map((p) => [p.projectKey, p]));
+  assert.deepEqual(shape(byProject.archon.roots), [{ "w:archonWs": [{ "a:handoff": ["a:worker", "w:fresh"] }] }]);
+  assert.deepEqual(byProject.archon.pointers, []);
+  // The plugin project draws none of them itself, only one pointer to the archon row.
+  assert.deepEqual(byProject.plugin.roots, []);
+  assert.deepEqual(byProject.plugin.pointers, [
+    { key: "pointer:archonWs", rootProject: "archon", rootKey: "archonWs", rootAgent: "orch", agents: ["handoff", "worker"] },
+  ]);
+  // Only the session that crosses into another project names it.
+  const handoff = (byProject.archon.roots[0] as TreeNode).children[0];
+  assert.equal(handoff.kind === "agent" && handoff.foreignProject, "plugin");
+  const worker = handoff.children[0];
+  assert.equal(worker.kind === "agent" && worker.foreignProject, null);
 });
 
-test("archiving a row also takes the workspaces its subtree leaves empty", () => {
+test("a project with its own roots also points at its sessions elsewhere", () => {
+  const tree = buildTree(
+    input({
+      workspaces: [
+        ["k", "notes"],
+        ["h1", "hrom"],
+        ["h2", "hrom"],
+      ],
+      agents: [
+        ["main", "k"],
+        ["a", "h1", "main"],
+        ["b", "h2", "main"],
+        ["local", "h1"],
+      ],
+    }),
+  );
+  const hrom = tree.find((p) => p.projectKey === "hrom")!;
+  assert.deepEqual(shape(hrom.roots), ["w:h1"]);
+  assert.deepEqual(hrom.pointers?.map((p) => [p.rootKey, p.agents]), [["k", ["a", "b"]]]);
+});
+
+test("a workspace no agent claims goes to its project's idle group, not among the rows", () => {
+  const tree = buildTree(
+    input({
+      workspaces: [
+        ["w", "p"],
+        ["lonely", "p"],
+        ["orphan", "p", "gone"],
+      ],
+      agents: [["x", "w"]],
+    }),
+  );
+  assert.deepEqual(shape(tree[0].roots), ["w:w"]);
+  assert.deepEqual(shape(tree[0].idle ?? []), ["w:lonely", "w:orphan"]);
+});
+
+test("a project holding only empty workspaces still gets a block", () => {
+  const tree = buildTree(input({ workspaces: [["e", "q"]], agents: [] }));
+  assert.deepEqual(tree.map((p) => [p.projectKey, p.roots.length, shape(p.idle ?? [])]), [["q", 0, ["w:e"]]]);
+});
+
+test("worktree projects map to the project of their main checkout on the same host", () => {
+  const main = "/home/u/Projects/acme-web";
+  const mainOf = new Map([
+    ["h1\u0000/home/u/.worktree/acme-web/e-ctrl", main],
+    ["h1\u0000/home/u/.worktree/acme-web/e-ctrl-cap/", main],
+    ["h1\u0000" + main, main],
+    ["h2\u0000/w/orphan", "/w/main-without-project"],
+    ["h2\u0000/w/elsewhere", main],
+  ]);
+  const aliases = worktreeProjectAliases(
+    [
+      { key: "hrom", hostId: "h1", rootPath: main + "/" },
+      { key: "ctrl", hostId: "h1", rootPath: "/home/u/.worktree/acme-web/e-ctrl" },
+      { key: "cap", hostId: "h1", rootPath: "/home/u/.worktree/acme-web/e-ctrl-cap/" },
+      { key: "notes", hostId: "h1", rootPath: "/home/u/Projects/notes" },
+      { key: "orphan", hostId: "h2", rootPath: "/w/orphan" },
+      { key: "elsewhere", hostId: "h2", rootPath: "/w/elsewhere" },
+    ],
+    (hostId, rootPath) => mainOf.get(`${hostId}\u0000${rootPath}`) ?? null,
+  );
+  // Main checkout, non-Git folders, a main checkout with no project, and another host's main stay apart.
+  assert.deepEqual([...aliases].sort(), [["cap", "hrom"], ["ctrl", "hrom"]]);
+});
+
+test("aliased worktree projects nest children under their parent inside the main project", () => {
+  const alias = new Map([["ctrl", "hrom"], ["cap", "hrom"]]);
   const spec = input({
     workspaces: [
-      ["root", "p"],
-      ["wt1", "p"],
-      ["wt2", "p"],
-      ["fresh", "p", "child"],
+      ["ws-ctrl", "ctrl"],
+      ["ws-cap", "cap"],
+      ["ws-main", "hrom"],
     ],
     agents: [
-      ["lead", "root"],
-      ["child", "wt1", "lead"],
-      ["grand", "wt2", "child"],
-      ["stay", "wt2"],
+      ["lead", "ws-ctrl"],
+      ["capper", "ws-cap", "lead"],
+      ["reader", "ws-main"],
     ],
   });
-  const tree = buildTree(spec);
-  const rootRow = tree[0].roots.find((n) => n.key === "root")!;
-  // The workspace row's own workspace is archived by the row itself; wt2 still holds "stay".
-  assert.deepEqual(workspacesEmptiedBy(rootRow, spec.agentWorkspace).sort(), ["fresh", "wt1"]);
-
-  const childRow = rootRow.children.find((n) => n.key === "child")!;
-  assert.deepEqual(workspacesEmptiedBy(childRow, spec.agentWorkspace).sort(), ["fresh", "wt1"]);
-});
-
-test("an agent row empties its own workspace only when it is the last one there", () => {
-  const spec = input({
-    workspaces: [["w", "p"], ["side", "p"]],
-    agents: [
-      ["x", "w"],
-      ["y", "w"],
-      ["sub", "side", "x"],
-    ],
+  const before = buildTree(spec);
+  assert.equal(before.length, 3);
+  const after = buildTree({
+    ...spec,
+    workspaceProject: new Map([...spec.workspaceProject].map(([w, p]) => [w, alias.get(p) ?? p])),
   });
-  const row = buildTree(spec)[0].roots[0].children.find((n) => n.key === "x")!;
-  // "y" keeps w alive; "side" only held x's sub-agent.
-  assert.deepEqual(workspacesEmptiedBy(row, spec.agentWorkspace), ["side"]);
+  assert.deepEqual(after.map((b) => b.projectKey), ["hrom"]);
+  assert.deepEqual(shape(after[0].roots), [{ "w:ws-ctrl": ["a:capper"] }, "w:ws-main"]);
 });

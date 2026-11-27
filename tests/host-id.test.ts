@@ -31,7 +31,7 @@ const writeFile = (dir: string, text: string) => {
 };
 
 before(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "atrium-host-id-")));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-host-id-")));
   paseoHome = join(root, "paseo home");
   fakeHome = join(root, "user home");
 });

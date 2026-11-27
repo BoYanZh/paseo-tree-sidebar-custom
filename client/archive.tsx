@@ -114,18 +114,7 @@ export function ArchiveButton({ onPress, p }: { onPress(): void; p: Palette }) {
   );
 }
 
-/** Confirmation dialog. Rendered beside the row, not inside it, so presses in the dialog never
- *  reach the row's own press handler through the portal. */
-export function ArchiveModal({
-  state,
-  title,
-  danger,
-  p,
-  labels,
-  error,
-  confirmHidden,
-  ...content
-}: {
+type ArchiveModalProps = {
   state: ArchiveState;
   title: string;
   danger: boolean;
@@ -136,7 +125,26 @@ export function ArchiveModal({
   confirmHidden?: boolean;
   /** Overrides for dialogs other than archive, such as removing a project. */
   labels?: { heading: string; icon: string; confirm: string; pending: string; cancel: string };
-} & ({ warning: string } | { target: ArchiveTarget; descendants: number })) {
+} & ({ warning: string } | { target: ArchiveTarget; descendants: number });
+
+/** Confirmation dialog. Rendered beside the row, not inside it, so presses in the dialog never
+ *  reach the row's own press handler through the portal. Short-circuits when closed so idle
+ *  sidebar rows never mount hidden modal subtrees. */
+export function ArchiveModal(props: ArchiveModalProps) {
+  if (!props.state.confirming) return null;
+  return <ArchiveModalInner {...props} />;
+}
+
+function ArchiveModalInner({
+  state,
+  title,
+  danger,
+  p,
+  labels,
+  error,
+  confirmHidden,
+  ...content
+}: ArchiveModalProps) {
   const { t } = useTranslation(sidebarText);
   const l = labels ?? { heading: t("archiveTitle"), icon: "Archive", confirm: t("archive"), pending: t("archiving"), cancel: t("cancel") };
   let warning: string;

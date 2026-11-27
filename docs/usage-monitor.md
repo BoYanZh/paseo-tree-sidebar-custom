@@ -1,6 +1,6 @@
 # Multi-account Claude and Codex usage monitor
 
-Complements Paseo's built-in usage indicator (bottom-left), which shows only the default account. Atrium adds a card for every other Claude and Codex account configured as a Paseo provider, with its rate limits, local token usage, and account identity.
+Complements Paseo's built-in usage indicator (bottom-left), which shows only the default account. Tree Sidebar adds a card for every other Claude and Codex account configured as a Paseo provider, with its rate limits, local token usage, and account identity.
 
 ## How accounts are detected
 

@@ -191,10 +191,16 @@ describe("panes never call the Paseo SDK send directly (source check)", () => {
   test("the composer is wired to chat.send", () => {
     assert.match(readFileSync(join(dir, "pane.tsx"), "utf8"), /useRpc\(chatSend\)/);
   });
-  test("no other client code sends agent messages directly", () => {
+  test("no other client code sends agent messages directly without archived check", () => {
     const all = readdirSync(join(process.cwd(), "client"), { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f));
     for (const file of all) {
       const text = readFileSync(join(process.cwd(), "client", file), "utf8");
+      if (file.replace(/\\/g, "/") === "sidebar/batch-actions.tsx") {
+        // Multi-host sidebar broadcast uses Paseo's cross-host handle, guarded by a live refresh() + archivedAt check.
+        assert.match(text, /handle\.refresh\(\)/, file);
+        assert.match(text, /archivedAt/, file);
+        continue;
+      }
       assert.doesNotMatch(text, /agents\s*\.\s*ref\([^)]*\)\s*\.send\(/, file);
     }
   });

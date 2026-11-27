@@ -1,14 +1,12 @@
-import { access, copyFile, link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { adoptLegacyFile, dataFile, legacyDataFiles } from "./core/data-dir.ts";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order";
 import { hiddenProjectKey, hiddenProjectSchema, type HiddenProject } from "../shared/project-rpc";
 
 /** Beside the daemon's own data, so a second daemon home keeps its own order. */
-const HOME_DIR = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-const FILE = join(HOME_DIR, "atrium", "project-order.json");
-const LEGACY_FILE = join(HOME_DIR, "nested-agents", "project-order.json");
+const FILE = dataFile("project-order.json");
 
 interface Stored {
   order: string[];
@@ -21,29 +19,8 @@ const strings = (value: unknown): string[] =>
 
 let migration: Promise<void> | undefined;
 
-async function migrateOrder(): Promise<void> {
-  try {
-    await access(FILE);
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-
-  const temp = `${FILE}.${process.pid}.migration.tmp`;
-  try {
-    await access(LEGACY_FILE);
-    await mkdir(dirname(FILE), { recursive: true });
-    await copyFile(LEGACY_FILE, temp);
-    // Publish the complete copy only if the destination is still absent.
-    await link(temp, FILE);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "EEXIST") throw error;
-  } finally {
-    await unlink(temp).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-  }
+function migrateOrder(): Promise<void> {
+  return adoptLegacyFile(FILE, legacyDataFiles("project-order.json"));
 }
 
 async function read(): Promise<Stored> {

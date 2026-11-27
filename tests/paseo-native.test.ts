@@ -30,7 +30,7 @@ let fetchCalls: string[] = [];
 const calls = async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean);
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), "atrium-paseo-native-"));
+  dir = await mkdtemp(join(tmpdir(), "tree-sidebar-paseo-native-"));
   log = join(dir, "calls.log");
   const command = join(dir, "paseo-fixture");
   process.env.PASEO_BIN = command;

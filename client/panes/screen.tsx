@@ -109,7 +109,7 @@ export function PanesScreen(props: PluginScreenProps) {
     [panes, keyById, ownHost],
   );
   const links = useQuery({
-    queryKey: ["atrium", "panes", "links", unknownIds],
+    queryKey: ["tree-sidebar", "panes", "links", unknownIds],
     queryFn: () => fetchLinks({ agentIds: unknownIds }),
     enabled: unknownIds.length > 0,
     staleTime: 60_000,
@@ -253,7 +253,7 @@ export function PanesScreen(props: PluginScreenProps) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const dragging = useSessionDrag();
   useEffect(() => {
-    const id = `atrium.panes.${++zoneSeq}`;
+    const id = `tree-sidebar.panes.${++zoneSeq}`;
     const indexAt = (x: number) => {
       const rect = rectRef.current;
       const { widths } = latest.current;

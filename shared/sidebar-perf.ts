@@ -1,0 +1,194 @@
+// Pure sidebar performance helpers: coarse activity bucketing and O(N) tree status aggregation.
+import type { ProjectTree, TreeNode } from "./tree";
+
+export type SidebarBucket = "needs_input" | "failed" | "running" | "attention" | "done";
+
+/** States worth surfacing on a folded row, most urgent first. Mirrors `URGENT` in `client/marks.tsx`. */
+export const URGENT_BUCKETS: readonly SidebarBucket[] = [
+  "needs_input",
+  "failed",
+  "running",
+  "attention",
+];
+
+/** Bucket width (ms) used to quantize `lastActivityAt` in `last_activity` sort mode. */
+export const ACTIVITY_BUCKET_MS = 15_000;
+
+export function quantizeActivityMs(ms: number, bucketMs: number = ACTIVITY_BUCKET_MS): number {
+  if (!Number.isFinite(ms) || ms <= 0) return 0;
+  if (!Number.isFinite(bucketMs) || bucketMs <= 1) return Math.floor(ms);
+  return Math.floor(ms / bucketMs) * bucketMs;
+}
+
+export interface AgentStatusEntry {
+  readonly bucket: SidebarBucket;
+  readonly activeTurn: boolean;
+  readonly pendingPermission?: boolean;
+}
+
+export interface NodeDescendantSummary {
+  /** Total number of descendant nodes (workspaces + agents) under this node. */
+  readonly totalCount: number;
+  /** Number of descendant agents currently in the `"running"` bucket. */
+  readonly runningCount: number;
+  /** True if any descendant agent has an active turn (`running` or `initializing`). */
+  readonly hasActiveDescendants: boolean;
+  /** True if any descendant agent currently has a pending permission request. */
+  readonly hasPendingPermission: boolean;
+  /** Most urgent bucket across all descendant agents, or `"done"` if none is urgent. */
+  readonly urgentBelow: SidebarBucket;
+}
+
+function urgentRank(bucket: SidebarBucket): number {
+  const idx = URGENT_BUCKETS.indexOf(bucket);
+  return idx === -1 ? URGENT_BUCKETS.length : idx;
+}
+
+function rankToBucket(rank: number): SidebarBucket {
+  return rank < URGENT_BUCKETS.length ? URGENT_BUCKETS[rank]! : "done";
+}
+
+/**
+ * Single bottom-up O(N) pass over the project forest that computes each node's descendant
+ * count, running count, active-turn flag, pending-permission flag, and most urgent state.
+ * Replaces per-row `useAgents` subscriptions and recursive render-time tree walks.
+ */
+export function computeDescendantSummaries(
+  blocks: readonly ProjectTree[],
+  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+): ReadonlyMap<string, NodeDescendantSummary> {
+  const summaries = new Map<string, NodeDescendantSummary>();
+
+  const visit = (node: TreeNode): NodeDescendantSummary => {
+    let totalCount = 0;
+    let runningCount = 0;
+    let hasActiveDescendants = false;
+    let hasPendingPermission = false;
+    let bestRank = URGENT_BUCKETS.length;
+
+    for (const child of node.children) {
+      const childSummary = visit(child);
+      totalCount += 1 + childSummary.totalCount;
+      runningCount += childSummary.runningCount;
+      if (childSummary.hasActiveDescendants) hasActiveDescendants = true;
+      if (childSummary.hasPendingPermission) hasPendingPermission = true;
+      const childBelowRank = urgentRank(childSummary.urgentBelow);
+      if (childBelowRank < bestRank) bestRank = childBelowRank;
+
+      const childAgentKey = child.kind === "agent" ? child.key : child.agentKey;
+      if (childAgentKey) {
+        const status = agentStatus.get(childAgentKey);
+        if (status) {
+          if (status.bucket === "running") runningCount += 1;
+          if (status.activeTurn) hasActiveDescendants = true;
+          if (status.pendingPermission) hasPendingPermission = true;
+          const ownRank = urgentRank(status.bucket);
+          if (ownRank < bestRank) bestRank = ownRank;
+        }
+      }
+    }
+
+    const summary: NodeDescendantSummary = {
+      totalCount,
+      runningCount,
+      hasActiveDescendants,
+      hasPendingPermission,
+      urgentBelow: rankToBucket(bestRank),
+    };
+    summaries.set(node.key, summary);
+    return summary;
+  };
+
+  for (const block of blocks) {
+    for (const root of block.roots) {
+      visit(root);
+    }
+  }
+
+  return summaries;
+}
+
+/**
+ * Single O(P) pass computing each project's `{ index, last }` position within its host section.
+ */
+export function computeProjectIndex(
+  blocks: readonly { readonly projectKey: string }[],
+  hostOf: (projectKey: string) => string | null,
+): ReadonlyMap<string, { index: number; last: number }> {
+  const byHost = new Map<string | null, string[]>();
+  for (const block of blocks) {
+    const host = hostOf(block.projectKey);
+    let list = byHost.get(host);
+    if (!list) {
+      list = [];
+      byHost.set(host, list);
+    }
+    list.push(block.projectKey);
+  }
+  const map = new Map<string, { index: number; last: number }>();
+  for (const keys of byHost.values()) {
+    const last = keys.length - 1;
+    for (let index = 0; index < keys.length; index += 1) {
+      map.set(keys[index]!, { index, last });
+    }
+  }
+  return map;
+}
+
+/**
+ * Computes which projects have at least one pending-permission agent anywhere in their tree,
+ * reusing the already-computed `descendantSummary` map in O(R) without recursive walks.
+ */
+export function computeProjectPendingPermissions(
+  blocks: readonly ProjectTree[],
+  summaries: ReadonlyMap<string, NodeDescendantSummary>,
+  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+): ReadonlySet<string> {
+  const pending = new Set<string>();
+  for (const block of blocks) {
+    for (const root of block.roots) {
+      if (summaries.get(root.key)?.hasPendingPermission) {
+        pending.add(block.projectKey);
+        break;
+      }
+      const rootAgentKey = root.kind === "agent" ? root.key : root.agentKey;
+      if (rootAgentKey && agentStatus.get(rootAgentKey)?.pendingPermission) {
+        pending.add(block.projectKey);
+        break;
+      }
+    }
+  }
+  return pending;
+}
+
+export const PROJECT_INDICATOR_SEP = "\u001f";
+
+/**
+ * Computes the most urgent workspace indicator per project from one grouped `useWorkspaces`
+ * query (`${projectKey}\u001f${indicator}`), replacing 4 `useWorkspaces` hooks per ProjectRow.
+ */
+export function computeProjectUrgency(
+  groups: readonly { readonly key: string; readonly items: readonly unknown[] }[],
+): ReadonlyMap<string, SidebarBucket> {
+  const bestRankByProject = new Map<string, number>();
+
+  for (const group of groups) {
+    if (group.items.length === 0) continue;
+    const sepIndex = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
+    if (sepIndex <= 0) continue;
+    const projectKey = group.key.slice(0, sepIndex);
+    const indicator = group.key.slice(sepIndex + 1) as SidebarBucket;
+    const rank = urgentRank(indicator);
+    if (rank >= URGENT_BUCKETS.length) continue;
+    const prev = bestRankByProject.get(projectKey);
+    if (prev === undefined || rank < prev) {
+      bestRankByProject.set(projectKey, rank);
+    }
+  }
+
+  const result = new Map<string, SidebarBucket>();
+  for (const [projectKey, rank] of bestRankByProject) {
+    result.set(projectKey, rankToBucket(rank));
+  }
+  return result;
+}

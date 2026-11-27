@@ -1,20 +1,17 @@
 {
-  "id": "atrium",
-  "name": "Atrium",
-  "description": "Run many Paseo agents without losing track: sub-agents nest under their parent and chats open side by side.",
+  "id": "tree-sidebar",
+  "name": "Tree Sidebar",
+  "description": "A tree sidebar for Paseo: sub-agents nest under the agent that started them, even across projects and worktrees, with terminal and script badges and chats side by side.",
   "translations": {
     "zh-CN": {
-      "name": "Atrium",
-      "description": "在 Paseo 中同时运行多个代理，也能理清头绪：子代理嵌套在父代理之下，聊天可以并排打开。"
+      "name": "树状侧栏",
+      "description": "Paseo 的树状侧栏：子代理嵌套在派发它的代理之下，跨项目、跨 worktree 也一样；终端和脚本显示为徽标，聊天可以并排打开。"
     }
   },
   "icon": "assets/icon.png",
   "media": [
-    "assets/listing-01-agent-tree.jpg",
-    "assets/listing-02-panes.jpg",
-    "assets/listing-03-plugins.jpg",
-    "assets/listing-04-install-review.jpg",
-    "assets/listing-05-usage.jpg"
+    "assets/listing-01-tree.jpg",
+    "assets/listing-02-app.jpg"
   ],
   "requirements": {
     "paseo": ">=0.16.1"
