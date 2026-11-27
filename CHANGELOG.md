@@ -7,6 +7,12 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-28
+
+### Changed
+
+- README says Atrium and Tree Sidebar cannot be enabled together, and how to switch. RELEASING describes publishing to the public repository and the registry.
+
 ## [0.7.0] - 2026-11-28
 
 ### Renamed

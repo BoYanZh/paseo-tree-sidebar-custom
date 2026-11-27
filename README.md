@@ -68,6 +68,8 @@ Branching, release and review rules are in [RELEASING.md](RELEASING.md).
 
 Tree Sidebar began as a fork of [Mr-DooSun/atrium](https://github.com/Mr-DooSun/atrium) and is now maintained separately. State saved under the Atrium name (`$PASEO_HOME/atrium/`) is adopted on first run.
 
+Atrium and Tree Sidebar cannot be enabled at the same time: both register the same usage source, and Paseo refuses the second. To switch, install Tree Sidebar, choose it under **Settings → Sidebar → Sidebar view**, then disable or remove Atrium.
+
 ## License
 
 [MIT](LICENSE)
