@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getPaseoClient, useHosts, type AgentRef } from "@getpaseo/plugin/client";
 import {
   applySubagentUpdate,
@@ -14,9 +14,12 @@ const EMPTY: SubagentIndex = new Map();
 const NO_WORK: readonly BackgroundWorkItem[] = [];
 
 export interface ProviderSubagents {
-  /** Host id → sub-agent index. */
+  /** Host id → sub-agent index, as of the last render. */
   readonly byHost: ReadonlyMap<string, SubagentIndex>;
+  /** The latest sub-agents of one agent; unchanged agents keep the same map. */
   forAgent(ref: AgentRef): ReadonlyMap<string, ProviderSubagent> | undefined;
+  /** Called after any agent's sub-agents change, for rows that read `forAgent` (see `useAgentSubagents`). */
+  subscribe(listener: () => void): () => void;
   /** Forgets a parent's failed sub-agents; called when the user opens the parent. */
   acknowledge(ref: AgentRef): void;
   seed(ref: AgentRef, list: readonly ProviderSubagent[]): void;
@@ -31,6 +34,14 @@ export function useProviderSubagents(enabled: boolean): ProviderSubagents {
   const hosts = useHosts();
   const onlineHosts = JSON.stringify(hosts.filter((host) => host.status === "online").map((host) => host.serverId).sort());
   const [byHost, setByHost] = useState<ReadonlyMap<string, SubagentIndex>>(new Map());
+  // The object handed to rows stays the same across updates, so an update re-renders only the rows
+  // whose agent's sub-agents changed (they subscribe), not every row through the sidebar context.
+  const latest = useRef(byHost);
+  latest.current = byHost;
+  const listeners = useRef(new Set<() => void>());
+  useEffect(() => {
+    for (const listener of [...listeners.current]) listener();
+  }, [byHost]);
 
   useEffect(() => {
     setByHost(new Map());
@@ -73,7 +84,13 @@ export function useProviderSubagents(enabled: boolean): ProviderSubagents {
     [],
   );
 
-  const forAgent = useCallback((ref: AgentRef) => byHost.get(ref.hostId)?.get(ref.id), [byHost]);
+  const forAgent = useCallback((ref: AgentRef) => latest.current.get(ref.hostId)?.get(ref.id), []);
+  const subscribe = useCallback((listener: () => void) => {
+    listeners.current.add(listener);
+    return () => {
+      listeners.current.delete(listener);
+    };
+  }, []);
   const acknowledge = useCallback(
     (ref: AgentRef) => change(ref, (index) => clearFailed(index, ref.id)),
     [change],
@@ -85,13 +102,22 @@ export function useProviderSubagents(enabled: boolean): ProviderSubagents {
 
   return useMemo(
     () => ({
-      byHost,
+      get byHost() {
+        return latest.current;
+      },
       forAgent,
+      subscribe,
       acknowledge,
       seed,
     }),
-    [byHost, forAgent, acknowledge, seed],
+    [forAgent, subscribe, acknowledge, seed],
   );
+}
+
+/** One agent's sub-agents, re-rendering the caller only when they change. */
+export function useAgentSubagents(subagents: ProviderSubagents, ref: AgentRef | null): ReadonlyMap<string, ProviderSubagent> | undefined {
+  const get = () => (ref ? subagents.forAgent(ref) : undefined);
+  return useSyncExternalStore(subagents.subscribe, get, get);
 }
 
 interface SubagentLister {

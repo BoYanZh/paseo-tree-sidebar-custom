@@ -309,23 +309,23 @@ describe("the other-host hide notices are gone", () => {
 });
 
 describe("displayedOrder: reordering starts from what the sidebar shows", () => {
-  test("keys the saved order does not name come first, in their default order; the saved order follows intact", () => {
-    assert.deepEqual(displayedOrder(["n1", "a", "n2", "b"], ["b", "a"]), ["n1", "n2", "b", "a"]);
+  test("the saved order comes first intact; keys it does not name follow, in their default order", () => {
+    assert.deepEqual(displayedOrder(["n1", "a", "n2", "b"], ["b", "a"]), ["b", "a", "n1", "n2"]);
     assert.deepEqual(displayedOrder(["a", "b"], []), ["a", "b"], "nothing saved: the default order");
     assert.deepEqual(displayedOrder([], ["b", "a"]), ["b", "a"]);
   });
   test("saved keys no project has now (an offline host's) keep their place", () => {
-    assert.deepEqual(displayedOrder(["n", "a"], ["off1", "a", "off2"]), ["n", "off1", "a", "off2"]);
+    assert.deepEqual(displayedOrder(["n", "a"], ["off1", "a", "off2"]), ["off1", "a", "off2", "n"]);
   });
   test("no duplicates, whichever list repeats a key", () => {
-    assert.deepEqual(displayedOrder(["a", "a", "n", "n"], ["a", "a", "b"]), ["n", "a", "b"]);
+    assert.deepEqual(displayedOrder(["a", "a", "n", "n"], ["a", "a", "b"]), ["a", "b", "n"]);
     const out = displayedOrder(["x", "y", "x"], ["y", "z", "z"]);
     assert.equal(new Set(out).size, out.length);
   });
   test("it is exactly what applyOrder shows for the same inputs", () => {
     const keys = ["n1", "a", "n2", "b"];
     const saved = ["b", "off", "a"];
-    assert.deepEqual(applyOrder(keys, saved, (k) => k), displayedOrder(keys, saved).filter((k) => keys.includes(k)));
+    assert.deepEqual(applyOrder(keys, saved, (k) => k, "last"), displayedOrder(keys, saved).filter((k) => keys.includes(k)));
   });
 });
 
@@ -389,10 +389,10 @@ describe("reordering one host leaves the others' keys in place, saved or not", (
     const keys = [a1, a2, b1, b2];
     const saved = [c1, a1, a2];
     const base = displayedOrder(keys, saved);
-    assert.deepEqual(base, [b1, b2, c1, a1, a2]);
+    assert.deepEqual(base, [c1, a1, a2, b1, b2]);
     const next = move([a1, a2], sectionSaved(base, "A"), a2, -1);
     const out = reorderSection(base, next, "A", new Set());
-    assert.deepEqual(out, [b1, b2, c1, a2, a1]);
+    assert.deepEqual(out, [c1, a2, a1, b1, b2]);
     assert.deepEqual(out.filter((k) => orderKeyHost(k) !== "A"), base.filter((k) => orderKeyHost(k) !== "A"));
     assert.deepEqual(sectionKeysA(out), [a2, a1]);
   });

@@ -37,6 +37,10 @@ export interface NodeDescendantSummary {
   readonly hasPendingPermission: boolean;
   /** Most urgent bucket across all descendant agents, or `"done"` if none is urgent. */
   readonly urgentBelow: SidebarBucket;
+  /** Descendant agents waiting for input (a permission or a question). */
+  readonly needsCount: number;
+  /** Descendant agents whose last turn failed. */
+  readonly failedCount: number;
 }
 
 function urgentRank(bucket: SidebarBucket): number {
@@ -62,6 +66,8 @@ export function computeDescendantSummaries(
   const visit = (node: TreeNode): NodeDescendantSummary => {
     let totalCount = 0;
     let runningCount = 0;
+    let needsCount = 0;
+    let failedCount = 0;
     let hasActiveDescendants = false;
     let hasPendingPermission = false;
     let bestRank = URGENT_BUCKETS.length;
@@ -70,6 +76,8 @@ export function computeDescendantSummaries(
       const childSummary = visit(child);
       totalCount += 1 + childSummary.totalCount;
       runningCount += childSummary.runningCount;
+      needsCount += childSummary.needsCount;
+      failedCount += childSummary.failedCount;
       if (childSummary.hasActiveDescendants) hasActiveDescendants = true;
       if (childSummary.hasPendingPermission) hasPendingPermission = true;
       const childBelowRank = urgentRank(childSummary.urgentBelow);
@@ -80,6 +88,8 @@ export function computeDescendantSummaries(
         const status = agentStatus.get(childAgentKey);
         if (status) {
           if (status.bucket === "running") runningCount += 1;
+          else if (status.bucket === "needs_input") needsCount += 1;
+          else if (status.bucket === "failed") failedCount += 1;
           if (status.activeTurn) hasActiveDescendants = true;
           if (status.pendingPermission) hasPendingPermission = true;
           const ownRank = urgentRank(status.bucket);
@@ -94,6 +104,8 @@ export function computeDescendantSummaries(
       hasActiveDescendants,
       hasPendingPermission,
       urgentBelow: rankToBucket(bestRank),
+      needsCount,
+      failedCount,
     };
     summaries.set(node.key, summary);
     return summary;
@@ -191,4 +203,43 @@ export function computeProjectUrgency(
     result.set(projectKey, rankToBucket(rank));
   }
   return result;
+}
+
+export function sameDescendantSummary(a: NodeDescendantSummary, b: NodeDescendantSummary): boolean {
+  return (
+    a.totalCount === b.totalCount &&
+    a.runningCount === b.runningCount &&
+    a.needsCount === b.needsCount &&
+    a.failedCount === b.failedCount &&
+    a.hasActiveDescendants === b.hasActiveDescendants &&
+    a.hasPendingPermission === b.hasPendingPermission &&
+    a.urgentBelow === b.urgentBelow
+  );
+}
+
+/**
+ * The next map with every value that did not change kept as the previous object, and the previous
+ * map itself when nothing changed, so rows reading one key re-render only when their value does.
+ */
+export function shareUnchanged<V>(
+  previous: ReadonlyMap<string, V>,
+  next: ReadonlyMap<string, V>,
+  same: (a: V, b: V) => boolean,
+): ReadonlyMap<string, V> {
+  let changed = previous.size !== next.size;
+  const result = new Map<string, V>();
+  for (const [key, value] of next) {
+    const old = previous.get(key);
+    if (old !== undefined && (old === value || same(old, value))) result.set(key, old);
+    else {
+      result.set(key, value);
+      changed = true;
+    }
+  }
+  return changed ? result : previous;
+}
+
+/** The branches shown on a row's line: the first `max`, and how many more there are. */
+export function shownBranches<T>(branches: readonly T[], max = 2): { shown: readonly T[]; more: number } {
+  return branches.length <= max ? { shown: branches, more: 0 } : { shown: branches.slice(0, max), more: branches.length - max };
 }

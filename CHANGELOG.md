@@ -7,6 +7,19 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
+### Changed
+
+- Rows keep their provider's logo; folding moved to the capsule on the right, which now reads "● running / total" with a thin bar of its sessions' states. The "running nested sessions" line is gone, and the branch line lists the two busiest branches and "+N".
+- The pinned section draws the tree's own rows: a pinned row shows its capsule and nested sessions and folds independently of its copy in the project.
+- The in-session background task capsule uses a layers icon.
+- Once you have ordered projects, a new project joins at the end instead of the top.
+
+### Performance
+
+- Status changes and provider sub-agent updates no longer re-render every row: rows read their own summary and sub-agents from keyed stores, and unchanged summaries keep their objects.
+
 ## [0.7.2] - 2026-11-28
 
 ### Fixed

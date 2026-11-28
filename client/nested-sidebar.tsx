@@ -41,6 +41,9 @@ import {
   computeProjectPendingPermissions,
   computeProjectUrgency,
   quantizeActivityMs,
+  sameDescendantSummary,
+  shareUnchanged,
+  shownBranches,
   type AgentStatusEntry,
   type NodeDescendantSummary,
 } from "../shared/sidebar-perf";
@@ -84,7 +87,8 @@ import {
 } from "../shared/project-order";
 import { sidebarText } from "./sidebar-strings";
 import { usePendingPermissions } from "./pending-permissions";
-import { stopBackgroundWork, useBackgroundWork, useProviderSubagents, useSeedSubagents, type ProviderSubagents } from "./running-items";
+import { stopBackgroundWork, useAgentSubagents, useBackgroundWork, useProviderSubagents, useSeedSubagents, type ProviderSubagents } from "./running-items";
+import { useKeyed, useKeyedStore, type KeyedStore } from "./keyed-store";
 import {
   capEntries,
   entryDetail,
@@ -204,12 +208,13 @@ interface Ctx {
   workspaceProject: ReadonlyMap<string, string>;
   /** Open terminals and scripts per workspace key; absent when it has none. */
   workspaceTerminals: TerminalIndex;
-  /** Aggregated descendant running/active/urgency summaries computed once at top level. */
-  descendantSummary: ReadonlyMap<string, NodeDescendantSummary>;
-  /** Projects that contain at least one pending-permission agent, computed once at top level. */
-  projectPendingPermissions: ReadonlySet<string>;
+  /** Aggregated descendant running/active/urgency summaries computed once at top level; rows read
+   *  their own key (`useKeyed`) so a status change re-renders only the rows it touches. */
+  descendantSummary: KeyedStore<NodeDescendantSummary>;
+  /** Projects that contain at least one pending-permission agent (value true), computed once at top level. */
+  projectPendingPermissions: KeyedStore<boolean>;
   /** Most urgent workspace indicator per project computed once at top level. */
-  projectUrgent: ReadonlyMap<string, Bucket>;
+  projectUrgent: KeyedStore<Bucket>;
   /** Agents that currently have live background work, replacing per-node `useAgent` hooks. */
   backgroundWorkAgentKeys: ReadonlySet<string>;
   /** The git worktree of each session folder on the plugin's own host, keyed by `worktreeKey(hostId, cwd)`;
@@ -258,6 +263,9 @@ interface Ctx {
   setPayload(key: string, payload: SessionDragPayload | null): void;
   /** True while at least one row is selected or explicit multi-select mode is active. */
   selectionActive: boolean;
+  /** True for the copy of a pinned row (and its nested rows) drawn in the pinned section: it folds
+   *  on its own, is not dragged, and names its project. */
+  pinnedScope: boolean;
   selectedCount: number;
   isSelected(key: string): boolean;
   /** Handles a row click with optional Ctrl/Cmd/Shift modifiers. Returns true if the row should open. */
@@ -398,6 +406,17 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     const pendingProjects = computeProjectPendingPermissions(tree, summary, statusMap);
     return { descendantSummary: summary, projectPendingPermissions: pendingProjects };
   }, [tree, agentsByStatus]);
+  // Unchanged values keep their object so only the rows whose numbers moved re-render.
+  const sharedSummary = useRef<ReadonlyMap<string, NodeDescendantSummary>>(new Map());
+  sharedSummary.current = shareUnchanged(sharedSummary.current, descendantSummary, sameDescendantSummary);
+  const summaryStore = useKeyedStore(sharedSummary.current);
+  const pendingMap = useMemo(
+    () => new Map([...projectPendingPermissions].map((key) => [key, true] as const)),
+    [projectPendingPermissions],
+  );
+  const sharedPending = useRef<ReadonlyMap<string, boolean>>(new Map());
+  sharedPending.current = shareUnchanged(sharedPending.current, pendingMap, (a, b) => a === b);
+  const pendingStore = useKeyedStore(sharedPending.current);
 
   const workspacesByProjectIndicator = useWorkspaces({
     where: inTree,
@@ -414,6 +433,9 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       ),
     [workspacesByProjectIndicator, projectAlias],
   );
+  const sharedUrgent = useRef<ReadonlyMap<string, Bucket>>(new Map());
+  sharedUrgent.current = shareUnchanged(sharedUrgent.current, projectUrgent, (a, b) => a === b);
+  const urgentStore = useKeyedStore(sharedUrgent.current);
 
   // Terminals and scripts are not rows: the row that carries their workspace counts them. Only
   // workspaces in the tree count; the watcher re-renders the sidebar only when a chip would change.
@@ -560,8 +582,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   const blocks = useMemo(() => {
     // Hidden from this sidebar (project.hide): by host and id, since ids can repeat across hosts.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys);
-    // Projects follow saved manual order; sessions inside each project follow `settings.sortMode`.
-    const ordered = applyOrder(shown, savedOrder, (b) => rootOf(b.projectKey)).map((b) => ({
+    // Projects follow saved manual order, new ones after it; sessions inside each project follow `settings.sortMode`.
+    const ordered = applyOrder(shown, savedOrder, (b) => rootOf(b.projectKey), "last").map((b) => ({
       ...b,
       roots:
         settings.sortMode === "manual"
@@ -1197,9 +1219,9 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       agentWorkspace,
       workspaceProject,
       workspaceTerminals,
-      descendantSummary,
-      projectPendingPermissions,
-      projectUrgent,
+      descendantSummary: summaryStore,
+      projectPendingPermissions: pendingStore,
+      projectUrgent: urgentStore,
       backgroundWorkAgentKeys,
       worktrees,
       retitleAvailable,
@@ -1228,6 +1250,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       rootGroup,
       setPayload,
       selectionActive,
+      pinnedScope: false,
       selectedCount,
       isSelected,
       handleRowSelect,
@@ -1251,9 +1274,9 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       agentWorkspace,
       workspaceProject,
       workspaceTerminals,
-      descendantSummary,
-      projectPendingPermissions,
-      projectUrgent,
+      summaryStore,
+      pendingStore,
+      urgentStore,
       backgroundWorkAgentKeys,
       worktrees,
       retitleAvailable,
@@ -1289,6 +1312,45 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       setRowDescriptor,
       openBatchContextMenu,
     ],
+  );
+
+  // Pinned rows are the tree's own rows, drawn again in the pinned section. They fold on their
+  // own (a saved group per row), are not dragged or measured, and leave the project's copy to
+  // carry the row's drag payload, selection details and jump highlight.
+  const pinnedCtx: Ctx = useMemo(() => {
+    const step = settings.indentStep;
+    return {
+      ...ctx,
+      pinnedScope: true,
+      g: { ...ctx.g, slotX: (depth: number) => ctx.g.slotX(depth) - step, connectorX: (column: number) => ctx.g.connectorX(column) - step },
+      lane: () => null,
+      isNodeOpen: (key: string) => ctx.isGroupOpen(`pin:${key}`),
+      toggleNode: (key: string) => ctx.toggleGroup(`pin:${key}`),
+      canDragSessions: false,
+      register: () => {},
+      pressed: () => {},
+      setPayload: () => {},
+      setRowDescriptor: () => {},
+      flashKey: null,
+    };
+  }, [ctx, settings.indentStep]);
+  const nodeByKey = useMemo(() => {
+    const map = new Map<string, TreeNode>();
+    const walk = (nodes: readonly TreeNode[]) => {
+      for (const node of nodes) {
+        map.set(node.key, node);
+        walk(node.children);
+      }
+    };
+    for (const block of blocks) walk(block.roots);
+    return map;
+  }, [blocks]);
+  const renderPinnedTreeRow = useCallback(
+    (nodeKey: string) => {
+      const node = nodeByKey.get(nodeKey);
+      return node ? <PinnedTreeRow key={`pin:${nodeKey}`} node={node} ctx={pinnedCtx} /> : null;
+    },
+    [nodeByKey, pinnedCtx],
   );
 
   return (
@@ -1332,6 +1394,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
           resolveRootAgent={resolveRootAgent}
           hasPendingPermission={hasPendingPermission}
           onOpenContextMenu={openContextMenu}
+          renderTreeRow={renderPinnedTreeRow}
         />
       ) : null}
       {blocks.map((project, i) => {
@@ -1428,7 +1491,8 @@ const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { project: Pro
   const projectsGroup = ctx.projectsGroup(project.projectKey);
   const target = useMemo(() => ({ group: projectsGroup, key: project.projectKey }), [projectsGroup, project.projectKey]);
   const group = ctx.rootGroup(project.projectKey);
-  const hasPendingPermission = !open && ctx.projectPendingPermissions.has(project.projectKey);
+  const projectPending = useKeyed(ctx.projectPendingPermissions, project.projectKey) ?? false;
+  const hasPendingPermission = !open && projectPending;
   if (!ref) return null;
   return (
     <DragItem target={target} inset={0} paddingBottom={hasVisibleBody ? g.projectBlockGap : 2} ctx={ctx}>
@@ -1751,6 +1815,34 @@ const Node = memo(function Node({
   );
 });
 
+/** A pinned row from the tree, with the rows under it, in the pinned section (see `pinnedCtx`). */
+function PinnedTreeRow({ node, ctx }: { node: TreeNode; ctx: Ctx }) {
+  return (
+    <Node
+      node={node}
+      group={PINNED_GROUP}
+      depth={0}
+      place={null}
+      trailContinues={EMPTY_LAST_TRAIL.continues}
+      trailLast
+      ctx={ctx}
+    />
+  );
+}
+const PINNED_GROUP = "pinned";
+
+/** In the pinned section a leaf row names its project, as a row there stands outside its project. */
+function PinnedProjectChip({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Ctx }) {
+  if (!ctx.pinnedScope || depth > 0 || node.children.length > 0) return null;
+  const workspace = node.kind === "workspace" ? node.key : ctx.agentWorkspace.get(node.key);
+  const project = workspace ? ctx.workspaceProject.get(workspace) : undefined;
+  return project ? (
+    <View style={{ height: ctx.g.titleLine, justifyContent: "center", maxWidth: 84 }}>
+      <ForeignProjectChip projectKey={project} ctx={ctx} />
+    </View>
+  ) : null;
+}
+
 /**
  * Something that can be dragged among its siblings: a project with its rows, or a row with the
  * rows under it. Reports where it sits, follows the pointer while dragged, and shows the drop
@@ -1820,6 +1912,8 @@ const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
   const color = ctx.p.guide;
   const { g } = ctx;
   const own = g.clampedDepth(continues.length);
+  // A pinned top row has no project header above it to connect to.
+  if (ctx.pinnedScope && continues.length === 0) return null;
   const x = (column: number) => g.connectorX(column) - 0.5;
   // The elbow reaches to just short of the row's leading slot.
   const tick = Math.max(4, g.slotX(own) - g.connectorX(own) - 2);
@@ -2028,83 +2122,45 @@ function useSessionPayload(key: string, agent: AgentRef | null | undefined, titl
   return payload;
 }
 
-/** The leading slot shows status; hovering a row that has children swaps in its chevron. */
-function Leading({
-  node,
-  mark,
-  open,
-  hovered,
-  ctx,
-}: {
-  node: TreeNode;
-  mark: ReactNode;
-  open: boolean;
-  hovered: boolean;
-  ctx: Ctx;
-}) {
-  const { t } = useTranslation(sidebarText);
-  if (!ctx.compact && node.children.length > 0 && (hovered || !open)) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t(open ? "collapse" : "expand")}
-        hitSlop={6}
-        onPress={(e) => {
-          e.stopPropagation();
-          ctx.guard(() => ctx.toggleNode(node.key, true))();
-        }}
-        style={{ width: 16, height: ctx.g.titleLine, alignItems: "center", justifyContent: "center" }}
-      >
-        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={ctx.p.muted} />
-      </Pressable>
-    );
-  }
-  return <>{mark}</>;
-}
-
-/** Compact layouts have no hover, so rows with children keep a trailing toggle. */
-function CompactToggle({ node, open, ctx }: { node: TreeNode; open: boolean; ctx: Ctx }) {
-  const { t } = useTranslation(sidebarText);
-  if (!ctx.compact || node.children.length === 0) return null;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t(open ? "collapse" : "expand")}
-      hitSlop={8}
-      onPress={() => ctx.toggleNode(node.key, true)}
-      style={{ height: ctx.g.titleLine, justifyContent: "center" }}
-    >
-      <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={ctx.p.muted} />
-    </Pressable>
-  );
-}
-
-/** Compact descendant count pill beside the status slot; tints amber/red when folded children need attention. */
+/**
+ * The one control for a row's nested sessions: how many of them are running (or wait for input)
+ * out of how many, over a thin bar of their states. Folded, it turns amber or red when one below
+ * waits or failed. Pressing it folds or opens the row; the row's leading slot keeps its logo.
+ */
 function ChildCountCapsule({
   node,
   open,
-  below,
+  summary,
   ctx,
 }: {
   node: TreeNode;
   open: boolean;
-  below: Bucket;
+  summary: NodeDescendantSummary | undefined;
   ctx: Ctx;
 }) {
   const { t } = useTranslation(extText);
-  const count = ctx.descendantSummary.get(node.key)?.totalCount ?? 0;
-  if (count === 0) return null;
+  const total = summary?.totalCount ?? 0;
+  if (!summary || total === 0) return null;
   const { p } = ctx;
-  const urgentNeeds = !open && below === "needs_input";
-  const urgentFail = !open && below === "failed";
-  const bg = urgentNeeds ? p.warningTint : urgentFail ? p.dangerTint : p.hover;
-  const fg = urgentNeeds ? p.warning : urgentFail ? p.danger : p.muted;
-  const border = urgentNeeds ? p.warning : urgentFail ? p.danger : p.guide;
+  const { runningCount: running, needsCount: needs, failedCount: failed } = summary;
+  const tone = open ? null : needs > 0 ? "needs" : failed > 0 ? "failed" : null;
+  const bg = tone === "needs" ? p.warningTint : tone === "failed" ? p.dangerTint : p.hover;
+  const fg = tone === "needs" ? p.warning : tone === "failed" ? p.danger : p.muted;
+  const border = tone === "needs" ? p.warning : tone === "failed" ? p.danger : p.guide;
+  const lead = needs > 0 ? { n: needs, color: p.warning } : running > 0 ? { n: running, color: p.running } : null;
+  const idle = Math.max(0, total - running - needs - failed);
+  const segments: [number, string][] = [
+    [running, p.running],
+    [needs, p.warning],
+    [failed, p.danger],
+    [idle, p.guide],
+  ];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("subagentCapsuleLabel", { n: count })}
-      hitSlop={4}
+      accessibilityLabel={t("subagentCapsuleLabel", { n: total, running, waiting: needs })}
+      accessibilityState={{ expanded: open }}
+      hitSlop={ctx.compact ? 10 : 4}
       onPress={(e) => {
         e.stopPropagation();
         ctx.guard(() => ctx.toggleNode(node.key, true))();
@@ -2118,14 +2174,24 @@ function ChildCountCapsule({
         backgroundColor: pressed ? p.pressed : bg,
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
+        gap: 3,
         alignSelf: "center",
+        overflow: "hidden",
       })}
     >
-      <Text style={{ color: fg, fontSize: 10, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-        {count}
-      </Text>
+      {lead ? (
+        <>
+          <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: lead.color }} />
+          <Text style={{ color: lead.color, fontSize: 10, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{lead.n}</Text>
+          <Text style={{ color: p.muted, fontSize: 10, opacity: 0.6 }}>/</Text>
+        </>
+      ) : null}
+      <Text style={{ color: fg, fontSize: 10, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{total}</Text>
       <Icon name={open ? "ChevronDown" : "ChevronRight"} size={10} color={fg} />
+      {/* The states of everything below, in proportion. */}
+      <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 2, flexDirection: "row" }}>
+        {segments.map(([n, color], i) => (n > 0 ? <View key={i} style={{ flex: n, backgroundColor: color }} /> : null))}
+      </View>
     </Pressable>
   );
 }
@@ -2181,8 +2247,7 @@ const WorkspaceRow = memo(function WorkspaceRow({
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
   const { t: te } = useTranslation(extText);
-  const summary = ctx.descendantSummary.get(node.key);
-  const running = summary?.runningCount ?? 0;
+  const summary = useKeyed(ctx.descendantSummary, node.key);
   const hasActiveDescendants = summary?.hasActiveDescendants ?? false;
   const below: Bucket = !open ? (summary?.urgentBelow ?? "done") : "done";
   // The row stands for the workspace's first root agent and opens it: opening the workspace would
@@ -2337,8 +2402,6 @@ const WorkspaceRow = memo(function WorkspaceRow({
   const showIconBadge = badgeMode === "icon" || (badgeMode === "full" && !showBadge);
   // Our badge says it better; Paseo's own branch is the fallback when there is no answer.
   const branch = badgeMode !== "hidden" && !worktree && ws.kind === "worktree" ? ws.branch : null;
-  const meta: ReactNode[] = [];
-  if (running > 0) meta.push(<Text key="run" style={{ color: p.running }}>{t("runningBelow", { n: running })}</Text>);
 
   const buildMenuItems = (): ContextMenuItem[] => {
     const items: ContextMenuItem[] = [
@@ -2462,19 +2525,12 @@ const WorkspaceRow = memo(function WorkspaceRow({
       {(hovered) => (
         <>
           {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
-          <Leading
-            node={node}
-            mark={
-              rootAgent && root?.provider ? (
+          {/* The harness's logo always: the capsule folds and opens the row. */}
+          {rootAgent && root?.provider ? (
                 <ProviderMark provider={root.provider} p={ctx.p} />
               ) : (
                 <Glyph name="FolderGit2" ctx={ctx} />
-              )
-            }
-            open={open}
-            hovered={hovered}
-            ctx={ctx}
-          />
+              )}
           <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
               <Text
@@ -2487,6 +2543,7 @@ const WorkspaceRow = memo(function WorkspaceRow({
               >
                 {label}
               </Text>
+              <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
               {rowPinned ? (
                 <View style={{ height: g.titleLine, justifyContent: "center" }}>
                   <Icon name="Pin" size={11} color={p.muted} />
@@ -2512,26 +2569,17 @@ const WorkspaceRow = memo(function WorkspaceRow({
                 <StatusMark bucket={bucket} p={p} />
               )}
               {runningBadge ? <RunningCapsule badge={runningBadge} onPress={() => ctx.toggleNode(node.key, true)} ctx={ctx} /> : null}
-              <ChildCountCapsule node={node} open={open} below={below} ctx={ctx} />
-              <CompactToggle node={node} open={open} ctx={ctx} />
+              <ChildCountCapsule node={node} open={open} summary={summary} ctx={ctx} />
             </View>
             {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
             <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
-            {branch || meta.length > 0 ? (
+            {branch ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                {branch ? (
-                  <View style={{ flexShrink: 0 }}>
-                    <Icon name="GitBranch" size={12} color={p.muted} />
-                  </View>
-                ) : null}
+                <View style={{ flexShrink: 0 }}>
+                  <Icon name="GitBranch" size={12} color={p.muted} />
+                </View>
                 <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: 11 }}>
-                  {branch ?? ""}
-                  {meta.map((part, i) => (
-                    <Text key={i}>
-                      {branch || i > 0 ? " · " : ""}
-                      {part}
-                    </Text>
-                  ))}
+                  {branch}
                 </Text>
               </View>
             ) : null}
@@ -2577,7 +2625,7 @@ const AgentRow = memo(function AgentRow({
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
   const { t: te } = useTranslation(extText);
-  const summary = ctx.descendantSummary.get(node.key);
+  const summary = useKeyed(ctx.descendantSummary, node.key);
   const hasActiveDescendants = summary?.hasActiveDescendants ?? false;
   const below: Bucket = !open ? (summary?.urgentBelow ?? "done") : "done";
   const target: ArchiveTarget | null = useMemo(
@@ -2753,18 +2801,13 @@ const AgentRow = memo(function AgentRow({
       {(hovered) => (
         <>
           {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
-          <Leading
-            node={node}
-            mark={<ProviderMark provider={agent.provider} p={ctx.p} />}
-            open={open}
-            hovered={hovered}
-            ctx={ctx}
-          />
+          <ProviderMark provider={agent.provider} p={ctx.p} />
           <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
               <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
                 {agent.label}
               </Text>
+              <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
               {worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null}
               {agent.pinned ? (
                 <View style={{ height: g.titleLine, justifyContent: "center" }}>
@@ -2784,8 +2827,7 @@ const AgentRow = memo(function AgentRow({
                 <StatusMark bucket={mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below)} p={p} />
               )}
               {runningBadge ? <RunningCapsule badge={runningBadge} onPress={() => ctx.toggleNode(node.key, true)} ctx={ctx} /> : null}
-              <ChildCountCapsule node={node} open={open} below={below} ctx={ctx} />
-              <CompactToggle node={node} open={open} ctx={ctx} />
+              <ChildCountCapsule node={node} open={open} summary={summary} ctx={ctx} />
             </View>
             {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
             <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
@@ -2812,7 +2854,7 @@ function useRunning(ref: AgentRef | null, ctx: Ctx): RunningEntry[] {
   const count = ref && ctx.backgroundWorkAgentKeys.has(ref.key) ? 1 : 0;
   const background = useBackgroundWork(ref, count, enabled);
   useSeedSubagents(ref, ctx.subagents, enabled);
-  const subagents = ref ? ctx.subagents.forAgent(ref) : undefined;
+  const subagents = useAgentSubagents(ctx.subagents, ref);
   return useMemo(
     () => (enabled && ref ? runningEntries(subagents, background) : NO_RUNNING),
     [enabled, ref, subagents, background],
@@ -2958,27 +3000,26 @@ function RunningCapsule({ badge, onPress, ctx }: { badge: RunningBadge; onPress(
         alignSelf: "center",
       })}
     >
-      <Icon name={badge.failed ? "CircleX" : "Activity"} size={10} color={fg} />
+      <Icon name={badge.failed ? "CircleX" : "Layers"} size={10} color={fg} />
       <Text style={{ color: fg, fontSize: 10, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{badge.count}</Text>
     </Pressable>
   );
 }
 
 /**
- * Under a parent row: the branches its nested sessions work on, e.g. "3 nested: feat/x 2 · main 1".
- * It leads with the count and a "nested" arrow so it never reads as the row's own branch (that is
- * what the badge says). Shown only when the rows below do not already say it: when the row is
- * collapsed, or when its nested sessions span more than one branch. An expanded row whose children
- * are all on one branch leaves it to their badge and color bar.
+ * Under a parent row: the branches its nested sessions work on, e.g. "● feat/x 5 · ● main 3 · +2".
+ * The count of sessions is the capsule's; this line only says where they work, the two busiest
+ * branches first and how many more. Shown when the row is collapsed, or when its nested sessions
+ * span more than one branch. An expanded row whose children are all on one branch leaves it to
+ * their badge and color bar.
  */
 function BranchesBelow({ branches, open, ctx }: { branches: readonly BranchBelow[] | null; open: boolean; ctx: Ctx }) {
   const { t } = useTranslation(sidebarText);
   if (!branches || branches.length === 0) return null;
   if (open && branches.length < 2) return null;
   const { p } = ctx;
-  const total = branches.reduce((n, b) => n + b.count, 0);
-  const single = branches.length === 1;
   const list = branches.map((b) => `${b.label} ${b.count}`).join(", ");
+  const { shown, more } = shownBranches(branches);
   return (
     <View
       accessible
@@ -2989,14 +3030,17 @@ function BranchesBelow({ branches, open, ctx }: { branches: readonly BranchBelow
         <Icon name="CornerDownRight" size={12} color={p.muted} />
       </View>
       <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, fontSize: 12, color: p.muted }}>
-        {t("branchesBelowLead", { n: total })}{" "}
-        {branches.map((b, i) => (
-          <Text key={`${b.worktreePath ?? ""}|${b.label}`}>
-            {i > 0 ? " · " : ""}
-            <Text style={{ color: b.worktreePath ? worktreeColor(p, b.worktreePath) : p.muted }}>{b.label}</Text>
-            {single ? null : <Text style={{ fontVariant: ["tabular-nums"] }}> {b.count}</Text>}
-          </Text>
-        ))}
+        {shown.map((b, i) => {
+          const color = b.worktreePath ? worktreeColor(p, b.worktreePath) : p.muted;
+          return (
+            <Text key={`${b.worktreePath ?? ""}|${b.label}`}>
+              {i > 0 ? " · " : ""}
+              <Text style={{ color }}>● {b.label}</Text>
+              <Text style={{ fontVariant: ["tabular-nums"] }}> {b.count}</Text>
+            </Text>
+          );
+        })}
+        {more > 0 ? ` · +${more}` : null}
       </Text>
     </View>
   );
@@ -3053,7 +3097,8 @@ const ProjectRow = memo(function ProjectRow({
   const dragTarget = useContext(DragTargetContext);
   const dragSource = useDragSource(dragTarget, ctx);
   // Folded, the header stands in for its rows: it shows the most urgent state among them.
-  const workspaceUrgency: Bucket = !open ? (ctx.projectUrgent.get(reference.key) ?? "done") : "done";
+  const projectUrgency = useKeyed(ctx.projectUrgent, reference.key);
+  const workspaceUrgency: Bucket = !open ? (projectUrgency ?? "done") : "done";
   const urgent = hasPendingPermission ? "needs_input" : workspaceUrgency;
   // Folded over the workspace that is open right now: the header is the only place left to show it.
   const activeKey = ctx.view.active.workspace?.key ?? null;

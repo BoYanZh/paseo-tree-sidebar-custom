@@ -8,9 +8,10 @@ Turn it on under Settings, Sidebar, Sidebar view, Tree Sidebar. Lineage comes fi
 - When a project's sessions sit under another project's agent, the project shows a pointer row instead ("2 in acme-web · Ship the checkout redesign"). Press it to jump to that agent's row, which lights up for a moment; its chevron lists the sessions here.
 - Empty workspaces that no agent claims fold into an Idle workspaces group at the end of their project. The group remembers whether it is open.
 - Worktree badges show which `git worktree` and branch each session works in, with one color per worktree. Paseo’s default sidebar can also show the badge from its Show menu.
-- Drag projects and sessions to set your own order, which every client sees. On mobile, long-press a project header instead.
+- Drag projects and sessions to set your own order, which every client sees; a project added later joins at the end. On mobile, long-press a project header instead.
 - Rename a row: the name becomes the workspace's Paseo title and the agent's name, so Paseo's tabs agree. Agents on other hosts keep their name (only this plugin's host can rename them). When the Custom Title plugin writes an AI title, the row's agent takes that name too.
-- Pin a row to keep its agent in the pinned section.
+- A row with nested sessions carries one capsule, such as "● 2 / 26": how many below are running (or waiting for input) out of how many, over a thin bar of their states. Folded, it turns amber or red when one below waits or failed, and the line under the row names the busiest branches. Press the capsule to fold or open the row; the row keeps its provider's logo.
+- Pin a row to keep its agent in the pinned section. Pinned rows are the same rows, nested sessions included, and fold on their own.
 - Archiving a row archives its agent and leaves the workspace. Clean up worktree removes the workspace with its worktree folder, after asking; it is unavailable while something there is running.
 - Hide a project from the Tree Sidebar and bring it back from Hidden projects; nothing in Paseo changes. Remove from Paseo (projects on this plugin's host) archives the project's sessions, stopping running ones, closes its terminals and removes the project from Paseo. Folders and files on disk stay.
 - Chats that belong to no project live in a General section pinned at the bottom. On web and desktop, folded rows and sections stay folded across reloads.

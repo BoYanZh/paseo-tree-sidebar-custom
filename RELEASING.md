@@ -29,7 +29,10 @@ The public repository does not carry the private history. Its `main` is Atrium 0
    ```
 
 4. Try it: `paseo plugin add git:https://github.com/NightWatcher314/paseo-tree-sidebar.git --ref v<version>`
-   on a throwaway daemon home.
+   on a throwaway daemon home. Start that daemon with `paseo daemon start --home <dir>` and unset
+   `PASEO_AGENT_ID`/`PASEO_WORKSPACE_ID` when running inside Paseo. A fresh home has no
+   `"pluginsEnabled": true` in `config.json`, so the plugin lists as `disabled` until you add it
+   and restart; `paseo plugin ls --home <dir>` should then show `running`.
 5. Registry: Git listings do not update themselves. While a review PR is open, reply on it with
    the new tag and commit; after the listing is published, submit the update with the
    "Submit a plugin" form at `github.com/getpaseo/plugins` (title "Update Tree Sidebar to v<version>").

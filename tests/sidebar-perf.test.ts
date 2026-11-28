@@ -5,6 +5,8 @@ import {
   ACTIVITY_BUCKET_MS,
   PROJECT_INDICATOR_SEP,
   computeDescendantSummaries,
+  shareUnchanged,
+  shownBranches,
   computeProjectIndex,
   computeProjectPendingPermissions,
   computeProjectUrgency,
@@ -82,6 +84,8 @@ describe("computeDescendantSummaries", () => {
       hasActiveDescendants: false,
       hasPendingPermission: false,
       urgentBelow: "done",
+      needsCount: 0,
+      failedCount: 0,
     });
 
     // ag-child-1 sees ws-nested's agent (needs_input + pendingPermission)
@@ -91,6 +95,8 @@ describe("computeDescendantSummaries", () => {
       hasActiveDescendants: false,
       hasPendingPermission: true,
       urgentBelow: "needs_input",
+      needsCount: 1,
+      failedCount: 0,
     });
 
     // ws-1 sees ag-child-1 (running, active), ws-nested/ag-leaf-perm (needs_input, pendingPermission),
@@ -101,6 +107,8 @@ describe("computeDescendantSummaries", () => {
       hasActiveDescendants: true,
       hasPendingPermission: true,
       urgentBelow: "needs_input",
+      needsCount: 1,
+      failedCount: 1,
     });
 
     const pendingProjects = computeProjectPendingPermissions(blocks, summaries, status);
@@ -133,6 +141,8 @@ describe("computeDescendantSummaries", () => {
       hasActiveDescendants: true,
       hasPendingPermission: false,
       urgentBelow: "needs_input",
+      needsCount: 1,
+      failedCount: 0,
     });
     assert.equal(computeProjectPendingPermissions(blocks, summaries, status).has("p1"), false);
   });
@@ -195,5 +205,39 @@ describe("computeProjectUrgency", () => {
     assert.equal(result.get("p1"), "running");
     assert.equal(result.has("p2"), false);
     assert.equal(result.get("p3"), "needs_input");
+  });
+});
+
+describe("shareUnchanged", () => {
+  const same = (a: { n: number }, b: { n: number }) => a.n === b.n;
+  test("returns the previous map when no value changed", () => {
+    const prev = new Map([["a", { n: 1 }], ["b", { n: 2 }]]);
+    const next = new Map([["a", { n: 1 }], ["b", { n: 2 }]]);
+    assert.equal(shareUnchanged(prev, next, same), prev);
+  });
+  test("keeps unchanged values' objects and takes changed or new ones", () => {
+    const a = { n: 1 };
+    const prev = new Map([["a", a], ["b", { n: 2 }]]);
+    const b = { n: 3 };
+    const c = { n: 4 };
+    const result = shareUnchanged(prev, new Map([["a", { n: 1 }], ["b", b], ["c", c]]), same);
+    assert.notEqual(result, prev);
+    assert.equal(result.get("a"), a);
+    assert.equal(result.get("b"), b);
+    assert.equal(result.get("c"), c);
+  });
+  test("a removed key counts as a change", () => {
+    const prev = new Map([["a", { n: 1 }], ["b", { n: 2 }]]);
+    const result = shareUnchanged(prev, new Map([["a", { n: 1 }]]), same);
+    assert.notEqual(result, prev);
+    assert.deepEqual([...result.keys()], ["a"]);
+  });
+});
+
+describe("shownBranches", () => {
+  test("shows up to two and counts the rest", () => {
+    assert.deepEqual(shownBranches(["a"]), { shown: ["a"], more: 0 });
+    assert.deepEqual(shownBranches(["a", "b"]), { shown: ["a", "b"], more: 0 });
+    assert.deepEqual(shownBranches(["a", "b", "c", "d"]), { shown: ["a", "b"], more: 2 });
   });
 });

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   useAgent,
@@ -38,6 +38,7 @@ export const PinnedSection = memo(function PinnedSection({
   resolveRootAgent,
   hasPendingPermission,
   onOpenContextMenu,
+  renderTreeRow,
 }: {
   view: PluginSidebarViewProps;
   chatDir: string | null;
@@ -47,6 +48,9 @@ export const PinnedSection = memo(function PinnedSection({
   resolveRootAgent(workspaceKey: string): AgentRef | null;
   hasPendingPermission(ref: AgentRef): boolean;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  /** The tree's own row for this key, with the rows under it; null when the tree does not draw it
+   *  (a hidden project, a session outside the tree), which falls back to a plain pinned row. */
+  renderTreeRow?(nodeKey: string): ReactNode | null;
 }) {
   const show = settings.showPinnedSection;
   const wherePinned = useCallback(
@@ -87,6 +91,7 @@ export const PinnedSection = memo(function PinnedSection({
       {pinnedAgents.map((ref) => (
         <PinnedAgentRow
           key={ref.key}
+          renderTreeRow={renderTreeRow}
           agentRef={ref}
           resolveRootAgent={resolveRootAgent}
           view={view}
@@ -97,7 +102,7 @@ export const PinnedSection = memo(function PinnedSection({
           onOpenContextMenu={onOpenContextMenu}
         />
       ))}
-      {legacy.map((ref) => (
+      {legacy.map((ref) => renderTreeRow?.(ref.key) ?? (
         <PinnedRow
           key={ref.key}
           reference={ref}
@@ -158,15 +163,19 @@ type PinnedRowProps = {
 function PinnedAgentRow({
   agentRef,
   resolveRootAgent,
+  renderTreeRow,
   ...rest
 }: Omit<PinnedRowProps, "reference" | "rootRef" | "agentPinned"> & {
   agentRef: AgentRef;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
+  renderTreeRow?(nodeKey: string): ReactNode | null;
 }) {
   const workspace = useAgent(agentRef, (a) => a.workspace);
   if (!workspace) return null;
   // The agent whose row carries its workspace reads as that row does: workspace title first.
   const carrier = resolveRootAgent(workspace.key)?.key === agentRef.key;
+  const treeRow = renderTreeRow?.(carrier ? workspace.key : agentRef.key);
+  if (treeRow) return <>{treeRow}</>;
   return <PinnedRow reference={workspace} rootRef={agentRef} agentPinned={carrier ? "carrier" : "agent"} {...rest} />;
 }
 

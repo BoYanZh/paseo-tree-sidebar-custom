@@ -148,6 +148,8 @@ test("the sub-agent subscription runs per online host, ignores timeline rows and
     useEffect: (effect: () => (() => void) | void) => { cleanup = effect() ?? undefined; },
     useCallback: <T extends (...args: any[]) => any>(fn: T) => fn,
     useMemo: <T,>(fn: () => T) => fn(),
+    useRef: <T,>(value: T) => ({ current: value }),
+    useSyncExternalStore: () => undefined,
   };
   const plugin = {
     useHosts: () => [{ serverId: "one", status: "online" }, { serverId: "off", status: "offline" }],
