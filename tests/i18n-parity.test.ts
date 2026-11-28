@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatText, panesText } from "../client/chat-strings.ts";
+import { chatText } from "../client/chat-strings.ts";
 import { sidebarText } from "../client/sidebar-strings.ts";
+import { extText } from "../client/sidebar/ext-strings.ts";
 
 type Table = Readonly<Record<string, Readonly<Record<string, string>>>>;
 const tables: Record<string, Table> = {
   sidebarText: sidebarText.resources as Table,
   chatText: chatText.resources as Table,
-  panesText: panesText.resources as Table,
+  extText: extText.resources as Table,
 };
 
-// The languages the sidebar table supports, region-less zh and pt included.
+// The languages the sidebar table supports: English and Simplified Chinese, region-less zh included.
 const languages = Object.keys(tables.sidebarText).sort();
 const placeholders = (text: string) => [...new Set(text.match(/\{\{\s*[\w.]+\s*\}\}/g) ?? [])].map((p) => p.replace(/\s/g, "")).sort();
 
-test("the language list is the 11 codes the sidebar supports", () => {
-  assert.deepEqual(languages, ["ar", "en", "es", "fr", "ja", "ko", "pt", "pt-BR", "ru", "zh", "zh-CN"]);
+test("the language list is English and Simplified Chinese", () => {
+  assert.deepEqual(languages, ["en", "zh", "zh-CN"]);
 });
 
 for (const [name, table] of Object.entries(tables)) {

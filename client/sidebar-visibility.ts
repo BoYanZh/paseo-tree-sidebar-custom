@@ -110,3 +110,14 @@ export function displayedOrder(keys: readonly string[], saved: readonly string[]
   const fresh = [...new Set(keys)].filter((key) => !named.has(key));
   return [...named, ...fresh];
 }
+
+/**
+ * Moves the items whose order key is in `last` to the end, unless the saved order names them: the
+ * General project sits under every project until it is moved (then its place is saved).
+ */
+export function unsavedLast<T>(items: readonly T[], keyOf: (item: T) => string, last: ReadonlySet<string>, saved: readonly string[]): T[] {
+  if (last.size === 0) return [...items];
+  const named = new Set(saved);
+  const moves = (item: T) => last.has(keyOf(item)) && !named.has(keyOf(item));
+  return [...items.filter((item) => !moves(item)), ...items.filter(moves)];
+}

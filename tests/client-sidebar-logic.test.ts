@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 import { hiddenProjectKey } from "../shared/project-rpc.ts";
-import { displayedOrder, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
+import { displayedOrder, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
-import { createReact, loadClient, plain, textOf } from "./helpers/client-sandbox.ts";
+import { loadClient, plain } from "./helpers/client-sandbox.ts";
+import { latestActivityDay } from "../shared/sidebar-logic.ts";
+import type { TreeNode } from "../shared/tree.ts";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 import * as naming from "../client/workspace-naming.ts";
-import * as legacyStorage from "../client/legacy-storage.ts";
 const source = (file: string) => readFileSync(file, "utf8");
 const keep = (next: string[], previous: string[], hidden: string[]) => plain(keepHiddenSlots(next, previous, new Set(hidden)));
 
@@ -51,89 +52,13 @@ describe("hidden projects are scoped to their host", () => {
 
   test("removing a project from Paseo goes only through the confirmed project.delete RPC", () => {
     // The deprecated project.remove alias only hides; the client never calls it.
-    for (const file of ["client/nested-sidebar.tsx", "client/project-order.tsx", "client/hide-project.tsx", "index.client.tsx"]) {
+    for (const file of ["client/nested-sidebar.tsx", "client/tree/project.tsx", "client/project-order.tsx", "client/hide-project.tsx", "index.client.tsx"]) {
       assert.doesNotMatch(source(file), /\bremoveProject\b|project\.remove\b|useRemoveProject/, file);
     }
     const hide = source("client/hide-project.tsx");
     assert.match(hide, /useRpc\(deleteProject\)/);
     // The menu item only opens the dialog; the dialog's confirm runs the RPC.
-    assert.match(source("client/nested-sidebar.tsx"), /id: "remove-project"[\s\S]{0,300}onPress: removal\.begin/);
-  });
-});
-
-describe("folded rows persist across reloads (U-7)", () => {
-  function fresh(initial?: string) {
-    const store = new Map<string, string>(initial === undefined ? [] : [["tree-sidebar.sidebar.collapsed.v1", initial]]);
-    const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-    const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage }, modules: { "./legacy-storage": legacyStorage } });
-    return { mod, store, mount };
-  }
-  const saved = (store: Map<string, string>) => JSON.parse(store.get("tree-sidebar.sidebar.collapsed.v1") ?? "null");
-
-  test("toggling writes the folded keys; a reload reads them back; toggling again unfolds", () => {
-    const first = fresh();
-    first.mod.toggleCollapsed("[\"srv_a\",\"p1\"]");
-    first.mod.toggleCollapsed("tree-sidebar:general");
-    assert.deepEqual(saved(first.store), ["[\"srv_a\",\"p1\"]", "tree-sidebar:general"]);
-    const reloaded = fresh(first.store.get("tree-sidebar.sidebar.collapsed.v1"));
-    const [collapsed, toggle] = reloaded.mount(() => reloaded.mod.useCollapsed(), undefined).tree();
-    assert.deepEqual([...collapsed].sort(), ["[\"srv_a\",\"p1\"]", "tree-sidebar:general"]);
-    toggle("tree-sidebar:general");
-    assert.deepEqual(saved(reloaded.store), ["[\"srv_a\",\"p1\"]"]);
-  });
-
-  test("folded rows saved under the Atrium key load, move to the new key, and General keeps its fold", () => {
-    const store = new Map<string, string>([["atrium.sidebar.collapsed.v1", JSON.stringify(["x", "atrium:general"])]]);
-    const localStorage = {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-      removeItem: (k: string) => void store.delete(k),
-    };
-    const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage }, modules: { "./legacy-storage": legacyStorage } });
-    const [collapsed] = mount(() => mod.useCollapsed(), undefined).tree();
-    assert.deepEqual([...collapsed].sort(), ["tree-sidebar:general", "x"]);
-    assert.equal(store.has("atrium.sidebar.collapsed.v1"), false);
-    assert.deepEqual(JSON.parse(store.get("tree-sidebar.sidebar.collapsed.v1") ?? "null"), ["x", "atrium:general"]);
-  });
-
-  test("malformed saved text reads as nothing folded", () => {
-    for (const text of ["", "not json", "{}", "null", "\"x\"", "[1,2]"]) {
-      assert.deepEqual([...fresh().mod.parseCollapsed(text)], [], text);
-    }
-    assert.deepEqual([...fresh().mod.parseCollapsed("[\"a\",1,null,\"b\"]")], ["a", "b"]);
-    const { mod } = fresh("not json");
-    mod.toggleCollapsed("k");
-    assert.deepEqual([...mod.parseCollapsed(JSON.stringify(["k"]))], ["k"]);
-  });
-
-  test("the saved set is capped, dropping the oldest keys", () => {
-    const { mod, store } = fresh();
-    const cap = mod.MAX_COLLAPSED;
-    for (let i = 0; i < cap + 5; i++) mod.toggleCollapsed(`k${i}`);
-    const list = saved(store);
-    assert.equal(list.length, cap);
-    assert.equal(list[0], "k5");
-    assert.equal(list.at(-1), `k${cap + 4}`);
-    assert.equal(mod.parseCollapsed(JSON.stringify(Array.from({ length: cap + 3 }, (_, i) => `x${i}`))).size, cap);
-  });
-
-  test("without localStorage (native) it still folds for the session and never throws", () => {
-    const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/collapsed-store.ts", [], { react, modules: { "./legacy-storage": legacyStorage } });
-    mod.toggleCollapsed("k");
-    const [collapsed] = mount(() => mod.useCollapsed(), undefined).tree();
-    assert.deepEqual([...collapsed], ["k"]);
-    const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("full"); } };
-    const safe = loadClient<Any>("client/collapsed-store.ts", [], { react, globals: { localStorage: throwing } });
-    assert.doesNotThrow(() => safe.toggleCollapsed("k"));
-  });
-
-  test("both the tree and the General section use persisted collapse stores (source check)", () => {
-    assert.match(source("client/nested-sidebar.tsx"), /useSidebarCollapse\(/);
-    assert.match(source("client/chat.tsx"), /useCollapsed\(\)/);
-    assert.doesNotMatch(source("client/nested-sidebar.tsx"), /useState<ReadonlySet<string>>/);
+    assert.match(source("client/tree/project.tsx"), /id: "remove-project"[\s\S]{0,300}onPress: removal\.begin/);
   });
 });
 
@@ -302,6 +227,19 @@ describe("the other-host hide notices are gone", () => {
   });
 });
 
+describe("unsavedLast: General sits under every project until it is moved", () => {
+  const id = (k: string) => k;
+  test("an unsaved General goes last, after projects added later too", () => {
+    assert.deepEqual(unsavedLast(["a", "chat", "b", "new"], id, new Set(["chat"]), ["a", "b"]), ["a", "b", "new", "chat"]);
+  });
+  test("once the saved order names it, it keeps that place", () => {
+    assert.deepEqual(unsavedLast(["chat", "a", "b"], id, new Set(["chat"]), ["chat", "a", "b"]), ["chat", "a", "b"]);
+  });
+  test("nothing to move leaves the order as it is", () => {
+    assert.deepEqual(unsavedLast(["a", "b"], id, new Set(), []), ["a", "b"]);
+  });
+});
+
 describe("displayedOrder: reordering starts from what the sidebar shows", () => {
   test("the saved order comes first intact; keys it does not name follow, in their default order", () => {
     assert.deepEqual(displayedOrder(["n1", "a", "n2", "b"], ["b", "a"]), ["b", "a", "n1", "n2"]);
@@ -407,31 +345,17 @@ describe("reordering one host leaves the others' keys in place, saved or not", (
   });
 });
 
-describe("OtherHostNotice (another host's chat, named as the sidebar names it)", () => {
-  function notice(hostId: string, hosts: { serverId: string; label: string }[]) {
-    const { react, mount } = createReact();
-    const mod = loadClient<Any>("client/panes/pane.tsx", ["OtherHostNotice"], {
-      react,
-      modules: {
-        "@getpaseo/plugin/client": {
-          useHosts: () => hosts,
-          useTranslation: () => ({ t: (key: string, params?: object) => `${key}:${JSON.stringify(params ?? {})}` }),
-        },
-        "@getpaseo/plugin/client/ui": { Icon: "Icon" },
-      },
-    });
-    return textOf(mount(() => mod.OtherHostNotice({ hostId, p: { muted: "x" } }), undefined).tree());
-  }
-  const hosts = [{ serverId: "srv_a", label: "Laptop" }, { serverId: "srv_b", label: "" }];
 
-  test("a known host shows its label", () => {
-    assert.equal(notice("srv_a", hosts), 'otherHost:{"host":"Laptop"}');
+describe("latestActivityDay: a row is older only when nothing under it was active", () => {
+  const agent = (key: string, children: TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
+  const days = new Map([["old", 10], ["new", 20], ["older", 5]]);
+  test("the newest day among the row and every row below it", () => {
+    assert.equal(latestActivityDay(agent("old"), days), 10);
+    assert.equal(latestActivityDay(agent("old", [agent("older"), agent("new")]), days), 20);
+    assert.equal(latestActivityDay({ kind: "workspace", key: "ws", agentKey: "older", children: [agent("old")] }, days), 10);
   });
-  test("an unknown host shows its id", () => {
-    assert.equal(notice("srv_z", hosts), 'otherHost:{"host":"srv_z"}');
-    assert.equal(notice("srv_z", []), 'otherHost:{"host":"srv_z"}');
-  });
-  test("a host with an empty label shows its id", () => {
-    assert.equal(notice("srv_b", hosts), 'otherHost:{"host":"srv_b"}');
+  test("an agent with no known day keeps its row out of Older", () => {
+    assert.equal(latestActivityDay(agent("old", [agent("unknown")]), days), Infinity);
+    assert.equal(latestActivityDay({ kind: "workspace", key: "ws", agentKey: null, children: [] }, days), Infinity);
   });
 });

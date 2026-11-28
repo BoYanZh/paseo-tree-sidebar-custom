@@ -35,7 +35,7 @@ function WorktreeRowBadge({ workspaceId, host }: PluginWorkspaceRowBadgeItemProp
 /**
  * Paseo's app checks every contribution id against /^[a-z][a-z0-9-]*$/ (packages/app/src/plugins/
  * evaluate.ts, 0.16.1 and 0.17.1 alike): no dots. A throw here fails the whole client entry, so
- * this optional badge is registered apart: if the host refuses it, the sidebar and panes
+ * this optional badge is registered apart: if the host refuses it, the sidebar and its settings
  * still load.
  */
 export function registerWorktreeBadge(client: PluginClientContext): () => void {

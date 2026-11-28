@@ -1,0 +1,223 @@
+// Shared pieces of the tree sidebar: the context every row reads (`Ctx`), drag and trail state, constants.
+import { createContext } from "react";
+import { View } from "react-native";
+import {
+  type AgentRef,
+  type PluginSidebarViewProps,
+  type ProjectRef,
+  type WorkspaceRef,
+} from "@getpaseo/plugin/client";
+import { type WorktreeInfo } from "../../shared/project-rpc";
+import { type Lane, type TreeNode, type TreePointer } from "../../shared/tree";
+import { type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
+import { type ActivePath } from "../../shared/sidebar-logic";
+import { type NodeDescendantSummary } from "../../shared/sidebar-perf";
+import { type Palette } from "../look";
+import type { Bucket } from "../look";
+import { type ProviderSubagents } from "../running-items";
+import { type KeyedStore } from "../keyed-store";
+import { type ContextMenuItem } from "../sidebar/context-menu";
+import { type SelectedRowDescriptor } from "../sidebar/batch-actions";
+import { type SelectionModifiers } from "../../shared/sidebar-selection";
+import { type TerminalIndex } from "../terminal-index";
+
+export const ROOT = "__root__";
+
+/** How long a row stays highlighted after a jump to it. */
+export const FLASH_MS = 1800;
+
+export const NEVER = () => false;
+
+export const DAY_MS = 86_400_000;
+
+
+export const EMPTY_KEYS: ReadonlySet<string> = new Set();
+
+/** Where a row sits in the tree: per ancestor column, whether its line continues; and whether
+ *  the row is its parent's last child (its elbow ends the line). */
+export interface Trail {
+  readonly continues: readonly boolean[];
+  readonly last: boolean;
+}
+
+export const EMPTY_LAST_TRAIL: Trail = { continues: [], last: true };
+
+export const TrailContext = createContext<Trail>(EMPTY_LAST_TRAIL);
+
+/** The group projects are dragged in; sessions are dragged among their parent's children. */
+export const PROJECTS = "__projects__";
+
+/** The drag group of the projects in one host's section; all projects share one with a single host. */
+export const projectsGroup = (hostId: string | null) => (hostId === null ? PROJECTS : `${PROJECTS}\u0000${hostId}`);
+
+export const isProjectsGroup = (group: string) => group === PROJECTS || group.startsWith(`${PROJECTS}\u0000`);
+
+export interface DragTarget {
+  readonly group: string;
+  readonly key: string;
+}
+
+/** The draggable item a row stands for; null for rows that do not move (a new chat row). */
+export const DragTargetContext = createContext<DragTarget | null>(null);
+
+export interface Drag extends DragTarget {
+  readonly dy: number;
+}
+
+/** Where the dragged item would land: on this item's top or bottom edge. */
+export interface DropMark extends DragTarget {
+  readonly edge: "top" | "bottom";
+}
+
+/** Volatile 60fps drag/drop state, kept separate from Ctx so drag moves never invalidate memoized rows. */
+export interface DragState {
+  readonly drag: Drag | null;
+  readonly dropMark: DropMark | null;
+}
+
+export const EMPTY_DRAG_STATE: DragState = { drag: null, dropMark: null };
+
+export const DragStateContext = createContext<DragState>(EMPTY_DRAG_STATE);
+
+/** A branch among a row's nested sessions, ready to draw. */
+export interface BranchBelow {
+  readonly label: string;
+  /** The worktree's folder for a linked worktree (its color); null for the main checkout. */
+  readonly worktreePath: string | null;
+  readonly count: number;
+}
+
+export interface Ctx {
+  view: PluginSidebarViewProps;
+  /** The host's name, when more than one host is configured (the sidebar is then split by host); else null. */
+  hostLabel(hostId: string): string | null;
+  /**
+   * How a row's checkout (worktree folder and branch) meets the rows drawn right above and below it.
+   * Consecutive rows in one checkout form a run: the badge shows on its first row, the color bar runs
+   * unbroken to its last. Rows with no badge (or not drawn) have no lane.
+   */
+  lane(nodeKey: string): Lane | null;
+  /**
+   * The branches a row's nested sessions work on, most used first, when any differs from the row's
+   * own; null otherwise. Drawn under a collapsed row, or one whose nested sessions span several
+   * branches (see `BranchesBelow`), so a parent tells them apart without a level of grouping rows.
+   */
+  branchesBelow(nodeKey: string): readonly BranchBelow[] | null;
+  /** The drag group a project header moves in: its host's section, or all projects with one host. */
+  projectsGroup(projectKey: string): string;
+  p: Palette;
+  g: SidebarGeometry;
+  settings: SidebarSettings;
+  activePath: ActivePath;
+  compact: boolean;
+  workspaceRefs: ReadonlyMap<string, WorkspaceRef>;
+  projectRefs: ReadonlyMap<string, ProjectRef>;
+  agentRefs: ReadonlyMap<string, AgentRef>;
+  hasPendingPermission(ref: AgentRef): boolean;
+  /** Provider sub-agents (Claude Agent/Task/Workflow, Codex sub-threads) per host. */
+  subagents: ProviderSubagents;
+  agentWorkspace: ReadonlyMap<string, string>;
+  workspaceProject: ReadonlyMap<string, string>;
+  /** Open terminals and scripts per workspace key; absent when it has none. */
+  workspaceTerminals: TerminalIndex;
+  /** Aggregated descendant running/active/urgency summaries computed once at top level; rows read
+   *  their own key (`useKeyed`) so a status change re-renders only the rows it touches. */
+  descendantSummary: KeyedStore<NodeDescendantSummary>;
+  /** Projects that contain at least one pending-permission agent (value true), computed once at top level. */
+  projectPendingPermissions: KeyedStore<boolean>;
+  /** Most urgent workspace indicator per project computed once at top level. */
+  projectUrgent: KeyedStore<Bucket>;
+  /** Agents that currently have live background work, replacing per-node `useAgent` hooks. */
+  backgroundWorkAgentKeys: ReadonlySet<string>;
+  /** The git worktree of each session folder on the plugin's own host, keyed by `worktreeKey(hostId, cwd)`;
+   *  folders outside git and other hosts' folders are absent. */
+  worktrees: ReadonlyMap<string, Extract<WorktreeInfo, { kind: "git" }>>;
+  /** Whether AI rename has a title plugin to answer it on a host; computed once at top level. */
+  retitleAvailable(hostId: string): boolean;
+  isProjectOpen(projectKey: string): boolean;
+  isNodeOpen(nodeKey: string, hasChildren: boolean): boolean;
+  toggleProject(projectKey: string): void;
+  toggleNode(nodeKey: string, hasChildren: boolean): void;
+  /** Groups closed by default (a project's idle workspaces); the choice is saved like the rest. */
+  isGroupOpen(key: string): boolean;
+  toggleGroup(key: string): void;
+  /** Pinned within its level: first among its siblings (see `hoistLevelPins`). */
+  isLevelPinned(nodeKey: string): boolean;
+  toggleLevelPin(nodeKey: string): void;
+  /** Pinned to the pinned section: an agent ref key (saved in the sidebar state, #36). */
+  isTopPinned(agentKey: string): boolean;
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
+  /** The chat folder's project, drawn as "General". */
+  isChatProject(projectKey: string): boolean;
+  /** A project's top-level row with nothing active in it, or under it, for `olderAfterDays`; it
+   *  folds into the project's "Inactive" group (see `olderSessions`). */
+  isOlderRoot(nodeKey: string): boolean;
+  /** The row briefly highlighted after a jump to it (a pointer row's root); null otherwise. */
+  flashKey: string | null;
+  /** Opens the project, highlights the row and scrolls it into view. */
+  reveal(projectKey: string, rowKey: string): void;
+  /** Scrolls the list so the row's own line shows, when it is out of view. */
+  scrollToRow(key: string): void;
+  openContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  canDragSessions: boolean;
+  /** True while project headers show up/down buttons instead of their rows. */
+  reordering: boolean;
+  startReorder(): void;
+  /** Moves a project one place up (-1) or down (+1). */
+  moveProject(key: string, delta: -1 | 1): void;
+  /** Each project's place among the projects it can move between (its host's section). */
+  projectIndex: ReadonlyMap<string, { index: number; last: number }>;
+  /** `dy`: how far the pointer moved since the press; `pageY`: where it is now on the page. */
+  dragMove(target: DragTarget, dy: number, pageY: number): void;
+  /** Drops the dragged item where it is, or cancels the drag when `dy` is null. */
+  dragEnd(target: DragTarget, dy: number | null): void;
+  /** Keeps the item's view (its whole block) or its head (its own row) for measuring. */
+  register(target: DragTarget, part: "item" | "head", node: View | null): void;
+  /** Records the item a press started on, the one a drag would move. */
+  pressed(target: DragTarget): void;
+  /**
+   * Wraps a press handler so it does nothing right after a drag: on the web the pointer's release
+   * still ends in a click, which would fold or open whatever the drag started on.
+   */
+  guard<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void;
+  /** The group a project's top rows are ordered in. */
+  rootGroup(projectKey: string): string;
+  /** True while at least one row is selected or explicit multi-select mode is active. */
+  selectionActive: boolean;
+  /** True for the copy of a pinned row (and its nested rows) drawn in the pinned section: it folds
+   *  on its own, is not dragged, and names its project. */
+  pinnedScope: boolean;
+  selectedCount: number;
+  isSelected(key: string): boolean;
+  /** Handles a row click with optional Ctrl/Cmd/Shift modifiers. Returns true if the row should open. */
+  handleRowSelect(key: string, modifiers: SelectionModifiers): boolean;
+  /** Explicitly toggles one row's selection (e.g. checkbox click or context menu). */
+  toggleSelectRow(key: string, enterMode?: boolean): void;
+  /** Keeps the latest live descriptor for a rendered row so batch actions always read fresh state. */
+  setRowDescriptor(key: string, descriptor: SelectedRowDescriptor | null): void;
+  /** Opens the batch context menu when right-clicking a selected row. */
+  openBatchContextMenu(x: number, y: number): void;
+}
+
+export const NO_POINTERS: readonly TreePointer[] = [];
+
+export const NO_NODES: readonly TreeNode[] = [];
+
+export const IDLE_CONTINUES: readonly boolean[] = [false];
+
+
+export const EMPTY_MID_TRAIL: Trail = { continues: [], last: false };
+
+export const PINNED_GROUP = "pinned";
+
+export interface RunningBadge {
+  readonly count: number;
+  /** Items doing something now: shells, monitors, running provider sub-agents (not waiting heartbeats). */
+  readonly active: number;
+  /** Provider sub-agents that failed. */
+  readonly failedCount: number;
+  /** Whether the running rows are shown; the capsule's chevron says so. */
+  readonly open: boolean;
+  /** Folds or opens them: the row with its nested sessions, or the running rows alone. */
+  toggle(): void;
+}

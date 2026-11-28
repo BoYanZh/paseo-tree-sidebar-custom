@@ -157,3 +157,19 @@ export function sortTreeNodesByMode(
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
   return scored.map((s) => s.node);
 }
+
+/**
+ * The newest activity day among a row's agent and every agent below it; Infinity when one of them
+ * has no known day (not yet loaded, or outside the dated set), so such a row never counts as older.
+ */
+export function latestActivityDay(node: TreeNode, agentDay: ReadonlyMap<string, number>): number {
+  const own = node.kind === "workspace" ? node.agentKey : node.key;
+  let latest = -Infinity;
+  if (own !== null) {
+    const day = agentDay.get(own);
+    if (day === undefined) return Infinity;
+    latest = day;
+  }
+  for (const child of node.children) latest = Math.max(latest, latestActivityDay(child, agentDay));
+  return latest === -Infinity ? Infinity : latest;
+}

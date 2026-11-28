@@ -1,109 +1,63 @@
 // General: conversations that belong to no project. Paseo agents always run in a folder, so
-// they run in one scratch folder on the daemon (~/.paseo-chat). The section is pinned under the
-// tree, and the tree leaves that folder's workspaces out.
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+// they run in one scratch folder on the daemon (~/.paseo-chat). That folder is a project like any
+// other in the tree, named "General" (see `isChatProject` in the sidebar); until its first chat
+// Paseo has no project for it, and this header stands in.
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import {
-  useAgent,
-  useAgents,
   useProjects,
   usePaseo,
   useRpc,
   useTranslation,
-  useWorkspaces,
-  type AgentRef,
   type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
-import type { PluginAgentSnapshot, PluginProjectSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
+import type { PluginProjectSnapshot } from "@getpaseo/plugin";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import type { SidebarGeometry } from "../shared/sidebar-settings";
 import { ensureChatDir } from "../shared/chat/rpc";
 import { chatText } from "./chat-strings";
-import { sidebarText } from "./sidebar-strings";
-import { ROW, TITLE_LINE, type Palette } from "./look";
-import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive } from "./marks";
-import { ArchiveButton, ArchiveModal, useArchive, NO_EMPTIED, type ArchiveTarget } from "./archive";
-import { PanesButton, SessionMenu } from "./project-order";
-import { openInPanes } from "./panes/drop-bus";
-import { useCollapsed } from "./collapsed-store";
+import type { Palette } from "./look";
 
 const NEVER = () => false;
 
-/** The General section's key in the folded set; never a ref key. */
-const GENERAL_KEY = "tree-sidebar:general";
-
-/** Rows shown before "show more"; the list scrolls inside its own box past this. */
-const VISIBLE = 5;
-const LIST_MAX_HEIGHT = ROW.minHeight * 8;
-
-/** The chat folder's absolute path on the daemon, created on first use. */
-export function useChatDir(): string | null {
+/** The chat folder's absolute path on the daemon; created on first use unless `create` is false. */
+export function useChatDir(create = true): string | null {
   const ensure = useRpc(ensureChatDir);
   const query = useQuery({
-    queryKey: ["chat", "dir"],
-    queryFn: () => ensure({}),
+    queryKey: ["chat", "dir", create],
+    queryFn: () => ensure({ create }),
     staleTime: Infinity,
     retry: 2,
   });
   return query.data?.path ?? null;
 }
 
-export const ChatSection = memo(function ChatSection({
+/**
+ * The General header before the chat folder is a Paseo project. Its first chat registers the
+ * folder, the tree then draws General as a project, and this opens it for the new chat.
+ */
+export function GeneralPlaceholder({
+  chatDir,
   view,
   p,
-  chatDir,
+  g,
 }: {
+  chatDir: string | null;
   view: PluginSidebarViewProps;
   p: Palette;
-  chatDir: string | null;
+  g: SidebarGeometry;
 }) {
   const paseo = usePaseo();
   const toast = useToast();
   const { t } = useTranslation(chatText);
-  // Folded state kept across reloads with the tree's (web, Electron).
-  const [collapsed, toggleCollapsed] = useCollapsed();
-  const open = !collapsed.has(GENERAL_KEY);
-  const [expanded, setExpanded] = useState(false);
   const [starting, setStarting] = useState(false);
-
   const whereProject = useCallback(
     (pr: PluginProjectSnapshot) => chatDir !== null && pr.rootPath === chatDir,
     [chatDir],
   );
-  const whereWorkspace = useCallback(
-    (w: PluginWorkspaceSnapshot) => chatDir !== null && w.projectRootPath === chatDir && !w.archivingAt,
-    [chatDir],
-  );
   const project = useProjects({ where: chatDir !== null ? whereProject : NEVER })[0] ?? null;
-  const workspaces = useWorkspaces({
-    where: chatDir !== null ? whereWorkspace : NEVER,
-  });
-  const workspaceKeys = useMemo(() => new Set(workspaces.map((w) => w.key)), [workspaces]);
-  const hasChatWorkspaces = workspaceKeys.size > 0;
-  const whereAnyChatAgent = useCallback(
-    (a: PluginAgentSnapshot) => workspaceKeys.has(a.workspace.key) && !a.background,
-    [workspaceKeys],
-  );
-  const whereRootChatAgent = useCallback(
-    (a: PluginAgentSnapshot) => workspaceKeys.has(a.workspace.key) && !a.background && !a.parentAgent,
-    [workspaceKeys],
-  );
-  // Every agent in the chat folder, sub-agents included, to tell which chats own their workspace.
-  const byWorkspace = useAgents({
-    where: hasChatWorkspaces ? whereAnyChatAgent : NEVER,
-    groupBy: (a) => a.workspace.key,
-  });
-  const sharedWorkspaces = useMemo(
-    () => new Set(byWorkspace.filter((g) => g.items.length > 1).map((g) => String(g.key))),
-    [byWorkspace],
-  );
-  // One conversation per root agent; sub-agents it starts open from its own tabs.
-  const chats = useAgents({
-    where: hasChatWorkspaces ? whereRootChatAgent : NEVER,
-    orderBy: ["lastActivityAt", "desc"],
-  });
 
-  // The first chat registers the folder as a project; open it once the project shows up.
   useEffect(() => {
     if (starting && project) {
       setStarting(false);
@@ -111,13 +65,10 @@ export const ChatSection = memo(function ChatSection({
     }
   }, [starting, project, view.navigation]);
 
-  const newChat = () => {
+  if (project && !starting) return null;
+
+  const start = () => {
     if (!chatDir || starting) return;
-    if (project) {
-      // Paseo's own new-workspace screen: its composer picks the provider, last used first.
-      view.navigation.openProject(project);
-      return;
-    }
     setStarting(true);
     paseo.workspaces.open(chatDir).catch((error: unknown) => {
       setStarting(false);
@@ -125,185 +76,42 @@ export const ChatSection = memo(function ChatSection({
     });
   };
 
-  const shown = expanded ? chats : chats.slice(0, VISIBLE);
-  const more = chats.length - shown.length;
-
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: p.guide, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", minHeight: ROW.minHeight }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={t("title")}
-          onPress={() => toggleCollapsed(GENERAL_KEY)}
-          style={({ pressed }) => ({
-            flex: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 8,
-            paddingVertical: ROW.paddingVertical,
-            borderRadius: 8,
-            backgroundColor: pressed ? p.pressed : "transparent",
-          })}
-        >
-          <Icon name={open ? "ChevronDown" : "ChevronRight"} size={14} color={p.muted} />
-          {/* The icon carries the meaning on its own, whatever the language. */}
-          <Icon name="MessagesSquare" size={14} color={p.muted} />
-          <Text numberOfLines={1} style={{ flex: 1, color: p.muted, fontSize: 14, textAlign: "left" }}>
-            {t("title")}
-            {chats.length > 0 ? ` ${chats.length}` : ""}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("newChat")}
-          hitSlop={6}
-          disabled={!chatDir || starting}
-          onPress={newChat}
-          style={({ pressed }) => ({
-            width: 24,
-            height: 24,
-            marginRight: 6,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed ? p.pressed : "transparent",
-          })}
-        >
-          {starting || !chatDir ? (
-            <ActivityIndicator size="small" color={p.muted} />
-          ) : (
-            <Icon name="SquarePen" size={14} color={p.muted} />
-          )}
-        </Pressable>
-      </View>
-      {open ? (
-        <ScrollView style={{ maxHeight: LIST_MAX_HEIGHT }}>
-          {chats.length === 0 ? (
-            <Pressable onPress={newChat} disabled={!chatDir || starting} style={{ paddingLeft: 30, paddingVertical: 6 }}>
-              <Text style={{ color: p.muted, fontSize: 12 }}>{t("empty")}</Text>
-            </Pressable>
-          ) : (
-            shown.map((ref) => (
-              <ChatRow key={ref.key} reference={ref} sharedWorkspaces={sharedWorkspaces} view={view} p={p} />
-            ))
-          )}
-          {more > 0 || (expanded && chats.length > VISIBLE) ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setExpanded((v) => !v)}
-              style={{ paddingLeft: 30, paddingVertical: 6 }}
-            >
-              <Text style={{ color: p.muted, fontSize: 12 }}>{expanded ? t("showLess") : t("showMore", { n: more })}</Text>
-            </Pressable>
-          ) : null}
-        </ScrollView>
-      ) : null}
-    </View>
-  );
-});
-
-const ChatRow = memo(function ChatRow({
-  reference,
-  sharedWorkspaces,
-  view,
-  p,
-}: {
-  reference: AgentRef;
-  sharedWorkspaces: ReadonlySet<string>;
-  view: PluginSidebarViewProps;
-  p: Palette;
-}) {
-  const { t } = useTranslation(chatText);
-  const { t: tSidebar } = useTranslation(sidebarText);
-  const agent = useAgent(reference, (a) => ({
-    label: a.title ?? t("untitled"),
-    provider: a.provider,
-    status: a.status,
-    requiresAttention: a.requiresAttention,
-    attentionReason: a.attentionReason,
-    workspace: a.workspace,
-  }));
-  const [hovered, setHovered] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  // A chat alone in its workspace takes the workspace with it, so no empty rows pile up; one
-  // that shares a workspace with other agents goes alone.
-  const alone = agent ? !sharedWorkspaces.has(agent.workspace.key) : false;
-  const target: ArchiveTarget | null = useMemo(
-    () =>
-      agent
-        ? alone
-          ? { kind: "workspace", ref: agent.workspace, rootAgent: reference, worktree: false, hasChanges: false, emptied: NO_EMPTIED }
-          : { kind: "agent", ref: reference, emptied: NO_EMPTIED }
-        : null,
-    [agent?.workspace, reference, alone],
-  );
-  const archive = useArchive(target);
-  if (!agent) return null;
-  const active = view.active.agent?.key === reference.key;
-  const bucket = agentBucket(agent);
-  const canArchive = !isAgentTurnActive(agent.status);
-  const openPanes = () => openInPanes({ kind: "tree-sidebar.session", agent: reference, title: agent.label });
-  return (
-    <>
-      {/* Long press (compact layouts have no hover) offers the same actions as the hover buttons. */}
-      <SessionMenu
-        name={agent.label}
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onOpenInPanes={openPanes}
-        onArchive={canArchive ? archive.begin : undefined}
-        p={p}
-      />
-      {target ? (
-        <ArchiveModal state={archive} title={agent.label} target={target} descendants={0} danger={false} p={p} />
-      ) : null}
+    <View style={{ marginTop: g.projectBlockGap }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={tSidebar("openRow", { name: agent.label })}
-        onPress={() => view.navigation.openAgent(reference)}
-        // Desktop has the hover buttons; the menu is for touch layouts only.
-        onLongPress={view.layout.compact ? () => setMenuOpen(true) : undefined}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
-        style={({ pressed }) => ({
-          minHeight: ROW.minHeight,
-          paddingVertical: ROW.paddingVertical,
-          paddingLeft: 30,
-          paddingRight: 12,
-          borderRadius: 8,
-          marginBottom: ROW.gap,
+        accessibilityLabel={t("newChat")}
+        disabled={!chatDir || starting}
+        onPress={start}
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+          minHeight: g.rowMinHeight,
+          paddingVertical: g.rowPaddingY,
+          paddingLeft: 8,
+          paddingRight: 8,
+          borderRadius: 7,
           flexDirection: "row",
-          alignItems: "flex-start",
-          gap: 8,
-          backgroundColor: active ? p.selected : pressed ? p.pressed : hovered ? p.hover : "transparent",
+          alignItems: "center",
+          gap: 7,
+          backgroundColor: pressed ? p.pressed : hovered ? p.hover : "transparent",
         })}
       >
-        <ProviderMark provider={agent.provider} p={p} />
-        <Text
-          numberOfLines={1}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            color: p.foreground,
-            fontSize: 14,
-            lineHeight: TITLE_LINE,
-            opacity: hovered || active ? 1 : 0.76,
-            textAlign: "left",
-          }}
-        >
-          {agent.label}
-        </Text>
-        {hovered && !archive.confirming ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            <PanesButton onPress={openPanes} p={p} />
-            {canArchive ? <ArchiveButton onPress={archive.begin} p={p} /> : null}
-          </View>
+        <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="MessagesSquare" size={13} color={p.muted} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={{ color: p.muted, fontSize: g.titleFontSize, fontWeight: "600" }}>
+            {t("title")}
+          </Text>
+          <Text numberOfLines={1} style={{ color: p.muted, fontSize: 12 }}>
+            {t("empty")}
+          </Text>
+        </View>
+        {starting || !chatDir ? (
+          <ActivityIndicator size="small" color={p.muted} />
         ) : (
-          <StatusMark bucket={bucket} p={p} />
+          <Icon name="Plus" size={14} color={p.muted} />
         )}
       </Pressable>
-    </>
+    </View>
   );
-});
+}

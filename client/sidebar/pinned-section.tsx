@@ -16,20 +16,16 @@ import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plu
 import type { SidebarGeometry, SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Palette } from "../look";
 import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent } from "../marks";
-import { openInPanes } from "../panes/drop-bus";
-import { sidebarText } from "../sidebar-strings";
 import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 
 const NEVER = () => false;
 
-const visiblePinned = (w: PluginWorkspaceSnapshot, chatDir: string | null) =>
-  !w.background && !w.archivingAt && w.projectRootPath !== chatDir && w.pinnedAt !== null;
+const visiblePinned = (w: PluginWorkspaceSnapshot) => !w.background && !w.archivingAt && w.pinnedAt !== null;
 
 export const PinnedSection = memo(function PinnedSection({
   view,
-  chatDir,
   p,
   g,
   settings,
@@ -41,7 +37,6 @@ export const PinnedSection = memo(function PinnedSection({
   setTopPinned,
 }: {
   view: PluginSidebarViewProps;
-  chatDir: string | null;
   p: Palette;
   g: SidebarGeometry;
   settings: SidebarSettings;
@@ -56,12 +51,8 @@ export const PinnedSection = memo(function PinnedSection({
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 }) {
   const show = settings.showPinnedSection;
-  const wherePinned = useCallback(
-    (w: PluginWorkspaceSnapshot) => visiblePinned(w, chatDir),
-    [chatDir],
-  );
   const pinnedRefs = useWorkspaces({
-    where: show ? wherePinned : NEVER,
+    where: show ? visiblePinned : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
   // Agents pinned by this sidebar, newest pin first; a pin whose agent is gone shows nothing.
@@ -175,7 +166,6 @@ const PinnedRow = memo(function PinnedRow({
   const toast = useToast();
   const { t: te } = useTranslation(extText);
   const retitleAvailable = useRetitleAvailable();
-  const { t: ts } = useTranslation(sidebarText);
   const [hovered, setHovered] = useState(false);
 
   const ws = useWorkspace(reference, (w) => ({
@@ -233,14 +223,6 @@ const PinnedRow = memo(function PinnedRow({
         onPress: unpin,
       },
     ];
-    if (rootRef) {
-      items.push({
-        id: "panes",
-        label: ts("openInPanes"),
-        icon: "Columns2",
-        onPress: () => openInPanes({ kind: "tree-sidebar.session", agent: rootRef, title: label }),
-      });
-    }
     if (retitleAvailable(reference.hostId)) {
       items.push({
         id: "ai-retitle",

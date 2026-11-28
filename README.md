@@ -1,22 +1,20 @@
 # Tree Sidebar for Paseo
 
-**Tree Sidebar** is a [Paseo](https://paseo.sh) plugin for running many coding agents at once: Claude Code, Codex, OpenCode, Pi and the rest. It replaces the flat session list with an **agent tree**. Sub-agents nest under the agent that started them, even when they work in another `git worktree` or another project, so a multi-agent run reads as one tree instead of a pile of chats. A Panes screen puts the chats of a parent agent and its sub-agents side by side.
+**Tree Sidebar** is a [Paseo](https://paseo.sh) plugin for running many coding agents at once: Claude Code, Codex, OpenCode, Pi and the rest. It replaces the flat session list with an **agent tree**. Sub-agents nest under the agent that started them, even when they work in another `git worktree` or another project, so a multi-agent run reads as one tree instead of a pile of chats.
 
-![Tree Sidebar for Paseo: sub-agents nested under the agent that started them, across git worktrees and projects, with a pinned row and a pointer row](assets/listing-01-tree.jpg)
+![Before and after: Paseo's default sidebar lists every git worktree as its own project with branch names only; Tree Sidebar nests five agents across four worktrees under the agent that started them](assets/listing-01-before-after.jpg)
 
-![Tree Sidebar in the Paseo app next to an agent chat](assets/listing-02-app.jpg)
+![Tree Sidebar for fan-out work: lineage tree, colored worktree badges, one capsule per row, pointer rows for work in another repo, and a General project](assets/listing-02-worktrees.jpg)
 
-![One capsule per row counts running and nested work; pin a row within its level or to the top](assets/listing-03-capsule-pins.jpg)
+![Tree Sidebar settings in two columns, with a live preview that stays in view](assets/listing-03-settings.jpg)
 
 ## Features
 
-- **Agent tree sidebar.** A lineage-first tree built from Paseo's parent agent records: sub-agents show under the agent that started them, even across worktrees and projects, and the other project gets a pointer row that jumps there. Rows carry terminal and script counts; empty workspaces fold into an Idle group. Drag projects and sessions to reorder them (long-press menu on mobile), rename agents, archive sessions or clean up worktrees, hide projects or remove them from Paseo, and keep project-less chats in a pinned General section.
+- **Agent tree sidebar.** A lineage-first tree built from Paseo's parent agent records: sub-agents show under the agent that started them, even across worktrees and projects, and the other project gets a pointer row that jumps there. Rows carry terminal and script counts; empty workspaces and quiet sessions fold into one Inactive group at the end of each project. Drag projects and sessions to reorder them (long-press menu on mobile), rename agents, archive sessions or clean up worktrees, hide projects or remove them from Paseo, and keep project-less chats in General, a project like the others (last unless you move it) whose quiet chats fold into Inactive. General can be turned off in the settings.
 - **One capsule per row.** "● 2 / 5" says how many of the sessions and background tasks under a row are busy, out of how many, and folds them in one press. It turns amber or red when something below waits for input or failed. Heartbeats waiting for their next run do not count as busy.
-- **Two kinds of pin.** Pin a row within its level to keep it first among its siblings at any depth, or pin it to the top to keep it in the pinned section. Choose which buttons appear on hover: pin, open in panes, rename, AI rename, copy reference, copy path and archive.
+- **Two kinds of pin.** Pin a row within its level to keep it first among its siblings at any depth, or pin it to the top to keep it in the pinned section. Choose which buttons appear on hover: pin, rename, AI rename, copy reference, copy path and archive.
 - **Worktree badges.** On session rows and single-agent workspace rows, a session in a linked git worktree shows its branch, the worktree's folder name and a colored bar, one color per worktree; a session in the main checkout shows its branch only when it is off the default branch. When you split work across several `git worktree` checkouts you can see at a glance which session runs where.
-- **Panes.** Drag sessions out of the sidebar to see many agent chats side by side, across projects; a parent and its sub-agents stay together and share a color, and each pane has its own message box.
-
-The sidebar and panes are available in English, Korean, Japanese, Simplified Chinese, Spanish, French, Portuguese (Brazil), Russian and Arabic.
+The sidebar is available in English and Simplified Chinese; other app languages show English.
 
 See [OVERVIEW.md](OVERVIEW.md) for the full description.
 
@@ -35,7 +33,7 @@ paseo plugin add git:https://github.com/NightWatcher314/paseo-tree-sidebar.git
 
 You can also paste that source into **Settings → Plugins → Plugin source** and select **Install plugin**.
 
-Then choose **Settings → Sidebar → Sidebar view → Tree Sidebar** to use the agent tree. Panes work without further setup.
+Then choose **Settings → Sidebar → Sidebar view → Tree Sidebar** to use the agent tree.
 
 ## Data access
 

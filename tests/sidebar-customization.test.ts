@@ -6,9 +6,7 @@ import { test } from "node:test";
 import {
   DEFAULT_SIDEBAR_SETTINGS,
   DENSITY_PRESETS,
-  applyDensityPreset,
   computeGeometry,
-  detectDensityPreset,
   patchSidebarSetting,
   sidebarSettingsSchema,
 } from "../shared/sidebar-settings.ts";
@@ -32,38 +30,33 @@ import type { ProjectTree, TreeNode } from "../shared/tree.ts";
 import { createSidebarStateStore } from "../server/sidebar-state.ts";
 import { palette, selectionColors, withAlpha } from "../client/look.ts";
 
-test("sidebar settings: presets, custom detection, and geometry clamping", () => {
+test("sidebar settings: spacing comes from the density preset, and geometry clamps depth", () => {
   const defaults = sidebarSettingsSchema.parse({});
   assert.equal(defaults.densityPreset, "compact");
-  assert.equal(defaults.indentStep, 16);
-  assert.equal(defaults.maxIndentDepth, 4);
-  assert.equal(defaults.rowMinHeight, 32);
   assert.equal(defaults.selectionStyle, "accent-bar");
   assert.equal(defaults.showHostHeaders, false);
-  // Legacy showSearchBar key is ignored safely on parse.
+  // Legacy keys are ignored safely on parse.
   const parsedLegacy = sidebarSettingsSchema.parse({ showSearchBar: true, showHostHeaders: true });
   assert.equal(parsedLegacy.showHostHeaders, true);
   assert.equal("showSearchBar" in parsedLegacy, false);
+  // Saved before 0.10.0: "custom" with its own spacing values reads as compact, the values dropped.
+  const custom = sidebarSettingsSchema.parse({ densityPreset: "custom", indentStep: 18, rowMinHeight: 40 });
+  assert.equal(custom.densityPreset, "compact");
+  assert.equal("indentStep" in custom, false);
 
-  const standard = applyDensityPreset(defaults, "standard");
-  assert.equal(standard.densityPreset, "standard");
-  assert.equal(standard.indentStep, DENSITY_PRESETS.standard.indentStep);
-  assert.equal(detectDensityPreset(standard), "standard");
+  const standard = patchSidebarSetting(defaults, "densityPreset", "standard");
+  assert.equal(computeGeometry(standard).indentStep, DENSITY_PRESETS.standard.indentStep);
+  assert.equal(computeGeometry(standard).rowMinHeight, DENSITY_PRESETS.standard.rowMinHeight);
 
-  const custom = patchSidebarSetting(standard, "indentStep", 18);
-  assert.equal(custom.densityPreset, "custom");
-
-  const backToCompact = patchSidebarSetting(custom, "densityPreset", "compact");
-  assert.equal(backToCompact.densityPreset, "compact");
-  assert.equal(backToCompact.indentStep, 16);
-
-  const g = computeGeometry(patchSidebarSetting(defaults, "maxIndentDepth", 3));
+  const g = computeGeometry(defaults);
+  assert.equal(g.indentStep, 16);
+  assert.equal(g.maxIndentDepth, 4);
   assert.equal(g.slotX(0), 24);
   assert.equal(g.slotX(1), 40);
-  assert.equal(g.slotX(3), 72);
+  assert.equal(g.slotX(4), 88);
   // Depths beyond maxIndentDepth clamp to maxIndentDepth.
-  assert.equal(g.slotX(5), g.slotX(3));
-  assert.equal(g.connectorX(6), g.connectorX(3));
+  assert.equal(g.slotX(6), g.slotX(4));
+  assert.equal(g.connectorX(7), g.connectorX(4));
 });
 
 test("collapse state: project/node defaults, toggling, and file persistence", async () => {
@@ -215,10 +208,13 @@ test("palette accent tinting and selection styles", () => {
   assert.equal(neutral.barColor, "#111827");
 });
 
-test("hover buttons default to level pin, panes, rename and archive; unknown ids are rejected", () => {
-  assert.deepEqual(DEFAULT_SIDEBAR_SETTINGS.hoverActions, ["level-pin", "panes", "rename", "archive"]);
+test("hover buttons default to level pin, rename and archive; ids no longer offered are dropped", () => {
+  assert.deepEqual(DEFAULT_SIDEBAR_SETTINGS.hoverActions, ["level-pin", "rename", "archive"]);
   assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "copy-ref"] }).hoverActions, ["level-pin", "copy-ref"]);
-  assert.equal(sidebarSettingsSchema.safeParse({ hoverActions: ["delete"] }).success, false);
+  // Saved by 0.9.x and earlier, when "panes" was a button: the rest of the choice stays.
+  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "panes", "rename"] }).hoverActions, ["level-pin", "rename"]);
+  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["delete"] }).hoverActions, []);
+  assert.equal(sidebarSettingsSchema.safeParse({ hoverActions: "level-pin" }).success, false);
 });
 
 test("level pins toggle and keep pin order", async () => {

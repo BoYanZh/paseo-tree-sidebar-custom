@@ -1,10 +1,17 @@
 import { z } from "zod";
 import { defineSettings } from "@getpaseo/plugin";
 
-export type DensityPreset = "compact" | "standard" | "relaxed" | "custom";
+export type DensityPreset = "compact" | "standard" | "relaxed";
 export type WorktreeBadgeMode = "full" | "icon" | "hidden";
 export type SelectionStyle = "accent-bar" | "accent-fill" | "neutral";
 export type SidebarSortMode = "last_prompt" | "last_activity" | "manual";
+/** Where quiet top-level sessions fold into an "Older" group: General only, every project, or nowhere. */
+export type OlderSessionsScope = "general" | "all" | "off";
+
+/** The scope in effect: with General hidden, "General only" folds nothing shown, so it is Off. */
+export function effectiveOlderScope(settings: { olderSessions: OlderSessionsScope; showGeneral: boolean }): OlderSessionsScope {
+  return !settings.showGeneral && settings.olderSessions === "general" ? "off" : settings.olderSessions;
+}
 
 export interface DensityValues {
   readonly indentStep: number;
@@ -17,7 +24,8 @@ export interface DensityValues {
   readonly titleFontSize: number;
 }
 
-export const DENSITY_PRESETS: Record<Exclude<DensityPreset, "custom">, DensityValues> = {
+/** Spacing and type size come from the density preset; there are no separate knobs for them. */
+export const DENSITY_PRESETS: Record<DensityPreset, DensityValues> = {
   compact: {
     indentStep: 16,
     maxIndentDepth: 4,
@@ -51,31 +59,20 @@ export const DENSITY_PRESETS: Record<Exclude<DensityPreset, "custom">, DensityVa
 };
 
 export const SIDEBAR_LIMITS = {
-  indentStep: { min: 10, max: 28, step: 2 },
-  maxIndentDepth: { min: 1, max: 8, step: 1 },
-  rowMinHeight: { min: 26, max: 44, step: 2 },
-  rowPaddingY: { min: 2, max: 12, step: 1 },
-  rowGap: { min: 0, max: 8, step: 1 },
-  projectGapBelow: { min: 0, max: 12, step: 1 },
-  projectBlockGap: { min: 4, max: 20, step: 2 },
-  titleFontSize: { min: 11, max: 16, step: 1 },
   maxRunningRows: { min: 1, max: 10, step: 1 },
+  olderAfterDays: { min: 1, max: 60, step: 1 },
 } as const;
 
 /** Hover buttons a row can show, in the order they appear; `hoverActions` picks which. */
-export const HOVER_ACTIONS = ["level-pin", "panes", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
+export const HOVER_ACTIONS = ["level-pin", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
 export type HoverAction = (typeof HOVER_ACTIONS)[number];
+const isHoverAction = (value: unknown): value is HoverAction => (HOVER_ACTIONS as readonly unknown[]).includes(value);
 
 export const sidebarSettingsSchema = z.object({
-  densityPreset: z.enum(["compact", "standard", "relaxed", "custom"]).default("compact"),
-  indentStep: z.number().int().min(SIDEBAR_LIMITS.indentStep.min).max(SIDEBAR_LIMITS.indentStep.max).default(DENSITY_PRESETS.compact.indentStep),
-  maxIndentDepth: z.number().int().min(SIDEBAR_LIMITS.maxIndentDepth.min).max(SIDEBAR_LIMITS.maxIndentDepth.max).default(DENSITY_PRESETS.compact.maxIndentDepth),
-  rowMinHeight: z.number().int().min(SIDEBAR_LIMITS.rowMinHeight.min).max(SIDEBAR_LIMITS.rowMinHeight.max).default(DENSITY_PRESETS.compact.rowMinHeight),
-  rowPaddingY: z.number().int().min(SIDEBAR_LIMITS.rowPaddingY.min).max(SIDEBAR_LIMITS.rowPaddingY.max).default(DENSITY_PRESETS.compact.rowPaddingY),
-  rowGap: z.number().int().min(SIDEBAR_LIMITS.rowGap.min).max(SIDEBAR_LIMITS.rowGap.max).default(DENSITY_PRESETS.compact.rowGap),
-  projectGapBelow: z.number().int().min(SIDEBAR_LIMITS.projectGapBelow.min).max(SIDEBAR_LIMITS.projectGapBelow.max).default(DENSITY_PRESETS.compact.projectGapBelow),
-  projectBlockGap: z.number().int().min(SIDEBAR_LIMITS.projectBlockGap.min).max(SIDEBAR_LIMITS.projectBlockGap.max).default(DENSITY_PRESETS.compact.projectBlockGap),
-  titleFontSize: z.number().int().min(SIDEBAR_LIMITS.titleFontSize.min).max(SIDEBAR_LIMITS.titleFontSize.max).default(DENSITY_PRESETS.compact.titleFontSize),
+  // "custom" (before 0.10.0, with its own spacing values) reads as compact; those values are ignored.
+  densityPreset: z
+    .preprocess((value) => (value === "custom" ? "compact" : value), z.enum(["compact", "standard", "relaxed"]))
+    .default("compact"),
   worktreeBadgeMode: z.enum(["full", "icon", "hidden"]).default("full"),
   selectionStyle: z.enum(["accent-bar", "accent-fill", "neutral"]).default("accent-bar"),
   boldActiveTitle: z.boolean().default(true),
@@ -84,11 +81,18 @@ export const sidebarSettingsSchema = z.object({
   sortMode: z.enum(["last_prompt", "last_activity", "manual"]).default("last_prompt"),
   showHostHeaders: z.boolean().default(false),
   showPinnedSection: z.boolean().default(true),
+  /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
+  showGeneral: z.boolean().default(true),
   /** A project's top row pinned to the pinned section leaves the project (nested rows stay put). */
   pinnedLeaveProject: z.boolean().default(true),
   showRunningItems: z.boolean().default(true),
   maxRunningRows: z.number().int().min(SIDEBAR_LIMITS.maxRunningRows.min).max(SIDEBAR_LIMITS.maxRunningRows.max).default(4),
-  hoverActions: z.array(z.enum(HOVER_ACTIONS)).default(["level-pin", "panes", "rename", "archive"]),
+  olderSessions: z.enum(["general", "all", "off"]).default("general"),
+  olderAfterDays: z.number().int().min(SIDEBAR_LIMITS.olderAfterDays.min).max(SIDEBAR_LIMITS.olderAfterDays.max).default(7),
+  // Saved lists may name buttons that are gone ("panes", before 0.10.0); those are dropped.
+  hoverActions: z
+    .preprocess((value) => (Array.isArray(value) ? value.filter(isHoverAction) : value), z.array(z.enum(HOVER_ACTIONS)))
+    .default(["level-pin", "rename", "archive"]),
 });
 
 export type SidebarSettings = z.infer<typeof sidebarSettingsSchema>;
@@ -102,47 +106,12 @@ export const sidebarSettings = defineSettings({
   schema: sidebarSettingsSchema,
 });
 
-const DENSITY_KEYS: readonly (keyof DensityValues)[] = [
-  "indentStep",
-  "maxIndentDepth",
-  "rowMinHeight",
-  "rowPaddingY",
-  "rowGap",
-  "projectGapBelow",
-  "projectBlockGap",
-  "titleFontSize",
-];
-
-export function detectDensityPreset(values: DensityValues): DensityPreset {
-  for (const name of ["compact", "standard", "relaxed"] as const) {
-    const preset = DENSITY_PRESETS[name];
-    if (DENSITY_KEYS.every((k) => values[k] === preset[k])) return name;
-  }
-  return "custom";
-}
-
-export function applyDensityPreset(current: SidebarSettings, preset: DensityPreset): SidebarSettings {
-  if (preset === "custom") return { ...current, densityPreset: "custom" };
-  return {
-    ...current,
-    ...DENSITY_PRESETS[preset],
-    densityPreset: preset,
-  };
-}
-
 export function patchSidebarSetting<K extends keyof SidebarSettings>(
   current: SidebarSettings,
   key: K,
   value: SidebarSettings[K],
 ): SidebarSettings {
-  if (key === "densityPreset") {
-    return applyDensityPreset(current, value as DensityPreset);
-  }
-  const next = { ...current, [key]: value };
-  if ((DENSITY_KEYS as readonly string[]).includes(key)) {
-    next.densityPreset = detectDensityPreset(next);
-  }
-  return next;
+  return { ...current, [key]: value };
 }
 
 export interface SidebarGeometry {
@@ -163,13 +132,14 @@ export interface SidebarGeometry {
   slotX(depth: number): number;
 }
 
-export function computeGeometry(settings: SidebarSettings): SidebarGeometry {
-  const titleLine = Math.max(18, settings.titleFontSize + 6);
-  const lineGap = settings.rowPaddingY <= 5 ? 2 : 4;
+export function computeGeometry(settings: Pick<SidebarSettings, "densityPreset">): SidebarGeometry {
+  const density = DENSITY_PRESETS[settings.densityPreset] ?? DENSITY_PRESETS.compact;
+  const titleLine = Math.max(18, density.titleFontSize + 6);
+  const lineGap = density.rowPaddingY <= 5 ? 2 : 4;
   const x0 = 16;
-  const elbowY = settings.rowPaddingY + titleLine / 2;
-  const maxIndentDepth = settings.maxIndentDepth;
-  const indentStep = settings.indentStep;
+  const elbowY = density.rowPaddingY + titleLine / 2;
+  const maxIndentDepth = density.maxIndentDepth;
+  const indentStep = density.indentStep;
 
   const clampedDepth = (depth: number) => Math.max(0, Math.min(depth, maxIndentDepth));
   // Columns: 0 is the project chevron center (x0); c >= 1 aligns under depth c-1's leading slot.
@@ -181,13 +151,13 @@ export function computeGeometry(settings: SidebarSettings): SidebarGeometry {
 
   return {
     titleLine,
-    titleFontSize: settings.titleFontSize,
-    rowMinHeight: settings.rowMinHeight,
-    rowPaddingY: settings.rowPaddingY,
-    rowGap: settings.rowGap,
+    titleFontSize: density.titleFontSize,
+    rowMinHeight: density.rowMinHeight,
+    rowPaddingY: density.rowPaddingY,
+    rowGap: density.rowGap,
     lineGap,
-    projectGapBelow: settings.projectGapBelow,
-    projectBlockGap: settings.projectBlockGap,
+    projectGapBelow: density.projectGapBelow,
+    projectBlockGap: density.projectBlockGap,
     indentStep,
     maxIndentDepth,
     x0,

@@ -7,6 +7,25 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-28
+
+### Removed
+
+- Interface languages other than English and Simplified Chinese (Korean, Japanese, Spanish, French, Portuguese, Russian, Arabic). Those app languages now show English.
+- The eight spacing and font-size settings: spacing comes from the density preset (compact, standard, relaxed). A saved "custom" density reads as compact.
+- Panes: the Panes screen, its sidebar entry and Command Center items, "Open in panes" in hover buttons and menus, and dragging a session out of the sidebar. Paseo's own split panes cover side-by-side chats. A saved hover-button choice that named "panes" keeps the rest of its buttons.
+
+### Changed
+
+- General is a project in the tree instead of a separate section pinned at the bottom: its chats use the same rows as everywhere else (capsule, nested sessions, context menu, rename, both pins, hover buttons, multi-select), and it scrolls with the tree. It sits last until you move it, and offers no "Remove from Paseo". Its chats with no activity for 7 days fold into its Inactive group; empty chat workspaces are not listed. Before the first chat, a General header starts one.
+- One Inactive group at the end of each project replaces the Idle workspaces group: it holds the empty workspaces, and sessions quiet for 1 to 60 days (default 7) in General only (default), every project, or none. A row counts as inactive only when neither its own session nor any below it was active in that time. A group someone opened stays open.
+- The settings preview shows more of the tree and follows the settings: the pinned section, host headers, the capsule (busy, and amber when folded over a session waiting for you), status marks, both pins, running work, a hovered row with the chosen hover buttons, and the Inactive group.
+- A "Show General" setting (on by default). Off: General is not shown and `~/.paseo-chat` is not created; chats already there stay and are in Paseo's history.
+- The settings screen has two columns on a wide window: the settings scroll on the left while the preview stays in view on the right. Narrow windows keep one column with the preview first.
+- The branch line under a parent row ("● feat/x 2 · ● main 1 · +2") shows only while the row is collapsed. Expanded, the nested rows already carry their own badges and color bars.
+- With "Show General" off, the Inactive setting no longer offers "General only"; a saved "General only" shows and acts as Off, since General is not on screen.
+- New listing images, made from sample data: a before/after of Paseo's default sidebar and Tree Sidebar with one agent fanning work out to several worktrees, the tree with its parts labeled, and the two-column settings screen. They replace the three older images, which still showed General as a section at the bottom.
+
 ## [0.9.0] - 2026-11-28
 
 ### Removed

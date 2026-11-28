@@ -1,10 +1,10 @@
 // Locale quality beyond key parity: no value is empty, and nothing is left in English where it
-// should be translated. Key/placeholder parity for the sidebar, chat and panes tables is in
+// should be translated. Key/placeholder parity for the sidebar and chat tables is in
 // i18n-parity.test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sidebarText } from "../client/sidebar-strings.ts";
-import { chatText, panesText } from "../client/chat-strings.ts";
+import { chatText } from "../client/chat-strings.ts";
 
 type Nested = { readonly [key: string]: string | Nested };
 const flat = (o: Nested, prefix = ""): Record<string, string> =>
@@ -14,7 +14,6 @@ const flat = (o: Nested, prefix = ""): Record<string, string> =>
 const tables: Record<string, Record<string, Nested>> = {
   sidebar: sidebarText.resources as unknown as Record<string, Nested>,
   chat: chatText.resources as unknown as Record<string, Nested>,
-  panes: panesText.resources as unknown as Record<string, Nested>,
 };
 
 test("no table has an empty or whitespace-only value", () => {
@@ -31,14 +30,8 @@ test("no table has an empty or whitespace-only value", () => {
 const TECHNICAL = /^(?:MCP|URL|Git|npm|Paseo|Claude|Codex|Antigravity|main|latest|npx|my-[\w-]+|@scope\/package|plugins\/[\w-]+|\/[\w/-]+|https?:\/\/\S+|\[[\w|]+\]|-y\n@[\w/-]+)$/;
 
 // Words that are genuinely the same in that language (cognates), per language.
-const SAME_IN: Record<string, readonly string[]> = {
-  es: ["Error", "General", "Plugin"],
-  fr: ["Absent", "Source", "Transport", "Version", "Plugin"],
-  "pt-BR": ["Plugin", "Plugins", "Plugins: {{n}}", "Marketplace", "Marketplaces", "Branch {{branch}}"],
-  // Pre-existing since #6: Korean developers commonly say "detached" for a detached HEAD.
-  ko: ["detached {{head}}"],
-};
-const sameIn = (lang: string) => SAME_IN[lang] ?? SAME_IN[{ pt: "pt-BR", zh: "zh-CN" }[lang] ?? ""] ?? [];
+const SAME_IN: Record<string, readonly string[]> = {};
+const sameIn = (lang: string) => SAME_IN[lang] ?? SAME_IN[{ zh: "zh-CN" }[lang] ?? ""] ?? [];
 
 test("nothing obviously translatable is left in English", () => {
   const problems: string[] = [];
