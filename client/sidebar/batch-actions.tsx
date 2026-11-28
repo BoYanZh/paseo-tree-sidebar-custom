@@ -12,7 +12,6 @@ import type { Palette } from "../look";
 import { sidebarText } from "../sidebar-strings";
 import { requestAndConfirmAiRetitle, type WorkspaceMetadataHandle } from "../../shared/retitle-signal";
 import { useRetitleAvailable } from "../retitle";
-import { setAgentPinned } from "../agent-pin";
 import {
   formatBatchReferences,
   partitionArchiveCandidates,
@@ -116,10 +115,11 @@ export interface BatchController {
 
 export function useBatchController(options: {
   selectedItems: readonly SelectedRowDescriptor[];
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
   clearSelection(): void;
   removeKeys(keys: readonly string[]): void;
 }): BatchController {
-  const { selectedItems, clearSelection } = options;
+  const { selectedItems, clearSelection, setTopPinned } = options;
   const paseo = usePaseo();
   const toast = useToast();
   const { t: te } = useTranslation(extText);
@@ -143,10 +143,12 @@ export function useBatchController(options: {
   const runPin = useCallback(() => {
     if (busy || pinItems.length === 0) return;
     setBusy(true);
+    // Agent pins are one saved list: written once for the whole selection.
+    const agentKeys = pinItems.flatMap((item) => (item.agentRef ? [item.agentRef.key] : []));
+    if (agentKeys.length > 0) setTopPinned(agentKeys, pinTarget);
     void runWithConcurrency(pinItems, 4, async (item) => {
       try {
         if (item.agentRef) {
-          await setAgentPinned(paseo, item.agentRef, pinTarget);
           // A workspace pinned before pins moved to agents unpins with its row.
           if (!pinTarget && item.workspaceRef) await paseo.workspaces.ref(item.workspaceRef).setPinned(false);
         } else {
@@ -169,7 +171,7 @@ export function useBatchController(options: {
         }
       })
       .finally(() => setBusy(false));
-  }, [busy, pinItems, paseo, pinTarget, toast, te]);
+  }, [busy, pinItems, paseo, pinTarget, setTopPinned, toast, te]);
 
   const runAiRetitle = useCallback(() => {
     if (busy || retitleItems.length === 0) return;

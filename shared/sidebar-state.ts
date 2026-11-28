@@ -12,6 +12,10 @@ export const SidebarCollapseStateSchema = z.object({
   collapsedNodes: z.array(z.string()).default([]),
   /** Tree node keys pinned within their own level (first among their siblings), oldest pin first. */
   levelPins: z.array(z.string()).default([]),
+  /** Agent ref keys pinned to the pinned section, oldest pin first. */
+  topPins: z.array(z.string()).default([]),
+  /** Set once the server moved pins saved in agent metadata (before 0.8.2) into `topPins`. */
+  agentPinsMigrated: z.boolean().default(false),
 });
 
 export type SidebarCollapseState = z.infer<typeof SidebarCollapseStateSchema>;
@@ -21,6 +25,8 @@ export const EMPTY_COLLAPSE_STATE: SidebarCollapseState = {
   expandedNodes: [],
   collapsedNodes: [],
   levelPins: [],
+  topPins: [],
+  agentPinsMigrated: false,
 };
 
 export const getSidebarState = defineRpc({
@@ -57,6 +63,8 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
     expandedNodes: dedupeCap(state.expandedNodes, MAX_SAVED_NODE_OVERRIDES),
     collapsedNodes: dedupeCap(collapsedNodes, MAX_SAVED_NODE_OVERRIDES),
     levelPins: dedupeCap(state.levelPins ?? [], MAX_SAVED_NODE_OVERRIDES),
+    topPins: dedupeCap(state.topPins ?? [], MAX_SAVED_NODE_OVERRIDES),
+    agentPinsMigrated: state.agentPinsMigrated ?? false,
   };
 }
 
@@ -65,6 +73,21 @@ export function toggleLevelPin(state: SidebarCollapseState, nodeKey: string): Si
   const pins = state.levelPins ?? [];
   const levelPins = pins.includes(nodeKey) ? pins.filter((k) => k !== nodeKey) : [...pins, nodeKey];
   return normalizeCollapseState({ ...state, levelPins });
+}
+
+/** Pins agents to the pinned section (as the newest pins), or unpins them. */
+export function setTopPins(state: SidebarCollapseState, agentKeys: readonly string[], pinned: boolean): SidebarCollapseState {
+  const drop = new Set(agentKeys);
+  const kept = (state.topPins ?? []).filter((k) => !drop.has(k));
+  return normalizeCollapseState({ ...state, topPins: pinned ? [...kept, ...agentKeys] : kept });
+}
+
+/**
+ * Adds pins found in agent metadata, older than any pin saved here, oldest first, and marks the
+ * move done. A later write from a client that has not seen the move cannot undo the mark.
+ */
+export function mergeMigratedPins(state: SidebarCollapseState, migrated: readonly string[]): SidebarCollapseState {
+  return normalizeCollapseState({ ...state, topPins: [...migrated, ...(state.topPins ?? [])], agentPinsMigrated: true });
 }
 
 export function isProjectExplicitlyOpen(projectStableKey: string, state: SidebarCollapseState): boolean {

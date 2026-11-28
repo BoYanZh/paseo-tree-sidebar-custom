@@ -7,6 +7,12 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-11-28
+
+### Fixed
+
+- "Pin to top" no longer disappears when the app reloads (#36). The pins were saved in agent metadata, which the app did not always send back after a reload; they now live in the sidebar state with the level pins. Pins saved by earlier versions move there once, on the first load, and are removed from the agents.
+
 ## [0.8.1] - 2026-11-28
 
 ### Changed

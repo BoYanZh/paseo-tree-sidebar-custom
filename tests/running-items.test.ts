@@ -189,8 +189,8 @@ test("the sub-agent subscription runs per online host, ignores timeline rows and
 });
 
 test("heartbeats and other background kinds wait; shells, monitors and sub-agents work", () => {
-  const bg = (kind: string) => ({ type: "background" as const, key: `bg:${kind}`, depth: 0, item: { id: kind, kind, description: null, startedAt: "2026-01-01T00:00:00Z" } });
-  const sub = { type: "subagent" as const, key: "sub:a", depth: 0, subagent: { id: "a", parentAgentId: "p", provider: "claude", title: null, description: null, status: "running" as const, createdAt: "", updatedAt: "" } };
+  const bg = (kind: string) => ({ type: "background" as const, key: `bg:${kind}`, depth: 0 as const, item: { id: kind, kind, description: null, startedAt: "2026-01-01T00:00:00Z" } });
+  const sub = { type: "subagent" as const, key: "sub:a", depth: 0 as const, subagent: { id: "a", parentAgentId: "p", provider: "claude", title: null, description: null, status: "running" as const, createdAt: "", updatedAt: "" } };
   assert.equal(isWaitingEntry(bg("heartbeat")), true);
   assert.equal(isWaitingEntry(bg("shell")), false);
   assert.equal(isWaitingEntry(bg("monitor")), false);

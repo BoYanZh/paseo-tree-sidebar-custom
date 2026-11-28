@@ -79,6 +79,7 @@ Tree Sidebar runs on the daemon host with your user's permissions. It sends noth
 **Files it writes**
 
 - `~/.paseo/tree-sidebar/project-order.json` (or under `$PASEO_HOME`) stores project and session order and `hiddenProjects`, a list of host and project IDs. If the file does not exist yet, the copy saved under an earlier name in the same daemon home (`atrium/`, then `nested-agents/`) is copied once; the old file is left in place.
+- `~/.paseo/tree-sidebar/sidebar-state.json` (or under `$PASEO_HOME`) stores which rows and projects are folded or open, rows pinned within their level, and rows pinned to the top (agent references: host and agent IDs). Pins to the top saved by 0.8.1 and earlier in agent metadata (`tree-sidebar.pinnedAt`, or `atrium.pinnedAt`) move here once, and the key is then removed from those agents.
 - Web and Electron use local storage for folded sidebar rows, open panes and pane widths.
 - The `~/.paseo-chat` folder for General chats.
 - Antigravity's `~/.gemini/config/mcp_config.json` or `<project>/.agents/mcp_config.json`, only when you add or remove an Antigravity MCP server.

@@ -21,6 +21,7 @@ import {
   isGroupOpen as isGroupOpenIn,
   toggleGroupOpen,
   toggleLevelPin as toggleLevelPinIn,
+  setTopPins,
 } from "../../shared/sidebar-state";
 import { extText } from "./ext-strings";
 
@@ -77,6 +78,8 @@ export interface SidebarCollapseController {
   isGroupOpen(key: string): boolean;
   toggleGroup(key: string): void;
   toggleLevelPin(nodeKey: string): void;
+  /** Pins agents (by ref key) to the pinned section, or unpins them. */
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 }
 
 export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCollapseController {
@@ -143,9 +146,13 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   const isGroupOpen = useCallback((key: string) => isGroupOpenIn(key, current), [current]);
   const toggleGroup = useCallback((key: string) => commit((prev) => toggleGroupOpen(prev, key)), [commit]);
   const toggleLevelPin = useCallback((key: string) => commit((prev) => toggleLevelPinIn(prev, key)), [commit]);
+  const setTopPinned = useCallback(
+    (agentKeys: readonly string[], pinned: boolean) => commit((prev) => setTopPins(prev, agentKeys, pinned)),
+    [commit],
+  );
 
   return useMemo(
-    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin }),
-    [current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin],
+    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned }),
+    [current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned],
   );
 }

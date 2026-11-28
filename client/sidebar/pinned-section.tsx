@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   useAgent,
@@ -13,8 +13,6 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
-import { agentPinnedAt, legacyOnlyPin } from "../../shared/agent-rpc";
-import { moveLegacyPin, setAgentPinned } from "../agent-pin";
 import type { SidebarGeometry, SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Palette } from "../look";
 import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent } from "../marks";
@@ -39,6 +37,8 @@ export const PinnedSection = memo(function PinnedSection({
   hasPendingPermission,
   onOpenContextMenu,
   renderTreeRow,
+  topPins,
+  setTopPinned,
 }: {
   view: PluginSidebarViewProps;
   chatDir: string | null;
@@ -51,6 +51,9 @@ export const PinnedSection = memo(function PinnedSection({
   /** The tree's own row for this key, with the rows under it; null when the tree does not draw it
    *  (a hidden project, a session outside the tree), which falls back to a plain pinned row. */
   renderTreeRow?(nodeKey: string): ReactNode | null;
+  /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
+  topPins: readonly string[];
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 }) {
   const show = settings.showPinnedSection;
   const wherePinned = useCallback(
@@ -61,16 +64,16 @@ export const PinnedSection = memo(function PinnedSection({
     where: show ? wherePinned : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
-  // Agents pinned by this sidebar, newest pin first.
-  const pinnedAgentGroups = useAgents({
-    where: show ? isPinnedAgent : NEVER,
-    groupBy: (a) => agentPinnedAt(a.metadata) ?? "",
-  });
-  const pinnedAgents = [...pinnedAgentGroups]
-    .sort((a, b) => String(b.key).localeCompare(String(a.key)))
-    .flatMap((group) => group.items);
+  // Agents pinned by this sidebar, newest pin first; a pin whose agent is gone shows nothing.
+  const pinOrder = useMemo(() => new Map(topPins.map((key, i) => [key, i] as const)), [topPins]);
+  const wherePinnedAgent = useCallback(
+    (a: PluginAgentSnapshot) => !a.background && pinOrder.has(a.ref.key),
+    [pinOrder],
+  );
+  const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
+    (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
+  );
   const pinnedAgentKeys = new Set(pinnedAgents.map((ref) => ref.key));
-  useMoveLegacyPins();
   // A workspace pinned before pins moved to agents, unless its row's agent is pinned itself.
   const legacy = pinnedRefs.filter((ref) => {
     const root = resolveRootAgent(ref.key);
@@ -100,6 +103,7 @@ export const PinnedSection = memo(function PinnedSection({
           settings={settings}
           hasPendingPermission={hasPendingPermission}
           onOpenContextMenu={onOpenContextMenu}
+          setTopPinned={setTopPinned}
         />
       ))}
       {legacy.map((ref) => renderTreeRow?.(ref.key) ?? (
@@ -113,37 +117,12 @@ export const PinnedSection = memo(function PinnedSection({
           settings={settings}
           hasPendingPermission={hasPendingPermission}
           onOpenContextMenu={onOpenContextMenu}
+          setTopPinned={setTopPinned}
         />
       ))}
     </View>
   );
 });
-
-const hasLegacyOnlyPin = (a: PluginAgentSnapshot) => legacyOnlyPin(a.metadata) !== null;
-
-/**
- * Pins saved under the Atrium-era metadata key move to the current key once, keeping their time,
- * so nothing stays saved under the old name. Runs whether or not the pinned section is shown.
- */
-function useMoveLegacyPins() {
-  const paseo = usePaseo();
-  const groups = useAgents({ where: hasLegacyOnlyPin, groupBy: (a) => legacyOnlyPin(a.metadata) ?? "" });
-  const started = useRef(new Set<string>());
-  useEffect(() => {
-    for (const group of groups) {
-      const pinnedAt = String(group.key);
-      if (!pinnedAt) continue;
-      for (const ref of group.items) {
-        if (started.current.has(ref.key)) continue;
-        started.current.add(ref.key);
-        // Left for the next render to retry; the pin still shows meanwhile.
-        moveLegacyPin(paseo, ref, pinnedAt).catch(() => started.current.delete(ref.key));
-      }
-    }
-  }, [groups, paseo]);
-}
-
-const isPinnedAgent = (a: PluginAgentSnapshot) => !a.background && agentPinnedAt(a.metadata) !== null;
 
 type PinnedRowProps = {
   reference: WorkspaceRef;
@@ -157,6 +136,7 @@ type PinnedRowProps = {
   settings: SidebarSettings;
   hasPendingPermission(ref: AgentRef): boolean;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 };
 
 /** An agent pinned by this sidebar, drawn as a pinned row of its workspace that opens it. */
@@ -189,6 +169,7 @@ const PinnedRow = memo(function PinnedRow({
   settings,
   hasPendingPermission,
   onOpenContextMenu,
+  setTopPinned,
 }: PinnedRowProps) {
   const paseo = usePaseo();
   const toast = useToast();
@@ -238,7 +219,7 @@ const PinnedRow = memo(function PinnedRow({
 
   const unpin = () => {
     const work: Promise<unknown>[] = [];
-    if (agentPinned && rootRef) work.push(setAgentPinned(paseo, rootRef, false));
+    if (agentPinned && rootRef) setTopPinned([rootRef.key], false);
     if (!agentPinned || ws.pinned) work.push(paseo.workspaces.ref(reference).setPinned(false));
     Promise.all(work).catch(() => toast.error(te("pinFailed")));
   };

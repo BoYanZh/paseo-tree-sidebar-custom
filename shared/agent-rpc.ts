@@ -20,18 +20,16 @@ export const renameAgent = defineRpc({
   output: z.object({ ok: z.literal(true) }),
 });
 
-/** Agent metadata key under which the sidebar keeps when an agent was pinned (ISO time). */
+/**
+ * Agent metadata key under which the sidebar kept when an agent was pinned (ISO time), before
+ * 0.8.2. Pins now live in the sidebar state; the server moves these once and clears them.
+ */
 export const AGENT_PINNED_AT = "tree-sidebar.pinnedAt";
-/** The same, written when the plugin was named Atrium; read, then moved to the key above. */
+/** The same, written when the plugin was named Atrium. */
 export const LEGACY_AGENT_PINNED_AT = "atrium.pinnedAt";
 
 const pinTime = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
 
 export function agentPinnedAt(metadata: Readonly<Record<string, unknown>> | null | undefined): string | null {
   return pinTime(metadata?.[AGENT_PINNED_AT]) ?? pinTime(metadata?.[LEGACY_AGENT_PINNED_AT]);
-}
-
-/** A pin still saved only under the Atrium key, which the sidebar should move. */
-export function legacyOnlyPin(metadata: Readonly<Record<string, unknown>> | null | undefined): string | null {
-  return pinTime(metadata?.[AGENT_PINNED_AT]) ? null : pinTime(metadata?.[LEGACY_AGENT_PINNED_AT]);
 }

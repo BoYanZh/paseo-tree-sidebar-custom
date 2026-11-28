@@ -60,8 +60,6 @@ import {
   NO_EMPTIED,
 } from "./archive";
 import { RenameModal, renameFallback, useAgentRename, useCarrierRename } from "./rename";
-import { setAgentPinned } from "./agent-pin";
-import { agentPinnedAt } from "../shared/agent-rpc";
 import { runAiRetitle, useRetitleAvailable } from "./retitle";
 import { DeleteProjectModal, HiddenProjects, HideProjectModal, useDeleteProject, useHideProject } from "./hide-project";
 import { MoveButton, ReorderBar, isPaneDrag, outsideSidebar, useProjectOrder } from "./project-order";
@@ -132,6 +130,7 @@ const ROOT = "__root__";
 /** How long a row stays highlighted after a jump to it. */
 const FLASH_MS = 1800;
 const NEVER = () => false;
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 /** Where a row sits in the tree: per ancestor column, whether its line continues; and whether
  *  the row is its parent's last child (its elbow ends the line). */
@@ -234,6 +233,9 @@ interface Ctx {
   /** Pinned within its level: first among its siblings (see `hoistLevelPins`). */
   isLevelPinned(nodeKey: string): boolean;
   toggleLevelPin(nodeKey: string): void;
+  /** Pinned to the pinned section: an agent ref key (saved in the sidebar state, #36). */
+  isTopPinned(agentKey: string): boolean;
+  setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
   /** The row briefly highlighted after a jump to it (a pointer row's root); null otherwise. */
   flashKey: string | null;
   /** Opens the project, highlights the row and scrolls it into view. */
@@ -590,6 +592,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     [collapse.state.levelPins],
   );
   const isLevelPinned = useCallback((key: string) => levelPinOrder.has(key), [levelPinOrder]);
+  const topPinSet = useMemo(() => new Set(collapse.state.topPins), [collapse.state.topPins]);
+  const isTopPinned = useCallback((key: string) => topPinSet.has(key), [topPinSet]);
   const fullBlocks = useMemo(() => {
     // Hidden from this sidebar (project.hide): by host and id, since ids can repeat across hosts.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys);
@@ -609,13 +613,11 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   // A project's top row pinned to the pinned section is drawn only there (with its nested rows);
   // nested rows stay under their parent, where the lineage is. `fullBlocks` keeps every row for the
   // pinned section, branch summaries, selection and the active path.
-  const isPinnedTopAgent = useCallback((a: PluginAgentSnapshot) => !a.background && agentPinnedAt(a.metadata) !== null, []);
-  const pinnedTopAgents = useAgents({ where: settings.showPinnedSection && settings.pinnedLeaveProject ? isPinnedTopAgent : NEVER });
   const isPinnedWorkspace = useCallback((w: PluginWorkspaceSnapshot) => inTree(w) && w.pinnedAt !== null, [inTree]);
   const pinnedWorkspaces = useWorkspaces({ where: settings.showPinnedSection && settings.pinnedLeaveProject ? isPinnedWorkspace : NEVER });
   const blocks = useMemo(() => {
-    if (pinnedTopAgents.length === 0 && pinnedWorkspaces.length === 0) return fullBlocks;
-    const agents = new Set(pinnedTopAgents.map((r) => r.key));
+    const agents = settings.showPinnedSection && settings.pinnedLeaveProject ? topPinSet : EMPTY_KEYS;
+    if (agents.size === 0 && pinnedWorkspaces.length === 0) return fullBlocks;
     const workspaces = new Set(pinnedWorkspaces.map((r) => r.key));
     const moved = (node: TreeNode) =>
       node.kind === "workspace" ? workspaces.has(node.key) || (node.agentKey !== null && agents.has(node.agentKey)) : agents.has(node.key);
@@ -623,7 +625,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       const roots = b.roots.filter((node) => !moved(node));
       return roots.length === b.roots.length ? b : { ...b, roots, movedOut: b.roots.length - roots.length };
     });
-  }, [fullBlocks, pinnedTopAgents, pinnedWorkspaces]);
+  }, [fullBlocks, topPinSet, pinnedWorkspaces, settings.showPinnedSection, settings.pinnedLeaveProject]);
 
   const activePath = useMemo(
     () => computeActivePath(fullBlocks, view.active.workspace?.key ?? null, view.active.agent?.key ?? null),
@@ -1157,6 +1159,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
 
   const batch = useBatchController({
     selectedItems,
+    setTopPinned: collapse.setTopPinned,
     clearSelection,
     removeKeys: removeSelectedKeys,
   });
@@ -1265,6 +1268,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       toggleGroup: collapse.toggleGroup,
       isLevelPinned,
       toggleLevelPin: collapse.toggleLevelPin,
+      isTopPinned,
+      setTopPinned: collapse.setTopPinned,
       flashKey,
       reveal,
       scrollToRow,
@@ -1322,6 +1327,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       collapse.toggleGroup,
       isLevelPinned,
       collapse.toggleLevelPin,
+      isTopPinned,
+      collapse.setTopPinned,
       flashKey,
       reveal,
       scrollToRow,
@@ -1429,6 +1436,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
           hasPendingPermission={hasPendingPermission}
           onOpenContextMenu={openContextMenu}
           renderTreeRow={renderPinnedTreeRow}
+          topPins={collapse.state.topPins}
+          setTopPinned={collapse.setTopPinned}
         />
       ) : null}
       {blocks.map((project, i) => {
@@ -2437,7 +2446,6 @@ const WorkspaceRow = memo(function WorkspaceRow({
   const root = useAgent(rootAgent ?? node.key, (a) => ({
     provider: a.provider,
     title: a.title,
-    pinnedAt: agentPinnedAt(a.metadata),
     activeTurn: isAgentTurnActive(a.status),
     bucket: agentBucket(a, ctx.hasPendingPermission(a.ref)),
   }));
@@ -2447,7 +2455,7 @@ const WorkspaceRow = memo(function WorkspaceRow({
     ? workspaceRowLabel({ customTitle: ws.customTitle, name: ws.label, singleAgent: !!rootAgent, agentTitle: root?.title })
     : undefined;
   // Pinned on the agent; a workspace pinned before pins moved to agents still counts.
-  const rowPinned = ws ? (rootAgent ? Boolean(root?.pinnedAt) || ws.pinned : ws.pinned) : false;
+  const rowPinned = ws ? (rootAgent ? ctx.isTopPinned(rootAgent.key) || ws.pinned : ws.pinned) : false;
   // Archiving an agent row archives the agent (and, in Paseo, its sub-sessions) and nothing else:
   // its workspace stays, as an empty row, until it is cleaned up on purpose. Cleaning up is the
   // archive of an empty row, or the owning row's "clean up worktree" once nothing runs there.
@@ -2477,7 +2485,7 @@ const WorkspaceRow = memo(function WorkspaceRow({
     if (!reference) return;
     const work: Promise<unknown>[] = [];
     if (rootAgent) {
-      work.push(setAgentPinned(paseo, rootAgent, !rowPinned));
+      ctx.setTopPinned([rootAgent.key], !rowPinned);
       if (rowPinned && ws?.pinned) work.push(paseo.workspaces.ref(reference).setPinned(false));
     } else {
       work.push(paseo.workspaces.ref(reference).setPinned(!rowPinned));
@@ -2777,10 +2785,10 @@ const AgentRow = memo(function AgentRow({
   ctx: Ctx;
 }) {
   const reference = ctx.agentRefs.get(node.key);
+  const pinned = ctx.isTopPinned(node.key);
   const agent = useAgent(reference ?? node.key, (a) => ({
     label: a.title ?? a.provider,
     title: a.title,
-    pinned: agentPinnedAt(a.metadata) !== null,
     provider: a.provider,
     status: a.status,
     requiresAttention: a.requiresAttention,
@@ -2801,8 +2809,7 @@ const AgentRow = memo(function AgentRow({
   const paseo = usePaseo();
   const rename = useAgentRename(reference ?? null, agent?.title ?? null);
   const togglePin = () => {
-    if (!reference || !agent) return;
-    setAgentPinned(paseo, reference, !agent.pinned).catch(() => toast.error(te("pinFailed")));
+    if (reference) ctx.setTopPinned([reference.key], !pinned);
   };
   const archive = useArchive(target);
   const payload = useSessionPayload(node.key, reference, agent?.label, ctx);
@@ -2822,7 +2829,7 @@ const AgentRow = memo(function AgentRow({
       label: agent.label,
       workspaceRef: node.ownsWorkspace ? agentWsRef : null,
       agentRef: reference,
-      pinned: agent.pinned,
+      pinned,
       canArchive,
       worktree: false,
       hasChanges: false,
@@ -2836,7 +2843,7 @@ const AgentRow = memo(function AgentRow({
     node.ownsWorkspace,
     agent?.label,
     agent?.status,
-    agent?.pinned,
+    pinned,
     reference,
     agentWsRef,
     canArchive,
@@ -2873,8 +2880,8 @@ const AgentRow = memo(function AgentRow({
       },
       {
         id: "pin",
-        label: agent.pinned ? te("unpin") : te("pin"),
-        icon: agent.pinned ? "PinOff" : "Pin",
+        label: pinned ? te("unpin") : te("pin"),
+        icon: pinned ? "PinOff" : "Pin",
         separatorBefore: true,
         onPress: togglePin,
       },
@@ -2976,13 +2983,13 @@ const AgentRow = memo(function AgentRow({
               </Text>
               <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
               {worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null}
-              {!(hovered && !archive.confirming && !rename.editing) ? <PinMark global={agent.pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} /> : null}
+              {!(hovered && !archive.confirming && !rename.editing) ? <PinMark global={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} /> : null}
               {node.foreignProject ? <ForeignProjectChip projectKey={node.foreignProject} ctx={ctx} /> : null}
               {away && node.ownsWorkspace ? <TerminalChips workspaceKey={away} ctx={ctx} /> : null}
               {away && node.ownsWorkspace ? <DiffStat workspaceKey={away} ctx={ctx} /> : null}
               {hovered && !archive.confirming && !rename.editing ? (
                 <View style={{ flexDirection: "row", gap: 2 }}>
-                  <HoverActions items={buildMenuItems()} unpin={agent.pinned ? togglePin : undefined} ctx={ctx} />
+                  <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} />
                 </View>
               ) : (
                 <StatusMark bucket={mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below)} p={p} />

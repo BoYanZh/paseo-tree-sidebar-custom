@@ -79,6 +79,7 @@ Paseo 的用量面板涵盖你的默认 Claude 和 Codex 账号。对于每个�
 **写入的文件**
 
 - `~/.paseo/tree-sidebar/project-order.json`（或 `$PASEO_HOME` 下的对应位置），保存项目和会话的顺序，以及 `hiddenProjects`（主机和项目 ID 的列表）。如果它尚不存在，会把同一守护进程 home 下旧名字保存的副本（先找 `atrium/`，再找 `nested-agents/`）复制过来一次；旧文件保留不动。
+- `~/.paseo/tree-sidebar/sidebar-state.json`（或 `$PASEO_HOME` 下的对应位置），保存哪些行和项目折叠或展开、在当前层级置顶的行，以及置顶到顶部的行（agent 引用：主机和 agent ID）。0.8.1 及更早版本保存在 agent 元数据中的顶部置顶（`tree-sidebar.pinnedAt` 或 `atrium.pinnedAt`）会一次性迁移到这里，之后从这些 agent 上删除该键。
 - 网页和 Electron 用本地存储保存折叠的侧边栏行、打开的分屏和分屏宽度。
 - `~/.paseo-chat` 文件夹，用于“通用”聊天。
 - Antigravity 的 `~/.gemini/config/mcp_config.json` 或 `<project>/.agents/mcp_config.json`，仅在你添加或移除 Antigravity MCP 服务器时写入。

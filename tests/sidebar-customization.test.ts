@@ -87,6 +87,7 @@ test("collapse state: project/node defaults, toggling, and file persistence", as
 
   // Normalize removes conflicting overlap (expanded wins).
   const normalized = normalizeCollapseState({
+    ...EMPTY_COLLAPSE_STATE,
     collapsedProjects: ["p1", "p1"],
     expandedNodes: ["a", "a"],
     collapsedNodes: ["a", "b"],
@@ -99,9 +100,12 @@ test("collapse state: project/node defaults, toggling, and file persistence", as
   try {
     const store = createSidebarStateStore(join(dir, "sidebar-state.json"));
     assert.deepEqual(await store.read(), EMPTY_COLLAPSE_STATE);
-    await store.write({ collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"] });
-    const reloaded = await store.read();
-    assert.deepEqual(reloaded, { collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"] });
+    const saved = { collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"], topPins: ["a2"], agentPinsMigrated: true };
+    await store.write(saved);
+    assert.deepEqual(await store.read(), saved);
+    // A client that loaded the state before the pin move cannot clear its mark.
+    await store.write({ ...saved, agentPinsMigrated: false });
+    assert.equal((await store.read()).agentPinsMigrated, true);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
