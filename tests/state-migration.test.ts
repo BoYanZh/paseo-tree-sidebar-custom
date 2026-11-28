@@ -91,7 +91,7 @@ test("state saved under the Atrium name is adopted by Tree Sidebar, ahead of the
 
     const { createSidebarStateStore } = await import(`../server/sidebar-state.ts?scenario=${"from-atrium"}`);
     const store = createSidebarStateStore();
-    assert.deepEqual(await store.read(), atriumState);
+    assert.deepEqual(await store.read(), { ...atriumState, levelPins: [] }, "older files gain an empty level pin list");
     // The old files stay where they were.
     assert.equal(await readFile(join(home, "atrium", "project-order.json"), "utf8"), atriumOrder);
   } finally {

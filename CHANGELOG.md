@@ -7,6 +7,19 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-28
+
+### Changed
+
+- One capsule per row with one fold: it counts nested sessions and the agent's own running work (provider sub-agents, shells, monitors, heartbeats) as one set, "● busy / total". Waiting heartbeats count as idle. It is quieter: no border, no state bar, a tinted background only when something below waits or failed.
+- Two kinds of pin. "Pin within this level" puts a row first among its siblings (any depth, every sort mode; oldest pin first, or your order in manual sorting) and shows a grey pin. "Pin to top" puts it in the pinned section with a pin in the accent color; a project's top row pinned this way leaves the project (setting "Pinned rows leave their project", on by default), while nested rows stay under their parent.
+- Hover buttons are configurable under Settings → Hover buttons: pin within this level, open in panes, rename, AI rename, copy reference, copy path and archive (default: level pin, panes, rename, archive). On hover a row's pins join the buttons and unpin on press.
+- A row without nested sessions folds its running work too, from its capsule. It starts open while a shell, monitor or sub-agent works, and folded when it only holds heartbeats. Heartbeats between runs no longer spin.
+
+### Documentation
+
+- New listing images for the capsule and the two kinds of pin. The README no longer describes the removed Paseo plugin manager or its catalog request, and has a short FAQ.
+
 ## [0.8.0] - 2026-11-28
 
 ### Changed

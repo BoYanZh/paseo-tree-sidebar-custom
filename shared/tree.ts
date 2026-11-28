@@ -345,3 +345,30 @@ export function worktreeProjectAliases(
 function trimSlash(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/u, "") : path;
 }
+
+/**
+ * Puts rows pinned within their level first among their siblings, at every depth. `pins` gives
+ * each pinned key its pin order. With `keepOrder` (manual sorting) pinned rows keep the order they
+ * already have among themselves, so dragging them still works; otherwise the oldest pin goes first.
+ * Returns the same arrays when no pin applies.
+ */
+export function hoistLevelPins(
+  nodes: readonly TreeNode[],
+  pins: ReadonlyMap<string, number>,
+  keepOrder: boolean,
+): readonly TreeNode[] {
+  if (pins.size === 0) return nodes;
+  let changed = false;
+  const withChildren = nodes.map((node) => {
+    const children = hoistLevelPins(node.children, pins, keepOrder);
+    if (children === node.children) return node;
+    changed = true;
+    return { ...node, children };
+  });
+  const pinned = withChildren.filter((node) => pins.has(node.key));
+  if (pinned.length === 0) return changed ? withChildren : nodes;
+  if (!keepOrder) pinned.sort((a, b) => pins.get(a.key)! - pins.get(b.key)!);
+  const rest = withChildren.filter((node) => !pins.has(node.key));
+  const result = [...pinned, ...rest];
+  return changed || result.some((node, i) => node !== nodes[i]) ? result : nodes;
+}

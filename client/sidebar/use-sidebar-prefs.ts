@@ -20,6 +20,7 @@ import {
   type SidebarCollapseState,
   isGroupOpen as isGroupOpenIn,
   toggleGroupOpen,
+  toggleLevelPin as toggleLevelPinIn,
 } from "../../shared/sidebar-state";
 import { extText } from "./ext-strings";
 
@@ -75,6 +76,7 @@ export interface SidebarCollapseController {
   setNodeOpen(nodeKey: string, open: boolean): void;
   isGroupOpen(key: string): boolean;
   toggleGroup(key: string): void;
+  toggleLevelPin(nodeKey: string): void;
 }
 
 export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCollapseController {
@@ -140,9 +142,10 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
 
   const isGroupOpen = useCallback((key: string) => isGroupOpenIn(key, current), [current]);
   const toggleGroup = useCallback((key: string) => commit((prev) => toggleGroupOpen(prev, key)), [commit]);
+  const toggleLevelPin = useCallback((key: string) => commit((prev) => toggleLevelPinIn(prev, key)), [commit]);
 
   return useMemo(
-    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup }),
-    [current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup],
+    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin }),
+    [current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin],
   );
 }

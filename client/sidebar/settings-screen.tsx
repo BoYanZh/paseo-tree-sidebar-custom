@@ -10,6 +10,7 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import {
+  HOVER_ACTIONS,
   SIDEBAR_LIMITS,
   computeGeometry,
   type DensityPreset,
@@ -396,6 +397,13 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
             onValueChange={(v) => { void patch("showPinnedSection", v); }}
           />
           <SettingsSwitch
+            label={t("pinnedLeaveProject")}
+            hint={t("pinnedLeaveProjectHint")}
+            value={settings.pinnedLeaveProject}
+            disabled={disabled || !settings.showPinnedSection}
+            onValueChange={(v) => { void patch("pinnedLeaveProject", v); }}
+          />
+          <SettingsSwitch
             label={t("showRunningItems")}
             hint={t("showRunningItemsHint")}
             value={settings.showRunningItems}
@@ -414,6 +422,24 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
         </SettingsCard>
       </SettingsSection>
 
+      <SettingsSection title={t("settingsSectionHoverActions")}>
+        <SettingsCard>
+          {HOVER_ACTIONS.map((id) => (
+            <SettingsSwitch
+              key={id}
+              label={t(HOVER_ACTION_LABEL[id])}
+              hint={id === "level-pin" ? t("hoverPinHint") : undefined}
+              value={settings.hoverActions.includes(id)}
+              disabled={disabled}
+              onValueChange={(on) => {
+                const next = HOVER_ACTIONS.filter((a) => (a === id ? on : settings.hoverActions.includes(a)));
+                void patch("hoverActions", next);
+              }}
+            />
+          ))}
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title={t("settingsSectionReset")}>
         <SettingsCard>
           <SettingsAction
@@ -428,3 +454,13 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
     </ScrollView>
   );
 }
+
+const HOVER_ACTION_LABEL = {
+  "level-pin": "hoverPin",
+  panes: "hoverPanes",
+  rename: "hoverRename",
+  "ai-retitle": "hoverAiRetitle",
+  "copy-ref": "hoverCopyRef",
+  "copy-path": "hoverCopyPath",
+  archive: "hoverArchive",
+} as const;

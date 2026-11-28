@@ -13,7 +13,9 @@ import {
   entryLabel,
   entryTrails,
   hasFailed,
+  isWaitingEntry,
   runningEntries,
+  runningOpenByDefault,
   seedSubagents,
   type BackgroundWorkItem,
   type ProviderSubagent,
@@ -184,4 +186,16 @@ test("the sub-agent subscription runs per online host, ignores timeline rows and
   assert.deepEqual(released, ["one"]);
   one.update({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: sub("late") } });
   assert.deepEqual([...state.get("one")!.get("p")!.keys()], ["a"]);
+});
+
+test("heartbeats and other background kinds wait; shells, monitors and sub-agents work", () => {
+  const bg = (kind: string) => ({ type: "background" as const, key: `bg:${kind}`, depth: 0, item: { id: kind, kind, description: null, startedAt: "2026-01-01T00:00:00Z" } });
+  const sub = { type: "subagent" as const, key: "sub:a", depth: 0, subagent: { id: "a", parentAgentId: "p", provider: "claude", title: null, description: null, status: "running" as const, createdAt: "", updatedAt: "" } };
+  assert.equal(isWaitingEntry(bg("heartbeat")), true);
+  assert.equal(isWaitingEntry(bg("shell")), false);
+  assert.equal(isWaitingEntry(bg("monitor")), false);
+  assert.equal(isWaitingEntry(sub), false);
+  assert.equal(runningOpenByDefault([bg("heartbeat")]), false, "only waiting: starts folded");
+  assert.equal(runningOpenByDefault([bg("heartbeat"), bg("shell")]), true, "something works: starts open");
+  assert.equal(runningOpenByDefault([sub]), true);
 });

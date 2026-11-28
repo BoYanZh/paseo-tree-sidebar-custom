@@ -99,9 +99,9 @@ test("collapse state: project/node defaults, toggling, and file persistence", as
   try {
     const store = createSidebarStateStore(join(dir, "sidebar-state.json"));
     assert.deepEqual(await store.read(), EMPTY_COLLAPSE_STATE);
-    await store.write({ collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"] });
+    await store.write({ collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"] });
     const reloaded = await store.read();
-    assert.deepEqual(reloaded, { collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"] });
+    assert.deepEqual(reloaded, { collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"] });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -209,4 +209,20 @@ test("palette accent tinting and selection styles", () => {
   const neutral = selectionColors(light, "neutral");
   assert.equal(neutral.backgroundColor, "#e5e7eb");
   assert.equal(neutral.barColor, "#111827");
+});
+
+test("hover buttons default to level pin, panes, rename and archive; unknown ids are rejected", () => {
+  assert.deepEqual(DEFAULT_SIDEBAR_SETTINGS.hoverActions, ["level-pin", "panes", "rename", "archive"]);
+  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "copy-ref"] }).hoverActions, ["level-pin", "copy-ref"]);
+  assert.equal(sidebarSettingsSchema.safeParse({ hoverActions: ["delete"] }).success, false);
+});
+
+test("level pins toggle and keep pin order", async () => {
+  const { toggleLevelPin } = await import("../shared/sidebar-state.ts");
+  let state = EMPTY_COLLAPSE_STATE;
+  state = toggleLevelPin(state, "a");
+  state = toggleLevelPin(state, "b");
+  assert.deepEqual(state.levelPins, ["a", "b"]);
+  state = toggleLevelPin(state, "a");
+  assert.deepEqual(state.levelPins, ["b"]);
 });

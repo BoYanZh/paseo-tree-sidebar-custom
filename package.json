@@ -1,8 +1,8 @@
 {
   "name": "tree-sidebar",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
-  "description": "A tree sidebar for Paseo: sub-agents nest under the agent that started them, even across projects and worktrees.",
+  "description": "Paseo plugin: an agent tree sidebar where sub-agents nest under the agent that started them, across git worktrees and projects, with usage cards and an MCP and plugin toolbox for Claude Code and Codex.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -47,9 +47,14 @@
     "paseo",
     "paseo-plugin",
     "sidebar",
-    "tree",
-    "sub-agent",
-    "nested",
-    "worktree"
+    "agent-tree",
+    "sub-agents",
+    "multi-agent",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "git-worktree",
+    "worktree",
+    "mcp"
   ]
 }

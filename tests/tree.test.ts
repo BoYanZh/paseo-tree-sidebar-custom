@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, worktreeProjectAliases, type TreeInput, type TreeNode } from "../shared/tree.ts";
+import { buildTree, hoistLevelPins, worktreeProjectAliases, type TreeInput, type TreeNode } from "../shared/tree.ts";
 
 function input(spec: {
   workspaces: Array<[key: string, project: string, parentAgent?: string]>;
@@ -263,4 +263,19 @@ test("aliased worktree projects nest children under their parent inside the main
   });
   assert.deepEqual(after.map((b) => b.projectKey), ["hrom"]);
   assert.deepEqual(shape(after[0].roots), [{ "w:ws-ctrl": ["a:capper"] }, "w:ws-main"]);
+});
+
+test("hoistLevelPins puts level-pinned rows first among their siblings, at every depth", () => {
+  const leaf = (key: string): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children: [] });
+  const parent: TreeNode = { kind: "agent", key: "p", ownsWorkspace: true, children: [leaf("c1"), leaf("c2"), leaf("c3")] };
+  const roots: TreeNode[] = [leaf("r1"), parent, leaf("r3")];
+  const keys = (nodes: readonly TreeNode[]) => nodes.map((n) => n.key);
+  assert.equal(hoistLevelPins(roots, new Map(), false), roots, "no pins: the same array");
+  // Pin order decides among pinned rows: r3 was pinned before p.
+  const out = hoistLevelPins(roots, new Map([["p", 1], ["r3", 0], ["c3", 2]]), false);
+  assert.deepEqual(keys(out), ["r3", "p", "r1"]);
+  assert.deepEqual(keys(out[1].children), ["c3", "c1", "c2"]);
+  // Manual sorting keeps the pinned rows' own order (here: p before r3).
+  assert.deepEqual(keys(hoistLevelPins(roots, new Map([["p", 1], ["r3", 0]]), true)), ["p", "r3", "r1"]);
+  assert.equal(hoistLevelPins(roots, new Map([["r1", 0]]), false), roots, "already first: unchanged");
 });

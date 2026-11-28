@@ -62,6 +62,10 @@ export const SIDEBAR_LIMITS = {
   maxRunningRows: { min: 1, max: 10, step: 1 },
 } as const;
 
+/** Hover buttons a row can show, in the order they appear; `hoverActions` picks which. */
+export const HOVER_ACTIONS = ["level-pin", "panes", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
+export type HoverAction = (typeof HOVER_ACTIONS)[number];
+
 export const sidebarSettingsSchema = z.object({
   densityPreset: z.enum(["compact", "standard", "relaxed", "custom"]).default("compact"),
   indentStep: z.number().int().min(SIDEBAR_LIMITS.indentStep.min).max(SIDEBAR_LIMITS.indentStep.max).default(DENSITY_PRESETS.compact.indentStep),
@@ -80,8 +84,11 @@ export const sidebarSettingsSchema = z.object({
   sortMode: z.enum(["last_prompt", "last_activity", "manual"]).default("last_prompt"),
   showHostHeaders: z.boolean().default(false),
   showPinnedSection: z.boolean().default(true),
+  /** A project's top row pinned to the pinned section leaves the project (nested rows stay put). */
+  pinnedLeaveProject: z.boolean().default(true),
   showRunningItems: z.boolean().default(true),
   maxRunningRows: z.number().int().min(SIDEBAR_LIMITS.maxRunningRows.min).max(SIDEBAR_LIMITS.maxRunningRows.max).default(4),
+  hoverActions: z.array(z.enum(HOVER_ACTIONS)).default(["level-pin", "panes", "rename", "archive"]),
 });
 
 export type SidebarSettings = z.infer<typeof sidebarSettingsSchema>;

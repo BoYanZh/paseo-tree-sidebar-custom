@@ -10,6 +10,8 @@ export const SidebarCollapseStateSchema = z.object({
   expandedNodes: z.array(z.string()).default([]),
   /** Tree node keys explicitly collapsed by the user. */
   collapsedNodes: z.array(z.string()).default([]),
+  /** Tree node keys pinned within their own level (first among their siblings), oldest pin first. */
+  levelPins: z.array(z.string()).default([]),
 });
 
 export type SidebarCollapseState = z.infer<typeof SidebarCollapseStateSchema>;
@@ -18,6 +20,7 @@ export const EMPTY_COLLAPSE_STATE: SidebarCollapseState = {
   collapsedProjects: [],
   expandedNodes: [],
   collapsedNodes: [],
+  levelPins: [],
 };
 
 export const getSidebarState = defineRpc({
@@ -53,7 +56,15 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
     collapsedProjects: dedupeCap(state.collapsedProjects, MAX_SAVED_NODE_OVERRIDES),
     expandedNodes: dedupeCap(state.expandedNodes, MAX_SAVED_NODE_OVERRIDES),
     collapsedNodes: dedupeCap(collapsedNodes, MAX_SAVED_NODE_OVERRIDES),
+    levelPins: dedupeCap(state.levelPins ?? [], MAX_SAVED_NODE_OVERRIDES),
   };
+}
+
+/** Pins a row within its level, or unpins it; a new pin goes after the existing ones. */
+export function toggleLevelPin(state: SidebarCollapseState, nodeKey: string): SidebarCollapseState {
+  const pins = state.levelPins ?? [];
+  const levelPins = pins.includes(nodeKey) ? pins.filter((k) => k !== nodeKey) : [...pins, nodeKey];
+  return normalizeCollapseState({ ...state, levelPins });
 }
 
 export function isProjectExplicitlyOpen(projectStableKey: string, state: SidebarCollapseState): boolean {

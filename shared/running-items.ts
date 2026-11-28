@@ -203,3 +203,16 @@ export function entryTrails(entries: readonly { readonly depth: number }[], tail
     return trail;
   });
 }
+
+/**
+ * Background work that mostly waits (a heartbeat or a schedule between runs) rather than works:
+ * every kind but shells and monitors. It shows no spinner and starts folded.
+ */
+export function isWaitingEntry(entry: RunningEntry): boolean {
+  return entry.type === "background" && entry.item.kind !== "shell" && entry.item.kind !== "monitor";
+}
+
+/** Running work starts open when something in it is working, folded when it only waits. */
+export function runningOpenByDefault(entries: readonly RunningEntry[]): boolean {
+  return entries.some((entry) => !isWaitingEntry(entry));
+}
