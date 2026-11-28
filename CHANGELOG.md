@@ -7,6 +7,13 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-29
+
+### Changed
+
+- The plugin name is "Tree Sidebar" in every language: the Chinese listing, settings screen and
+  overview no longer use a translated name. The description is still translated.
+
 ## [0.10.0] - 2026-11-28
 
 ### Removed

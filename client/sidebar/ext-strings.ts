@@ -156,7 +156,7 @@ const en = {
 };
 
 const zhCN: typeof en = {
-  settingsTitle: "树状侧栏",
+  settingsTitle: "Tree Sidebar",
   settingsSectionLayout: "布局与密度",
   settingsSectionHighlight: "选中与焦点高亮",
   settingsSectionBehavior: "树形与排序行为",
@@ -192,7 +192,7 @@ const zhCN: typeof en = {
   showPinnedSection: "显示顶部置顶区",
   showPinnedSectionHint: "将已置顶的会话固定显示在侧边栏最上方。",
   resetDefaults: "恢复侧边栏默认设置",
-  resetDefaultsHint: "将所有树状侧栏布局、间距和行为选项重置为默认值。",
+  resetDefaultsHint: "将所有 Tree Sidebar 布局、间距和行为选项重置为默认值。",
   resetAction: "恢复默认",
   resetSuccess: "已恢复侧边栏默认设置",
   saveFailed: "保存侧边栏设置失败",
