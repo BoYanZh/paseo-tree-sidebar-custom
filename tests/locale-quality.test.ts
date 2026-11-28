@@ -1,9 +1,8 @@
-// Locale quality beyond key parity: toolbox placeholders match English, no value is empty, and
-// nothing is left in English where it should be translated. Key/placeholder parity for the sidebar,
-// chat and panes tables is in i18n-parity.test.ts; key parity for the toolbox in toolbox-i18n.test.ts.
+// Locale quality beyond key parity: no value is empty, and nothing is left in English where it
+// should be translated. Key/placeholder parity for the sidebar, chat and panes tables is in
+// i18n-parity.test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toolboxText } from "../client/toolbox/strings.ts";
 import { sidebarText } from "../client/sidebar-strings.ts";
 import { chatText, panesText } from "../client/chat-strings.ts";
 
@@ -13,26 +12,10 @@ const flat = (o: Nested, prefix = ""): Record<string, string> =>
     typeof v === "string" ? [[prefix + k, v]] : Object.entries(flat(v, `${prefix}${k}.`))));
 
 const tables: Record<string, Record<string, Nested>> = {
-  toolbox: toolboxText.resources as unknown as Record<string, Nested>,
   sidebar: sidebarText.resources as unknown as Record<string, Nested>,
   chat: chatText.resources as unknown as Record<string, Nested>,
   panes: panesText.resources as unknown as Record<string, Nested>,
 };
-
-const placeholders = (text: string) =>
-  [...new Set(text.match(/\{\{\s*[\w.]+\s*\}\}/g) ?? [])].map((p) => p.replace(/\s/g, "")).sort().join(" ");
-
-test("toolbox: every locale keeps English's {{placeholders}} for every key", () => {
-  const en = flat(tables.toolbox.en);
-  const problems: string[] = [];
-  for (const [lang, table] of Object.entries(tables.toolbox)) {
-    for (const [key, text] of Object.entries(flat(table))) {
-      if (!(key in en)) continue;
-      if (placeholders(text) !== placeholders(en[key])) problems.push(`${lang}.${key}: "${placeholders(text)}" != en "${placeholders(en[key])}"`);
-    }
-  }
-  assert.deepEqual(problems, []);
-});
 
 test("no table has an empty or whitespace-only value", () => {
   const problems: string[] = [];

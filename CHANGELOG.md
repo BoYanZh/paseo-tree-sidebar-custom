@@ -7,6 +7,12 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-28
+
+### Removed
+
+- Usage cards for additional Claude and Codex accounts, and the `/mcp` and `/plugins` toolbox (with its Command Center items). Both came from Atrium and have nothing to do with the sidebar. Tree Sidebar no longer reads account credentials or session logs, calls Anthropic's usage endpoint, reads the macOS Keychain, or runs the `claude`, `codex` and `agy` CLIs. It now makes no network requests of its own. Panes and General chats stay.
+
 ## [0.8.2] - 2026-11-28
 
 ### Fixed

@@ -1,5 +1,4 @@
-// Server and shared code send plain English on the wire; the client localizes known messages in
-// client/toolbox/diagnostics.ts. A Korean (or other Hangul) string literal under server/ or shared/
+// Server and shared code send plain English on the wire. A Korean (or other Hangul) string literal under server/ or shared/
 // would reach every user untranslated, so none are allowed.
 //
 // Checked: string literals, template literal text, regular expression literals and JSX text.
@@ -57,5 +56,5 @@ test("no Hangul in string literals under server/ and shared/", () => {
     literalsOf(path)
       .filter(({ text }) => HANGUL.test(text))
       .map(({ line, text }) => `${relative(root, path)}:${line}: ${text.slice(0, 80)}`));
-  assert.deepEqual(problems, [], "send English from the server and add a key to client/toolbox/diagnostics.ts");
+  assert.deepEqual(problems, [], "send English from the server and translate in the client");
 });

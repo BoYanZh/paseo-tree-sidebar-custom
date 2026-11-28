@@ -1,6 +1,6 @@
 // R-1: Paseo's app rejects a contribution whose id (or slash command name) is not /^[a-z][a-z0-9-]*$/
 // (packages/app/src/plugins/evaluate.ts requireId) and a throw there fails the whole client entry, so
-// no Tree Sidebar, panes or toolbox. The rule lives in the app, so this is our own copy of it, applied
+// no Tree Sidebar or panes. The rule lives in the app, so this is our own copy of it, applied
 // to what the real registration code contributes.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -35,7 +35,6 @@ function fakeClient(options: { refuse?: (method: string) => boolean } = {}) {
 function loadEntry(warnings: unknown[][] = []) {
   const { react } = createReact();
   const globals = { console: { warn: (...args: unknown[]) => warnings.push(args), error() {}, log() {} } };
-  const toolbox = loadClient<Any>("client/toolbox/index.tsx", [], { react, globals, modules: { "./strings": { toolboxText: message } } });
   const panes = loadClient<Any>("client/panes/index.tsx", [], {
     react, globals,
     modules: {
@@ -52,7 +51,6 @@ function loadEntry(warnings: unknown[][] = []) {
       "./client/nested-sidebar": { NestedSidebar: () => null },
       "./client/sidebar-strings": { sidebarText: message },
       "./client/sidebar/settings-screen": { SidebarSettingsScreen: () => null },
-      "./client/toolbox": toolbox,
       "./client/panes": panes,
       "./client/worktree-badge-item": badge,
     },
@@ -63,29 +61,29 @@ function loadEntry(warnings: unknown[][] = []) {
 describe("contributed ids follow the app's rule (R-1)", () => {
   test("the rule itself rejects what broke 0.3.x: dots, capitals, leading digits, underscores, empty", () => {
     for (const bad of ["tree-sidebar.worktree", "TreeSidebar", "1panes", "_x", "a_b", "", "a b", "a/b"]) assert.equal(APP_ID_RULE.test(bad), false, bad);
-    for (const ok of ["tree-sidebar", "panes-open-this", "toolbox-mcp", "worktree", "a1"]) assert.equal(APP_ID_RULE.test(ok), true, ok);
+    for (const ok of ["tree-sidebar", "panes-open-this", "worktree", "a1"]) assert.equal(APP_ID_RULE.test(ok), true, ok);
   });
 
   test("every item, badge, screen, command and slash command the client contributes passes it, and none throws", () => {
     const { client, contributions } = fakeClient();
     assert.doesNotThrow(() => loadEntry()(client));
-    assert.ok(contributions.length >= 10, `only ${contributions.length} contributions were seen`);
+    assert.ok(contributions.length >= 6, `only ${contributions.length} contributions were seen`);
     for (const { method, field, value } of contributions) {
       assert.match(String(value), APP_ID_RULE, `${method}.${field} = ${JSON.stringify(value)}`);
     }
   });
 
-  test("the whole surface is there: sidebar view, panes entry, /mcp and /plugins screens, commands and the badge", () => {
+  test("the whole surface is there: sidebar view, settings, panes entry and commands, and the badge", () => {
     const { client, contributions } = fakeClient();
     loadEntry()(client);
     const idsOf = (method: string) => contributions.filter((c) => c.method === method).map((c) => c.value).sort();
     assert.deepEqual(idsOf("addSidebarView"), ["tree-sidebar"]);
     assert.deepEqual(idsOf("addSettingsScreen"), ["tree-sidebar-settings"]);
-    assert.deepEqual(idsOf("addScreen"), ["mcp", "panes", "plugins"]);
+    assert.deepEqual(idsOf("addScreen"), ["panes"]);
     assert.deepEqual(idsOf("addSidebarHeaderItem"), ["panes"]);
-    assert.deepEqual(idsOf("addSlashCommand"), ["mcp", "plugin", "plugins"]);
+    assert.deepEqual(idsOf("addSlashCommand"), []);
     assert.deepEqual(idsOf("addWorkspaceRowBadgeItem"), ["worktree"]);
-    assert.deepEqual(idsOf("addCommandCenterItem"), ["panes-open", "panes-open-this", "toolbox-mcp", "toolbox-plugins"]);
+    assert.deepEqual(idsOf("addCommandCenterItem"), ["panes-open", "panes-open-this"]);
   });
 
   test("ids are unique within each kind of contribution", () => {
@@ -120,9 +118,9 @@ describe("the optional worktree badge cannot take the client down (R-1, 6d13626)
     let cleanup: () => void = () => undefined;
     assert.doesNotThrow(() => { cleanup = loadEntry(warnings)(client); });
     const kinds = new Set(contributions.map((c) => c.method));
-    for (const kept of ["addSidebarView", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addCommandCenterItem"]) assert.ok(kinds.has(kept), kept);
+    for (const kept of ["addSidebarView", "addScreen", "addSidebarHeaderItem", "addCommandCenterItem"]) assert.ok(kinds.has(kept), kept);
     assert.equal(kinds.has("addWorkspaceRowBadgeItem"), false);
-    assert.equal(contributions.length, 13, "the sidebar, settings, panes and toolbox contributions are all there");
+    assert.equal(contributions.length, 6, "the sidebar, settings and panes contributions are all there");
     assert.ok(warnings.some((w) => String(w[0]).includes("worktree badge")), "logged, not thrown");
     assert.doesNotThrow(() => cleanup());
   });
