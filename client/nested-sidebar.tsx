@@ -70,7 +70,6 @@ import {
 } from "./sidebar/batch-actions";
 import { extText } from "./sidebar/ext-strings";
 import { PinnedSection } from "./sidebar/pinned-section";
-import { NextUnreadRow } from "./tree/next-unread-row";
 import { useSidebarIndex } from "./sidebar/use-sidebar-index";
 import { useSidebarCollapse, useSidebarSettingsValues } from "./sidebar/use-sidebar-prefs";
 import {
@@ -1161,7 +1160,6 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       markRead,
     ],
   );
-  const topCtx = useMemo<Ctx>(() => ({ ...ctx, pinnedScope: true }), [ctx]);
 
 
   // Pinned rows are the tree's own rows, drawn again in the pinned section. They fold on their
@@ -1233,8 +1231,6 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
           onDone={() => setReordering(false)}
         />
       ) : null}
-      {/* Drawn like a pinned top row: no project above it, so no guide line. */}
-      {!reordering ? <NextUnreadRow ctx={topCtx} /> : null}
       {!reordering ? (
         <PinnedSection
           view={view}

@@ -8,7 +8,7 @@ A [Paseo](https://paseo.sh) sidebar for running many coding agents at once. Sub-
 
 - **A tree by who started what.** Nested sessions, provider sub-agents, shells and heartbeats show under their parent. Work that lives in another project leaves a pointer row there.
 - **Quiet unless something needs you.** A finished sub-agent is not unread; its parent takes the result. One capsule per row counts what is busy below it and turns amber or red when something waits or failed.
-- **Next unread** at the top opens the session that needs you most. **Mark as read** clears a row, everything below it, or a whole project.
+- **Mark as read** clears a row, everything below it, or a whole project.
 - **Tidy up in one go.** Quiet sessions and empty workspaces fold into an Inactive group per project, which archives as a whole.
 - **Worktree badges** show the branch and worktree folder of each session, one color per worktree.
 - **Pins, drag to reorder, rename, archive, hide projects**, and a General project for chats outside any project.
@@ -38,7 +38,7 @@ paseo plugin add /absolute/path/to/tree-sidebar   # try a local checkout
 
 Releases: [RELEASING.md](RELEASING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
-Tree Sidebar began as a fork of [Mr-DooSun/atrium](https://github.com/Mr-DooSun/atrium); Atrium's saved state is picked up on first run. Ideas for mark as read, next unread and shared animation loops came from the Project Groups, Agent Observatory, next-unread and Workspace Organizer plugins.
+Tree Sidebar began as a fork of [Mr-DooSun/atrium](https://github.com/Mr-DooSun/atrium); Atrium's saved state is picked up on first run. Ideas for mark as read and shared animation loops came from the Project Groups, Agent Observatory and Workspace Organizer plugins.
 
 ## License
 

@@ -7,6 +7,13 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-02
+
+### Removed
+
+- Next unread, added in 0.11.0: the row at the top of the tree, its Command Center item and its
+  hand-off screen.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added

@@ -36,7 +36,6 @@ function loadEntry(warnings: unknown[][] = []) {
   const { react } = createReact();
   const globals = { console: { warn: (...args: unknown[]) => warnings.push(args), error() {}, log() {} } };
   const badge = loadClient<Any>("client/worktree-badge-item.tsx", [], { react, globals, modules: { "./sidebar-strings": { sidebarText: message } } });
-  const nextUnread = loadClient<Any>("client/next-unread.tsx", [], { react, globals, modules: { "./sidebar-strings": { sidebarText: message } } });
   const entry = loadClient<Any>("index.client.tsx", [], {
     react, globals,
     modules: {
@@ -44,7 +43,6 @@ function loadEntry(warnings: unknown[][] = []) {
       "./client/sidebar-strings": { sidebarText: message },
       "./client/sidebar/settings-screen": { SidebarSettingsScreen: () => null },
       "./client/worktree-badge-item": badge,
-      "./client/next-unread": nextUnread,
     },
   });
   return entry.default as (client: unknown) => () => void;
@@ -71,11 +69,11 @@ describe("contributed ids follow the app's rule (R-1)", () => {
     const idsOf = (method: string) => contributions.filter((c) => c.method === method).map((c) => c.value).sort();
     assert.deepEqual(idsOf("addSidebarView"), ["tree-sidebar"]);
     assert.deepEqual(idsOf("addSettingsScreen"), ["tree-sidebar-settings"]);
-    assert.deepEqual(idsOf("addScreen"), ["tree-sidebar-next-unread"]);
+    assert.deepEqual(idsOf("addScreen"), []);
     assert.deepEqual(idsOf("addSidebarHeaderItem"), []);
     assert.deepEqual(idsOf("addSlashCommand"), []);
     assert.deepEqual(idsOf("addWorkspaceRowBadgeItem"), ["worktree"]);
-    assert.deepEqual(idsOf("addCommandCenterItem"), ["tree-sidebar-next-unread"]);
+    assert.deepEqual(idsOf("addCommandCenterItem"), []);
   });
 
   test("ids are unique within each kind of contribution", () => {
@@ -112,7 +110,7 @@ describe("the optional worktree badge cannot take the client down (R-1, 6d13626)
     const kinds = new Set(contributions.map((c) => c.method));
     for (const kept of ["addSidebarView", "addSettingsScreen"]) assert.ok(kinds.has(kept), kept);
     assert.equal(kinds.has("addWorkspaceRowBadgeItem"), false);
-    assert.equal(contributions.length, 4, "the sidebar view, settings screen and next-unread command are all there");
+    assert.equal(contributions.length, 2, "the sidebar view and settings screen are both there");
     assert.ok(warnings.some((w) => String(w[0]).includes("worktree badge")), "logged, not thrown");
     assert.doesNotThrow(() => cleanup());
   });
