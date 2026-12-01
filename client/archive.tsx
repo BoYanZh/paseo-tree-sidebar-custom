@@ -89,13 +89,13 @@ export function useArchive(target: ArchiveTarget | null): ArchiveState {
 }
 
 /** Trailing button shown on hover in place of the status mark. */
-export function ArchiveButton({ onPress, p }: { onPress(): void; p: Palette }) {
+export function ArchiveButton({ onPress, label, p }: { onPress(): void; label?: string; p: Palette }) {
   const [hovered, setHovered] = useState(false);
   const { t } = useTranslation(sidebarText);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("archive")}
+      accessibilityLabel={label ?? t("archive")}
       hitSlop={6}
       onPress={onPress}
       onPointerEnter={() => setHovered(true)}

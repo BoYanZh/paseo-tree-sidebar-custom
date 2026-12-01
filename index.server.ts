@@ -11,7 +11,7 @@ import { registerSidebarState } from "./server/sidebar-state";
 export default function contribute(server: PluginServerContext) {
   server.registerSettings(sidebarSettings);
   registerChat(server);
-  registerAgent(server);
+  const stopAgent = registerAgent(server);
   registerProject(server);
   registerProjectOrder(server);
   registerRetitle(server);
@@ -19,5 +19,6 @@ export default function contribute(server: PluginServerContext) {
   registerSidebarState(server);
   return () => {
     stopTitleFollow();
+    void stopAgent();
   };
 }

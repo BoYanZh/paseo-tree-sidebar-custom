@@ -30,6 +30,7 @@ import {
   computeProjectIndex,
   computeProjectPendingPermissions,
   computeProjectUrgency,
+  mergeProjectUrgency,
   sameDescendantSummary,
   shareUnchanged,
   type AgentStatusEntry,
@@ -37,6 +38,7 @@ import {
 } from "../shared/sidebar-perf";
 import { palette, worktreeBadge } from "./look";
 import { agentBucket, isAgentTurnActive } from "./marks";
+import { useMarkRead } from "./mark-read";
 import type { Bucket } from "./look";
 import { GeneralPlaceholder, useChatDir } from "./chat";
 import { useRetitleAvailable } from "./retitle";
@@ -68,6 +70,7 @@ import {
 } from "./sidebar/batch-actions";
 import { extText } from "./sidebar/ext-strings";
 import { PinnedSection } from "./sidebar/pinned-section";
+import { NextUnreadRow } from "./tree/next-unread-row";
 import { useSidebarIndex } from "./sidebar/use-sidebar-index";
 import { useSidebarCollapse, useSidebarSettingsValues } from "./sidebar/use-sidebar-prefs";
 import {
@@ -217,7 +220,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       return `${agentBucket(a, pendingPerm)}|${isAgentTurnActive(a.status) ? "1" : "0"}|${pendingPerm ? "1" : "0"}`;
     },
   });
-  const { descendantSummary, projectPendingPermissions } = useMemo(() => {
+  const { descendantSummary, projectPendingPermissions, agentStatus } = useMemo(() => {
     const statusMap = new Map<string, AgentStatusEntry>();
     for (const group of agentsByStatus) {
       const [bucket = "done", activeFlag = "0", permFlag = "0"] = String(group.key).split("|");
@@ -230,7 +233,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     }
     const summary = computeDescendantSummaries(tree, statusMap);
     const pendingProjects = computeProjectPendingPermissions(tree, summary, statusMap);
-    return { descendantSummary: summary, projectPendingPermissions: pendingProjects };
+    return { descendantSummary: summary, projectPendingPermissions: pendingProjects, agentStatus: statusMap };
   }, [tree, agentsByStatus]);
   // Unchanged values keep their object so only the rows whose numbers moved re-render.
   const sharedSummary = useRef<ReadonlyMap<string, NodeDescendantSummary>>(new Map());
@@ -250,14 +253,19 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   });
   const projectUrgent = useMemo(
     () =>
-      computeProjectUrgency(
-        workspacesByProjectIndicator.map((group) => {
-          const sep = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
-          const alias = sep > 0 ? projectAlias.get(group.key.slice(0, sep)) : undefined;
-          return alias ? { ...group, key: alias + group.key.slice(sep) } : group;
-        }),
+      mergeProjectUrgency(
+        computeProjectUrgency(
+          workspacesByProjectIndicator.map((group) => {
+            const sep = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
+            const alias = sep > 0 ? projectAlias.get(group.key.slice(0, sep)) : undefined;
+            return alias ? { ...group, key: alias + group.key.slice(sep) } : group;
+          }),
+        ),
+        tree,
+        agentStatus,
+        descendantSummary,
       ),
-    [workspacesByProjectIndicator, projectAlias],
+    [workspacesByProjectIndicator, projectAlias, tree, agentStatus, descendantSummary],
   );
   const sharedUrgent = useRef<ReadonlyMap<string, Bucket>>(new Map());
   sharedUrgent.current = shareUnchanged(sharedUrgent.current, projectUrgent, (a, b) => a === b);
@@ -911,6 +919,48 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     removeKeys: removeSelectedKeys,
   });
 
+  const { unreadUnder, unreadInProject, markRead } = useMarkRead(fullBlocks, agentRefs);
+
+  // Archiving a whole group: select its rows, wait until each has drawn and registered what
+  // archiving it takes, then open the batch dialog. Cancelling it drops the selection again.
+  const [groupArchive, setGroupArchive] = useState<readonly string[] | null>(null);
+  const groupArchiveOpen = useRef(false);
+  const archiveRows = useCallback((keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    const next: SelectionState = { selected: new Set(keys), anchor: keys[0] ?? null, mode: true };
+    selectionRef.current = next;
+    setSelection(next);
+    setGroupArchive(keys);
+  }, []);
+  const { openArchive, closeArchive } = batch;
+  const openArchiveRef = useRef(openArchive);
+  openArchiveRef.current = openArchive;
+  useEffect(() => {
+    if (!groupArchive) return;
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      // A row that never draws (its data gone meanwhile) must not hold the dialog back for long.
+      const ready = groupArchive.every((key) => rowDescriptorsRef.current.has(key));
+      if (!ready && Date.now() - started < 1000) {
+        timer = setTimeout(check, 50);
+        return;
+      }
+      setGroupArchive(null);
+      groupArchiveOpen.current = true;
+      openArchiveRef.current();
+    };
+    timer = setTimeout(check, 0);
+    return () => clearTimeout(timer);
+  }, [groupArchive]);
+  const closeBatchArchive = useCallback(() => {
+    closeArchive();
+    if (groupArchiveOpen.current) {
+      groupArchiveOpen.current = false;
+      clearSelection();
+    }
+  }, [closeArchive, clearSelection]);
+
   const openBatchContextMenu = useCallback(
     (x: number, y: number) => {
       const count = selectionRef.current.selected.size;
@@ -1042,6 +1092,10 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       toggleSelectRow,
       setRowDescriptor,
       openBatchContextMenu,
+      archiveRows,
+      unreadUnder,
+      unreadInProject,
+      markRead,
     }),
     [
       view,
@@ -1101,8 +1155,14 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       toggleSelectRow,
       setRowDescriptor,
       openBatchContextMenu,
+      archiveRows,
+      unreadUnder,
+      unreadInProject,
+      markRead,
     ],
   );
+  const topCtx = useMemo<Ctx>(() => ({ ...ctx, pinnedScope: true }), [ctx]);
+
 
   // Pinned rows are the tree's own rows, drawn again in the pinned section. They fold on their
   // own (a saved group per row), are not dragged or measured, and leave the project's copy to
@@ -1173,6 +1233,8 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
           onDone={() => setReordering(false)}
         />
       ) : null}
+      {/* Drawn like a pinned top row: no project above it, so no guide line. */}
+      {!reordering ? <NextUnreadRow ctx={topCtx} /> : null}
       {!reordering ? (
         <PinnedSection
           view={view}
@@ -1215,7 +1277,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     <BatchArchiveModal
       open={batch.archiveOpen}
       items={selectedItems}
-      onClose={batch.closeArchive}
+      onClose={closeBatchArchive}
       onArchivedKeys={removeSelectedKeys}
       p={p}
     />

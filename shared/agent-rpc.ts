@@ -21,6 +21,19 @@ export const renameAgent = defineRpc({
 });
 
 /**
+ * Clears the unread mark of agents on the daemon this plugin runs in. The plugin SDK has no call
+ * for it, so the server talks to its own daemon. Other hosts' agents are left alone: `done` false.
+ */
+export const markAgentsRead = defineRpc({
+  name: "agent.mark-read",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    agentIds: z.array(z.string().min(1).max(256)).min(1).max(500),
+  }),
+  output: z.object({ done: z.boolean() }),
+});
+
+/**
  * Agent metadata key under which the sidebar kept when an agent was pinned (ISO time), before
  * 0.8.2. Pins now live in the sidebar state; the server moves these once and clears them.
  */

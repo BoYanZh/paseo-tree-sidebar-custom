@@ -1,6 +1,6 @@
 // Row marks shared by the tree and the free chat section.
-import { useEffect, useRef, type ReactNode } from "react";
-import { Animated, Easing, Platform, Text, View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, Animated, Easing, Platform, Text, View } from "react-native";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -11,21 +11,50 @@ import { sidebarText } from "./sidebar-strings";
 
 // ── Status mark: same geometry as Paseo's own sidebar ──────────────────
 
+// Every running row turns with one shared value: one animation loop however many sessions run,
+// and the arcs turn in step. The first ring starts it, the last one stops it.
+let SPIN: { value: Animated.Value; users: number; loop: Animated.CompositeAnimation | null } | null = null;
+const sharedSpin = () => (SPIN ??= { value: new Animated.Value(0), users: 0, loop: null });
+
+/** True while the system asks for reduced motion; the arc then holds still. */
+export function useReduceMotion(): boolean {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled?.().then((value) => live && setReduce(value), () => {});
+    const subscription = AccessibilityInfo.addEventListener?.("reduceMotionChanged", setReduce);
+    return () => {
+      live = false;
+      subscription?.remove?.();
+    };
+  }, []);
+  return reduce;
+}
+
 /** Running: a dot with a quarter arc turning on a faint track, one turn per 900ms. */
 function StatusRing({ color }: { color: string }) {
-  const spin = useRef(new Animated.Value(0)).current;
+  const still = useRef(new Animated.Value(0.125)).current;
+  const reduceMotion = useReduceMotion();
+  const shared = sharedSpin();
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(spin, {
-        toValue: 1,
-        duration: 900,
-        easing: Easing.linear,
-        useNativeDriver: Platform.OS !== "web",
-      }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [spin]);
+    if (reduceMotion) return;
+    shared.users += 1;
+    if (!shared.loop) {
+      shared.value.setValue(0);
+      shared.loop = Animated.loop(
+        Animated.timing(shared.value, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: Platform.OS !== "web" }),
+      );
+      shared.loop.start();
+    }
+    return () => {
+      shared.users -= 1;
+      if (shared.users === 0 && shared.loop) {
+        shared.loop.stop();
+        shared.loop = null;
+      }
+    };
+  }, [reduceMotion, shared]);
+  const spin = reduceMotion ? still : shared.value;
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   const circle = { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5 } as const;
   return (
@@ -82,15 +111,29 @@ export function isAgentTurnActive(status: PluginAgentSnapshot["status"]) {
   return status === "running" || status === "initializing";
 }
 
+/**
+ * A row's state. A sub-agent's "finished" is not unread: the agent that started it takes its
+ * result, so only failures, questions and running turns surface from below.
+ */
 export function agentBucket(
-  a: Pick<PluginAgentSnapshot, "status" | "requiresAttention" | "attentionReason">,
+  a: Pick<PluginAgentSnapshot, "status" | "requiresAttention" | "attentionReason"> & { readonly parentAgent: unknown },
   hasPendingPermission = false,
 ): Bucket {
   if (a.status === "error" || a.attentionReason === "error") return "failed";
   if (hasPendingPermission || (a.requiresAttention && a.attentionReason === "permission")) return "needs_input";
   if (isAgentTurnActive(a.status)) return "running";
-  if (a.requiresAttention && a.attentionReason === "finished") return "attention";
+  if (a.requiresAttention && a.attentionReason === "finished" && a.parentAgent === null) return "attention";
   return "done";
+}
+
+/**
+ * Paseo's workspace indicator with its "attention" kept only when the row's own agent is unread:
+ * Paseo also raises it for a finished sub-agent there, which `agentBucket` leaves quiet. Unread
+ * rows further down still show through the folded row's own summary.
+ */
+export function workspaceIndicator(indicator: Bucket | null | undefined, rootBucket: Bucket | null | undefined): Bucket | null {
+  if (indicator === "attention") return rootBucket === "attention" ? "attention" : null;
+  return indicator ?? null;
 }
 
 /** The provider's own mark, as on Paseo's agent tabs; a generic bot for unknown providers. */

@@ -10,10 +10,10 @@ const source = readFileSync(join(process.cwd(), "client/marks.tsx"), "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 const exports: typeof import("../client/marks.tsx") = {} as never;
 runInNewContext(js, { exports, require: () => ({}), Object });
-const { agentBucket, isAgentTurnActive, mostUrgent } = exports;
+const { agentBucket, isAgentTurnActive, mostUrgent, workspaceIndicator } = exports;
 
 test("permission waiting has priority over active status and propagates to folded marks", () => {
-  const permission = { status: "running", requiresAttention: true, attentionReason: "permission" } as const;
+  const permission = { status: "running", requiresAttention: true, attentionReason: "permission", parentAgent: null } as const;
   const bucket = agentBucket(permission);
   assert.equal(bucket, "needs_input");
   assert.equal(mostUrgent("running", bucket, "attention"), "needs_input");
@@ -27,4 +27,20 @@ test("permission waiting has priority over active status and propagates to folde
   assert.equal(agentBucket(subagent, false), "running");
   assert.equal(isAgentTurnActive("initializing"), true);
   assert.equal(isAgentTurnActive("idle"), false);
+});
+
+test("a finished sub-agent is not unread; its failures and questions still show", () => {
+  const finished = { status: "idle", requiresAttention: true, attentionReason: "finished" } as const;
+  assert.equal(agentBucket({ ...finished, parentAgent: null }), "attention");
+  assert.equal(agentBucket({ ...finished, parentAgent: "agent:parent" }), "done");
+  assert.equal(agentBucket({ ...finished, attentionReason: "error", parentAgent: "agent:parent" }), "failed");
+  assert.equal(agentBucket({ ...finished, attentionReason: "permission", parentAgent: "agent:parent" }), "needs_input");
+  assert.equal(agentBucket({ ...finished, status: "running", parentAgent: "agent:parent" }), "running");
+});
+
+test("workspace attention shows only when the row's own agent is unread", () => {
+  assert.equal(workspaceIndicator("attention", "done"), null);
+  assert.equal(workspaceIndicator("attention", "attention"), "attention");
+  assert.equal(workspaceIndicator("running", "done"), "running");
+  assert.equal(workspaceIndicator(undefined, "attention"), null);
 });

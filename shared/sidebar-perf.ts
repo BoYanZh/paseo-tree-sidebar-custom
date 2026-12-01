@@ -243,3 +243,27 @@ export function shareUnchanged<V>(
 export function shownBranches<T>(branches: readonly T[], max = 2): { shown: readonly T[]; more: number } {
   return branches.length <= max ? { shown: branches, more: 0 } : { shown: branches.slice(0, max), more: branches.length - max };
 }
+
+/**
+ * Project urgency for folded headers. Workspace indicators give everything but "attention": Paseo
+ * raises that for any finished agent in the workspace, sub-agents included, and those are not
+ * unread here. "Attention" comes from the tree instead, from the project's own rows and below.
+ */
+export function mergeProjectUrgency(
+  fromWorkspaces: ReadonlyMap<string, SidebarBucket>,
+  blocks: readonly ProjectTree[],
+  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+  summaries: ReadonlyMap<string, NodeDescendantSummary>,
+): ReadonlyMap<string, SidebarBucket> {
+  const result = new Map<string, SidebarBucket>();
+  for (const [projectKey, bucket] of fromWorkspaces) if (bucket !== "attention") result.set(projectKey, bucket);
+  for (const block of blocks) {
+    if (result.has(block.projectKey)) continue;
+    const unread = block.roots.some((root) => {
+      const own = root.kind === "agent" ? root.key : root.agentKey;
+      return (own !== null && agentStatus.get(own)?.bucket === "attention") || summaries.get(root.key)?.urgentBelow === "attention";
+    });
+    if (unread) result.set(block.projectKey, "attention");
+  }
+  return result;
+}

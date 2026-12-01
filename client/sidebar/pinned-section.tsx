@@ -15,7 +15,7 @@ import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { SidebarGeometry, SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Palette } from "../look";
-import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent } from "../marks";
+import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent, workspaceIndicator } from "../marks";
 import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
@@ -199,7 +199,7 @@ const PinnedRow = memo(function PinnedRow({
       ? activeAgent === rootRef.key
       : inWorkspace
     : inWorkspace && !activeAgent;
-  const bucket = mostUrgent(ws.indicator, rootAgent?.bucket === "needs_input" ? "needs_input" : null);
+  const bucket = mostUrgent(workspaceIndicator(ws.indicator, rootAgent?.bucket), rootAgent?.bucket === "needs_input" ? "needs_input" : null);
   const sel = selectionColors(p, settings.selectionStyle);
 
   const openRow = () => {

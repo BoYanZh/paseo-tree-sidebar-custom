@@ -197,6 +197,15 @@ export interface Ctx {
   setRowDescriptor(key: string, descriptor: SelectedRowDescriptor | null): void;
   /** Opens the batch context menu when right-clicking a selected row. */
   openBatchContextMenu(x: number, y: number): void;
+  /** Selects these rows and asks to archive them all, as the batch archive does. The rows must be
+   *  drawn (their group open) for the dialog to list them. */
+  archiveRows(keys: readonly string[]): void;
+  /** Unread agents in the row and below it (sub-agents' finished turns included). */
+  unreadUnder(nodeKey: string): readonly string[];
+  /** Unread agents in the project's rows and below them. */
+  unreadInProject(projectKey: string): readonly string[];
+  /** Clears these agents' unread marks on their hosts. */
+  markRead(agentKeys: readonly string[]): void;
 }
 
 export const NO_POINTERS: readonly TreePointer[] = [];

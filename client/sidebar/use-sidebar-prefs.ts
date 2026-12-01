@@ -24,6 +24,7 @@ import {
   setTopPins,
 } from "../../shared/sidebar-state";
 import { extText } from "./ext-strings";
+import { markToggle } from "../tree/reveal";
 
 const STATE_KEY = ["tree-sidebar", "sidebarState", 1] as const;
 
@@ -124,6 +125,7 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
 
   const toggleProject = useCallback(
     (projectStableKey: string) => {
+      markToggle();
       commit((prev) => toggleProjectCollapsed(prev, projectStableKey));
     },
     [commit],
@@ -131,6 +133,7 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
 
   const toggleNode = useCallback(
     (nodeKey: string, hasChildren: boolean) => {
+      markToggle();
       commit((prev) => toggleNodeOpenState(prev, nodeKey, hasChildren, defaultCollapseSubagents));
     },
     [commit, defaultCollapseSubagents],
@@ -138,13 +141,17 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
 
   const setNodeOpen = useCallback(
     (nodeKey: string, open: boolean) => {
+      markToggle();
       commit((prev) => setNodeOpenState(prev, nodeKey, open, defaultCollapseSubagents));
     },
     [commit, defaultCollapseSubagents],
   );
 
   const isGroupOpen = useCallback((key: string) => isGroupOpenIn(key, current), [current]);
-  const toggleGroup = useCallback((key: string) => commit((prev) => toggleGroupOpen(prev, key)), [commit]);
+  const toggleGroup = useCallback((key: string) => {
+    markToggle();
+    commit((prev) => toggleGroupOpen(prev, key));
+  }, [commit]);
   const toggleLevelPin = useCallback((key: string) => commit((prev) => toggleLevelPinIn(prev, key)), [commit]);
   const setTopPinned = useCallback(
     (agentKeys: readonly string[], pinned: boolean) => commit((prev) => setTopPins(prev, agentKeys, pinned)),

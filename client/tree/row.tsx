@@ -1,6 +1,7 @@
 // The building blocks of a tree row: the row frame, drag handle, connectors, capsule, hover buttons and pin marks.
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
+import { Animated, Pressable, Text, View, type GestureResponderEvent } from "react-native";
+import { useReveal } from "./reveal";
 import { useProject, useTranslation, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type TreeNode } from "../../shared/tree";
@@ -214,8 +215,10 @@ export function Row({
     return () => clearTimeout(timer);
   }, [flashing, target, scrollToRow]);
   const showBorder = selected || flashing || (active && sel.borderColor !== "transparent");
+  const opacity = useReveal();
   return (
     <ContextMenuArea onContextMenu={onContextMenu}>
+    <Animated.View style={{ opacity }}>
     <View {...dragSource}>
     <Pressable
       accessibilityRole="button"
@@ -292,6 +295,7 @@ export function Row({
       {children(hovered)}
     </Pressable>
     </View>
+    </Animated.View>
     </ContextMenuArea>
   );
 }

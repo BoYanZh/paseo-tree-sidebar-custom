@@ -7,6 +7,30 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
+### Added
+
+- Mark as read in a row's menu clears the unread mark of the row and every session below it; a
+  project's menu clears the whole project. It covers sessions on this plugin's host and does not
+  start closed sessions.
+- Next unread at the top of the tree, shown while something waits on you, opens the session that
+  needs you most (questions, then failures, then finished turns; the one waiting longest first).
+  The same command is in the Command Center where the app lists plugin commands.
+- Rows revealed by opening a row, project or group fade in. Reduced motion turns it off.
+- The Inactive group has an archive button (on hover, or its right-click / long-press menu) that
+  selects every row in the group and opens the batch archive dialog. Running rows are skipped;
+  cancelling clears the selection.
+
+### Changed
+
+- Running marks turn on one shared animation instead of one per row, and hold still under
+  reduced motion.
+- The README is shorter; the full description stays in OVERVIEW.md.
+- A sub-agent that finished no longer shows as unread, on its own row, its workspace row or a
+  folded project header: the agent that started it takes the result. Failed, waiting and running
+  sub-agents still show, and a top-level session that finished is still unread.
+
 ## [0.10.1] - 2026-11-29
 
 ### Changed

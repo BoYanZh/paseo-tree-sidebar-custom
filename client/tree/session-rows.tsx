@@ -16,6 +16,7 @@ import {
   agentBucket,
   isAgentTurnActive,
   mostUrgent,
+  workspaceIndicator,
 } from "../marks";
 import type { Bucket } from "../look";
 import { ArchiveModal, useArchive, type ArchiveTarget, NO_EMPTIED } from "../archive";
@@ -210,7 +211,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   if (!ws || !reference || label === undefined) return null;
   const { p, g, settings } = ctx;
   const totalChildren = summary?.totalCount ?? 0;
-  const bucket = mostUrgent(ws.indicator, root?.bucket === "needs_input" ? root.bucket : null, below);
+  const bucket = mostUrgent(workspaceIndicator(ws.indicator, root?.bucket), root?.bucket === "needs_input" ? root.bucket : null, below);
   const modal = target ? (
     <ArchiveModal
       state={archive}
@@ -271,6 +272,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       },
       levelPinItem(node.key, ctx, te),
     ];
+    const unread = ctx.unreadUnder(node.key);
+    if (unread.length > 0) {
+      items.push({
+        id: "mark-read",
+        label: unread.length === 1 ? t("markRead") : t("markReadBelow", { n: unread.length }),
+        icon: "CheckCheck",
+        onPress: () => ctx.markRead(unread),
+      });
+    }
     items.push(
       {
         id: "rename",
@@ -455,6 +465,7 @@ export const AgentRow = memo(function AgentRow({
     status: a.status,
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
+    parentAgent: a.parentAgent?.key ?? null,
     cwd: a.cwd,
   }));
   const active = ctx.view.active.agent?.key === node.key;
@@ -547,6 +558,15 @@ export const AgentRow = memo(function AgentRow({
       },
       levelPinItem(node.key, ctx, te),
     ];
+    const unread = ctx.unreadUnder(node.key);
+    if (unread.length > 0) {
+      items.push({
+        id: "mark-read",
+        label: unread.length === 1 ? t("markRead") : t("markReadBelow", { n: unread.length }),
+        icon: "CheckCheck",
+        onPress: () => ctx.markRead(unread),
+      });
+    }
     items.push({
       id: "rename",
       label: t("rename"),

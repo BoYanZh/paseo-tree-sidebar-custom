@@ -6,7 +6,11 @@ Turn it on under Settings, Sidebar, Sidebar view, Tree Sidebar. Lineage comes fi
 
 - A workspace row stands for the first agent in it; any other top-level agent in the same workspace gets its own row. Rows count the workspace's open terminals and scripts (press one to open it) and show its diff.
 - When a project's sessions sit under another project's agent, the project shows a pointer row instead ("2 in acme-web · Ship the checkout redesign"). Press it to jump to that agent's row, which lights up for a moment; its chevron lists the sessions here.
-- Each project ends with one Inactive group, closed by default: empty workspaces that no agent claims, and sessions with no activity, theirs or below them, for a week (General only by default; settings can cover every project or none, and change the number of days). The open session and rows pinned in their level never fold, and nothing is archived. The group remembers whether it is open.
+- Each project ends with one Inactive group, closed by default: empty workspaces that no agent claims, and sessions with no activity, theirs or below them, for a week (General only by default; settings can cover every project or none, and change the number of days). The open session and rows pinned in their level never fold, and folding archives nothing. The group's archive button (hover, or its menu) selects the whole group and opens the batch archive dialog. The group remembers whether it is open.
+- A sub-agent that finished is not marked unread, on its row or folded above it: the agent that started it takes the result. Its failures, questions and running turns still show.
+- Mark as read, in a row's menu, clears the unread mark of the row and everything below it; a project's menu does the whole project. It works for sessions on this plugin's host and does not start sessions that are closed.
+- Next unread, at the top of the tree while something waits on you, opens the session that needs you most: questions and permission prompts first, then failures, then finished turns, each the one waiting longest first. The Command Center has the same command where the app lists plugin commands.
+- Rows that appear when you open something fade in; the running mark turns on one shared animation. Both hold still when the system asks for reduced motion.
 - Worktree badges show which `git worktree` and branch each session works in, with one color per worktree. Paseo’s default sidebar can also show the badge from its Show menu.
 - Drag projects and sessions to set your own order, which every client sees; a project added later joins at the end. On mobile, long-press a project header instead.
 - Rename a row: the name becomes the workspace's Paseo title and the agent's name, so Paseo's tabs agree. Agents on other hosts keep their name (only this plugin's host can rename them). When the Custom Title plugin writes an AI title, the row's agent takes that name too.
@@ -39,6 +43,10 @@ None of its own. It reads sessions, workspaces and projects through the Paseo pl
 
 - The Paseo CLI against this daemon's home (`--home` from `PASEO_HOME`): `agent update --name` when you rename a row or an AI title arrives, and `project delete` only after you confirm Remove from Paseo.
 - Read-only `git` (`rev-parse`, `worktree list`, `symbolic-ref`, `for-each-ref`) in each session's folder for worktree badges and the default branch. It runs against the session's folder, not any `GIT_DIR` or similar variables set for the daemon, and each folder's answer is reused for a few seconds.
+
+**Connection to its own daemon**
+
+- Mark as read needs a call the plugin API lacks, so the plugin opens one local connection to the daemon it runs in, using Paseo's own client from the installed Paseo, and asks it to clear the unread mark of the sessions you chose. It never connects to other hosts.
 
 **Files it reads**
 

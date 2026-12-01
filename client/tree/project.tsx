@@ -26,6 +26,7 @@ import {
   EMPTY_MID_TRAIL,
 } from "./context";
 import { ProjectName, DragItem, Row, titleStyle, Glyph, useDragSource } from "./row";
+import { ArchiveButton } from "../archive";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
@@ -134,7 +135,17 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
       ))}
       {inactive.length > 0 ? (
         <TrailContext.Provider value={EMPTY_LAST_TRAIL}>
-          <FoldGroupRow label={t("inactiveGroup", { n: inactive.length })} open={inactiveOpen} onPress={() => ctx.toggleGroup(inactiveKey)} ctx={ctx} />
+          <FoldGroupRow
+            label={t("inactiveGroup", { n: inactive.length })}
+            open={inactiveOpen}
+            onPress={() => ctx.toggleGroup(inactiveKey)}
+            onArchiveAll={() => {
+              // The rows register what archiving them takes only once drawn.
+              if (!inactiveOpen) ctx.toggleGroup(inactiveKey);
+              ctx.archiveRows(inactive.map((node) => node.key));
+            }}
+            ctx={ctx}
+          />
         </TrailContext.Provider>
       ) : null}
       {inactive.length > 0 && inactiveOpen
@@ -155,17 +166,49 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   );
 });
 
-/** The project's "Inactive" group, closed by default: quiet sessions and empty workspaces. */
-export function FoldGroupRow({ label, open, onPress, ctx }: { label: string; open: boolean; onPress(): void; ctx: Ctx }) {
+function markReadItem(unread: readonly string[], ctx: Ctx, t: (key: "markReadBelow", options: { n: number }) => string): ContextMenuItem[] {
+  return unread.length === 0
+    ? []
+    : [{ id: "mark-read", label: t("markReadBelow", { n: unread.length }), icon: "CheckCheck", onPress: () => ctx.markRead(unread) }];
+}
+
+/** The project's "Inactive" group, closed by default: quiet sessions and empty workspaces. Its
+ *  archive button (on hover, or the menu) archives the whole group after the batch dialog. */
+export function FoldGroupRow({
+  label,
+  open,
+  onPress,
+  onArchiveAll,
+  ctx,
+}: {
+  label: string;
+  open: boolean;
+  onPress(): void;
+  onArchiveAll?: () => void;
+  ctx: Ctx;
+}) {
   const { p } = ctx;
+  const { t } = useTranslation(sidebarText);
+  const menu = (): ContextMenuItem[] =>
+    onArchiveAll ? [{ id: "archive-all", label: t("inactiveArchiveAll"), icon: "Archive", danger: true, onPress: onArchiveAll }] : [];
+  const usable = onArchiveAll && !ctx.reordering;
   return (
-    <Row depth={0} active={false} label={label} onPress={onPress} ctx={ctx}>
+    <Row
+      depth={0}
+      active={false}
+      label={label}
+      onPress={onPress}
+      onLongPress={usable ? () => ctx.openContextMenu(label, 16, 16, menu()) : undefined}
+      onContextMenu={usable ? (x, y) => ctx.openContextMenu(label, x, y, menu()) : undefined}
+      ctx={ctx}
+    >
       {(hovered) => (
         <>
           <Glyph name={open ? "ChevronDown" : "ChevronRight"} ctx={ctx} />
           <Text numberOfLines={1} style={{ ...titleStyle(ctx, hovered), color: hovered ? p.foreground : p.muted }}>
             {label}
           </Text>
+          {usable && hovered ? <ArchiveButton onPress={ctx.guard(onArchiveAll)} label={t("inactiveArchiveAll")} p={p} /> : null}
         </>
       )}
     </Row>
@@ -239,6 +282,7 @@ export function PointedAgentRow({ agentKey, ctx }: { agentKey: string; ctx: Ctx 
     status: a.status,
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
+    parentAgent: a.parentAgent?.key ?? null,
   }));
   const title = agent?.title || agent?.provider || agentKey;
   const active = ctx.view.active.agent?.key === agentKey;
@@ -327,6 +371,7 @@ export const ProjectRow = memo(function ProjectRow({
       icon: open ? "ChevronUp" : "ChevronDown",
       onPress: () => ctx.toggleProject(reference.key),
     },
+    ...markReadItem(ctx.unreadInProject(reference.key), ctx, t),
     {
       id: "copy-path",
       label: te("copyPath"),

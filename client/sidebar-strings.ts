@@ -3,8 +3,19 @@
 import { defineTranslations } from "@getpaseo/plugin/client";
 
 const en = {
+  markRead: "Mark as read",
+  markReadBelow: "Mark {{n}} as read",
+  markReadDone: "Marked {{n}} as read",
+  markReadFailed: "Couldn't mark as read",
+  markReadOtherHost: "Only sessions on this plugin's own host can be marked as read",
+  nextUnread: "Go to next unread session",
+  nextUnreadRow: "Next unread ({{n}})",
+  nextUnreadNone: "Nothing is waiting for you",
+  nextUnreadOpening: "Opening the session…",
+  nextUnreadNoNavigation: "This Paseo version can't open sessions from plugins.",
   startChat: "Start a new chat",
   inactiveGroup: "Inactive ({{n}})",
+  inactiveArchiveAll: "Archive all inactive",
   renameAgentHint: "Paseo shows this name on the session's tab. It can't be empty.",
   renameOtherHost: "Only sessions on this plugin's own host can be renamed.",
   pointerShow: "Show these sessions",
@@ -84,7 +95,18 @@ const en = {
 };
 
 const zhCN = {
+  markRead: "标为已读",
+  markReadBelow: "将 {{n}} 个标为已读",
+  markReadDone: "已将 {{n}} 个标为已读",
+  markReadFailed: "无法标为已读",
+  markReadOtherHost: "只能把本插件所在主机上的会话标为已读",
+  nextUnread: "跳到下一个未读会话",
+  nextUnreadRow: "下一个未读（{{n}}）",
+  nextUnreadNone: "没有等你处理的会话",
+  nextUnreadOpening: "正在打开会话…",
+  nextUnreadNoNavigation: "当前 Paseo 版本不支持插件打开会话。",
   inactiveGroup: "不活跃（{{n}}）",
+  inactiveArchiveAll: "归档全部不活跃会话",
   startChat: "开始新对话",
   renameAgentHint: "Paseo 会在会话标签上显示这个名字，不能为空。",
   renameOtherHost: "只能改名本插件所在主机上的会话。",
