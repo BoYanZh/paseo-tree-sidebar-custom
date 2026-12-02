@@ -19,6 +19,8 @@ import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent, w
 import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
+import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
+import { SUB_LINE } from "../tree/row";
 
 const NEVER = () => false;
 
@@ -167,6 +169,7 @@ const PinnedRow = memo(function PinnedRow({
   const { t: te } = useTranslation(extText);
   const retitleAvailable = useRetitleAvailable();
   const [hovered, setHovered] = useState(false);
+  const details = useRowCard(!view.layout.compact && settings.rowLayout !== "single");
 
   const ws = useWorkspace(reference, (w) => ({
     label: w.title ?? w.name,
@@ -201,6 +204,15 @@ const PinnedRow = memo(function PinnedRow({
     : inWorkspace && !activeAgent;
   const bucket = mostUrgent(workspaceIndicator(ws.indicator, rootAgent?.bucket), rootAgent?.bucket === "needs_input" ? "needs_input" : null);
   const sel = selectionColors(p, settings.selectionStyle);
+  const layout = settings.rowLayout;
+  const mark =
+    rootRef && rootAgent?.provider ? (
+      <ProviderMark provider={rootAgent.provider} p={p} />
+    ) : (
+      <View style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="FolderGit2" size={14} color={p.muted} />
+      </View>
+    );
 
   const openRow = () => {
     if (rootRef) view.navigation.openAgent(rootRef);
@@ -259,12 +271,20 @@ const PinnedRow = memo(function PinnedRow({
       onContextMenu={(x, y) => onOpenContextMenu(label, x, y, buildMenuItems())}
     >
       <Pressable
+        ref={details.ref}
         accessibilityRole="button"
         accessibilityLabel={`${te("pinnedTag")}: ${label}`}
         onPress={openRow}
         onLongPress={view.layout.compact ? () => onOpenContextMenu(label, 16, 16, buildMenuItems()) : undefined}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
+        onPressIn={details.close}
+        onPointerEnter={() => {
+          setHovered(true);
+          details.open();
+        }}
+        onPointerLeave={() => {
+          setHovered(false);
+          details.close();
+        }}
         style={({ pressed }) => ({
           minHeight: g.rowMinHeight,
           paddingVertical: g.rowPaddingY,
@@ -273,7 +293,7 @@ const PinnedRow = memo(function PinnedRow({
           borderRadius: 7,
           marginBottom: g.rowGap,
           flexDirection: "row",
-          alignItems: "center",
+          alignItems: layout === "two-line" ? "flex-start" : "center",
           gap: 7,
           borderWidth: active && sel.borderColor !== "transparent" ? 1 : 0,
           borderColor: active ? sel.borderColor : "transparent",
@@ -300,35 +320,45 @@ const PinnedRow = memo(function PinnedRow({
             }}
           />
         ) : null}
-        {rootRef && rootAgent?.provider ? (
-          <ProviderMark provider={rootAgent.provider} p={p} />
-        ) : (
-          <View style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
-            <Icon name="FolderGit2" size={14} color={p.muted} />
+        {mark}
+        <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: p.foreground,
+                  fontSize: g.titleFontSize,
+                  lineHeight: g.titleLine,
+                  fontWeight: active && settings.boldActiveTitle ? "600" : "400",
+                  opacity: hovered || active ? 1 : 0.82,
+                }}
+              >
+                {label}
+              </Text>
+            </View>
+            {ws.projectName && layout === "single" ? (
+              <Text numberOfLines={1} style={{ maxWidth: 84, color: p.muted, fontSize: 11, opacity: 0.78 }}>
+                {ws.projectName}
+              </Text>
+            ) : null}
+            <Icon name="Pin" size={11} color={p.muted} />
+            <StatusMark bucket={bucket} p={p} />
           </View>
-        )}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              color: p.foreground,
-              fontSize: g.titleFontSize,
-              lineHeight: g.titleLine,
-              fontWeight: active && settings.boldActiveTitle ? "600" : "400",
-              opacity: hovered || active ? 1 : 0.82,
-            }}
-          >
-            {label}
-          </Text>
+          {ws.projectName && layout === "two-line" ? (
+            <Text numberOfLines={1} style={{ color: p.muted, fontSize: 11, lineHeight: SUB_LINE, opacity: 0.78 }}>
+              {ws.projectName}
+            </Text>
+          ) : null}
         </View>
-        {ws.projectName ? (
-          <Text numberOfLines={1} style={{ maxWidth: 84, color: p.muted, fontSize: 11, opacity: 0.78 }}>
-            {ws.projectName}
-          </Text>
-        ) : null}
-        <Icon name="Pin" size={11} color={p.muted} />
-        <StatusMark bucket={bucket} p={p} />
       </Pressable>
+      {details.anchor ? (
+        <RowCard anchor={details.anchor} p={p}>
+          <CardTitle mark={mark} title={label} p={p} />
+          {ws.projectName ? <CardLine icon="Box" p={p}>{ws.projectName}</CardLine> : null}
+          <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
+        </RowCard>
+      ) : null}
     </ContextMenuArea>
   );
 });

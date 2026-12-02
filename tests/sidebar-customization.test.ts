@@ -33,6 +33,10 @@ import { palette, selectionColors, withAlpha } from "../client/look.ts";
 test("sidebar settings: spacing comes from the density preset, and geometry clamps depth", () => {
   const defaults = sidebarSettingsSchema.parse({});
   assert.equal(defaults.densityPreset, "compact");
+  assert.equal(defaults.rowLayout, "quiet");
+  assert.equal(patchSidebarSetting(defaults, "rowLayout", "single").rowLayout, "single");
+  assert.equal(patchSidebarSetting(defaults, "rowLayout", "two-line").rowLayout, "two-line");
+  assert.throws(() => sidebarSettingsSchema.parse({ rowLayout: "three-line" }));
   assert.equal(defaults.selectionStyle, "accent-bar");
   assert.equal(defaults.showHostHeaders, false);
   // Legacy keys are ignored safely on parse.

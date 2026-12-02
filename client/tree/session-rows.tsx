@@ -1,17 +1,20 @@
 // The two kinds of session row: a workspace row (its first agent) and an agent row, with their menus.
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgent, usePaseo, useTranslation, useWorkspace, type TerminalRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import { worktreeKey } from "../../shared/project-rpc";
+import { worktreeKey, type WorktreeInfo } from "../../shared/project-rpc";
 import { type Lane, type TreeNode } from "../../shared/tree";
 import { shownBranches } from "../../shared/sidebar-perf";
-import { worktreeBadge, worktreeColor } from "../look";
+import { worktreeBadge, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
+import { shortCount } from "../../shared/sidebar-logic";
+import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import {
   ProviderMark,
   StatusMark,
   WorktreeBadge,
   WorktreeBar,
+  WorktreeBranchText,
   WorktreeMark,
   agentBucket,
   isAgentTurnActive,
@@ -31,6 +34,10 @@ import { type BranchBelow, type Ctx, type RunningBadge } from "./context";
 import {
   ForeignProjectChip,
   PinnedProjectChip,
+  ProjectName,
+  SUB_LINE,
+  SubLine,
+  pinnedProject,
   readSelectionModifiers,
   Row,
   RowCapsule,
@@ -41,8 +48,14 @@ import {
   Glyph,
 } from "./row";
 
+/** Whether `TerminalChips` shows anything for this workspace. */
+function hasTerminalChips(workspaceKey: string, ctx: Ctx): boolean {
+  const entry = ctx.workspaceTerminals.get(workspaceKey);
+  return !!entry && entry.scripts.length + entry.terminals.length > 0;
+}
+
 /** Counts of a workspace's open terminals and scripts; each opens the first of its kind. */
-export function TerminalChips({ workspaceKey, ctx }: { workspaceKey: string; ctx: Ctx }) {
+export function TerminalChips({ workspaceKey, height, ctx }: { workspaceKey: string; height?: number; ctx: Ctx }) {
   const { t } = useTranslation(sidebarText);
   const entry = ctx.workspaceTerminals.get(workspaceKey);
   if (!entry) return null;
@@ -54,7 +67,7 @@ export function TerminalChips({ workspaceKey, ctx }: { workspaceKey: string; ctx
         accessibilityLabel={label}
         hitSlop={4}
         onPress={() => ctx.view.navigation.openTerminal(refs[0])}
-        style={{ flexDirection: "row", alignItems: "center", gap: 2, height: ctx.g.titleLine }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 2, height: height ?? ctx.g.titleLine }}
       >
         <Icon name={icon} size={11} color={ctx.p.muted} />
         <Text style={{ fontSize: 11, color: ctx.p.muted, fontVariant: ["tabular-nums"] }}>{refs.length}</Text>
@@ -374,64 +387,128 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           ? ctx.openBatchContextMenu(x, y)
           : ctx.openContextMenu(label, x, y, buildMenuItems())
       }
-      ctx={ctx}
-    >
-      {(hovered) => (
+      card={() => (
         <>
-          {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
-          {/* The harness's logo always: the capsule folds and opens the row. */}
-          {rootAgent && root?.provider ? (
-                <ProviderMark provider={root.provider} p={ctx.p} />
-              ) : (
-                <Glyph name="FolderGit2" ctx={ctx} />
-              )}
-          <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-              <Text
-                numberOfLines={1}
-                style={{
-                  ...titleStyle(ctx, hovered || active, active),
-                  // An empty workspace is a place, not a session: it reads quieter than the rows around it.
-                  ...(rootAgent || hovered || active ? null : { color: p.muted, fontStyle: "italic" as const }),
-                }}
-              >
-                {label}
-              </Text>
-              <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
-              {!(hovered && !archive.confirming && !rename.editing) ? <PinMark global={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} /> : null}
-              {worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null}
-              <TerminalChips workspaceKey={node.key} ctx={ctx} />
-              {ws.additions !== null && ws.deletions !== null ? (
-                <Text style={{ fontSize: 11, lineHeight: g.titleLine, fontVariant: ["tabular-nums"] }}>
-                  <Text style={{ color: p.success }}>+{ws.additions}</Text>
-                  <Text style={{ color: p.danger }}> -{ws.deletions}</Text>
-                </Text>
-              ) : null}
-              {hovered && !archive.confirming && !rename.editing ? (
-                <View style={{ flexDirection: "row", gap: 2 }}>
-                  <HoverActions items={buildMenuItems()} unpin={rowPinned ? togglePin : undefined} ctx={ctx} />
-                  {bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
-                </View>
-              ) : (
-                <StatusMark bucket={bucket} p={p} />
-              )}
-              <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
-            </View>
-            {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
-            <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
-            {branch ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <View style={{ flexShrink: 0 }}>
-                  <Icon name="GitBranch" size={12} color={p.muted} />
-                </View>
-                <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: 11 }}>
-                  {branch}
-                </Text>
-              </View>
-            ) : null}
-          </View>
+          <CardTitle
+            mark={rootAgent && root?.provider ? <ProviderMark provider={root.provider} p={p} /> : <Glyph name="FolderGit2" ctx={ctx} />}
+            title={label}
+            p={p}
+          />
+          <CardProject projectKey={pinnedProject(node, depth, ctx)} ctx={ctx} />
+          <CardBranch worktree={worktree} badge={badge} fallback={ws.branch} p={p} />
+          <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
+          {ws.additions !== null && ws.deletions !== null ? <CardDiff additions={ws.additions} deletions={ws.deletions} p={p} /> : null}
+          <CardTerminals workspaceKey={node.key} ctx={ctx} />
         </>
       )}
+      ctx={ctx}
+    >
+      {(hovered) => {
+        const actions = hovered && !archive.confirming && !rename.editing;
+        const title = (
+          <Text
+            numberOfLines={1}
+            style={{
+              ...titleStyle(ctx, hovered || active, active),
+              // An empty workspace is a place, not a session: it reads quieter than the rows around it.
+              ...(rootAgent || hovered || active ? null : { color: p.muted, fontStyle: "italic" as const }),
+            }}
+          >
+            {label}
+          </Text>
+        );
+        const pins = actions ? null : <PinMark global={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const status = (
+          <>
+            {actions ? (
+              <View style={{ flexDirection: "row", gap: 2 }}>
+                <HoverActions items={buildMenuItems()} unpin={rowPinned ? togglePin : undefined} ctx={ctx} />
+                {bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
+              </View>
+            ) : (
+              <StatusMark bucket={bucket} p={p} />
+            )}
+            <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
+          </>
+        );
+        const layout = settings.rowLayout;
+        const iconBadge = worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null;
+        const branchLine = branch ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+            <View style={{ flexShrink: 0 }}>
+              <Icon name="GitBranch" size={12} color={p.muted} />
+            </View>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: 11 }}>
+              {branch}
+            </Text>
+          </View>
+        ) : null;
+        const hasDiff = ws.additions !== null && ws.deletions !== null;
+        let body: ReactNode;
+        if (layout === "single") {
+          body = (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                {title}
+                <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
+                {pins}
+                {iconBadge}
+                <TerminalChips workspaceKey={node.key} ctx={ctx} />
+                {ws.additions !== null && ws.deletions !== null ? <DiffCount additions={ws.additions} deletions={ws.deletions} ctx={ctx} /> : null}
+                {status}
+              </View>
+              {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
+            </>
+          );
+        } else {
+          // Minimal: title, pins and status only; the rest is in the card. Two lines: a quiet second
+          // line, only when the row has something for it.
+          const project = pinnedProject(node, depth, ctx);
+          const branchText = worktree && badge && showFullBadge ? <WorktreeBranchText info={worktree} spec={badge} p={p} /> : null;
+          const sub =
+            layout === "two-line" && (project || branchText || branchLine || hasDiff || hasTerminalChips(node.key, ctx)) ? (
+              <SubLine
+                left={<>{project ? <ForeignProjectChip projectKey={project} ctx={ctx} /> : null}{branchText}{branchLine}</>}
+                right={
+                  <>
+                    <TerminalChips workspaceKey={node.key} height={SUB_LINE} ctx={ctx} />
+                    {ws.additions !== null && ws.deletions !== null ? (
+                      <DiffCount additions={ws.additions} deletions={ws.deletions} short lineHeight={SUB_LINE} ctx={ctx} />
+                    ) : null}
+                  </>
+                }
+              />
+            ) : null;
+          body = (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                {title}
+                {pins}
+                {/* "Same checkout as above" is one small icon: it stays beside the title like the pins. */}
+                {layout === "two-line" ? iconBadge : null}
+                {status}
+              </View>
+              {sub}
+            </>
+          );
+        }
+        return (
+          <>
+            {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
+            {/* The harness's logo always: the capsule folds and opens the row. */}
+            {rootAgent && root?.provider ? (
+                  <ProviderMark provider={root.provider} p={ctx.p} />
+                ) : (
+                  <Glyph name="FolderGit2" ctx={ctx} />
+                )}
+            <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
+              {body}
+              <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
+              {layout === "single" ? branchLine : null}
+            </View>
+          </>
+        );
+      }}
     </Row>
     </>
   );
@@ -489,6 +566,9 @@ export const AgentRow = memo(function AgentRow({
   const setRowDescriptor = ctx.setRowDescriptor;
   const agentWsKey = ctx.agentWorkspace.get(node.key);
   const agentWsRef = agentWsKey ? (ctx.workspaceRefs.get(agentWsKey) ?? null) : null;
+  // A row that owns a workspace other than its parent's shows that workspace's terminals and diff.
+  const ownWorkspace = away && node.ownsWorkspace ? away : null;
+  const ownDiff = useDiffStat(ownWorkspace, node.key, ctx);
   useEffect(() => {
     if (!agent || !reference) {
       setRowDescriptor(node.key, null);
@@ -642,37 +722,97 @@ export const AgentRow = memo(function AgentRow({
           ? ctx.openBatchContextMenu(x, y)
           : ctx.openContextMenu(agent.label, x, y, buildMenuItems())
       }
-      ctx={ctx}
-    >
-      {(hovered) => (
+      card={() => (
         <>
-          {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
-          <ProviderMark provider={agent.provider} p={ctx.p} />
-          <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-              <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
-                {agent.label}
-              </Text>
-              <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
-              {worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null}
-              {!(hovered && !archive.confirming && !rename.editing) ? <PinMark global={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} /> : null}
-              {node.foreignProject ? <ForeignProjectChip projectKey={node.foreignProject} ctx={ctx} /> : null}
-              {away && node.ownsWorkspace ? <TerminalChips workspaceKey={away} ctx={ctx} /> : null}
-              {away && node.ownsWorkspace ? <DiffStat workspaceKey={away} ctx={ctx} /> : null}
-              {hovered && !archive.confirming && !rename.editing ? (
-                <View style={{ flexDirection: "row", gap: 2 }}>
-                  <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} />
-                </View>
-              ) : (
-                <StatusMark bucket={mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below)} p={p} />
-              )}
-              <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
-            </View>
-            {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
-            <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
-          </View>
+          <CardTitle mark={<ProviderMark provider={agent.provider} p={p} />} title={agent.label} p={p} />
+          <CardProject projectKey={pinnedProject(node, depth, ctx) ?? node.foreignProject} ctx={ctx} />
+          <CardBranch worktree={worktree} badge={badge} p={p} />
+          <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
+          {ownDiff ? <CardDiff additions={ownDiff.additions} deletions={ownDiff.deletions} p={p} /> : null}
+          <CardTerminals workspaceKey={ownWorkspace} ctx={ctx} />
         </>
       )}
+      ctx={ctx}
+    >
+      {(hovered) => {
+        const actions = hovered && !archive.confirming && !rename.editing;
+        const title = (
+          <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
+            {agent.label}
+          </Text>
+        );
+        const pins = actions ? null : <PinMark global={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const status = (
+          <>
+            {actions ? (
+              <View style={{ flexDirection: "row", gap: 2 }}>
+                <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} />
+              </View>
+            ) : (
+              <StatusMark bucket={mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below)} p={p} />
+            )}
+            <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
+          </>
+        );
+        const layout = settings.rowLayout;
+        const iconBadge = worktree && badge && showIconBadge ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null;
+        const foreign = node.foreignProject ? <ForeignProjectChip projectKey={node.foreignProject} ctx={ctx} /> : null;
+        let body: ReactNode;
+        if (layout === "single") {
+          body = (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                {title}
+                <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
+                {iconBadge}
+                {pins}
+                {foreign}
+                {ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} ctx={ctx} /> : null}
+                {ownDiff ? <DiffCount additions={ownDiff.additions} deletions={ownDiff.deletions} ctx={ctx} /> : null}
+                {status}
+              </View>
+              {worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
+            </>
+          );
+        } else {
+          const project = pinnedProject(node, depth, ctx);
+          const branchText = worktree && badge && showFullBadge ? <WorktreeBranchText info={worktree} spec={badge} p={p} /> : null;
+          const terminals = ownWorkspace && hasTerminalChips(ownWorkspace, ctx);
+          const sub =
+            layout === "two-line" && (project || branchText || foreign || ownDiff || terminals) ? (
+              <SubLine
+                left={<>{project ? <ForeignProjectChip projectKey={project} ctx={ctx} /> : null}{foreign}{branchText}</>}
+                right={
+                  <>
+                    {ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} height={SUB_LINE} ctx={ctx} /> : null}
+                    {ownDiff ? <DiffCount additions={ownDiff.additions} deletions={ownDiff.deletions} short lineHeight={SUB_LINE} ctx={ctx} /> : null}
+                  </>
+                }
+              />
+            ) : null;
+          body = (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                {title}
+                {layout === "two-line" ? iconBadge : null}
+                {pins}
+                {status}
+              </View>
+              {sub}
+            </>
+          );
+        }
+        return (
+          <>
+            {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
+            <ProviderMark provider={agent.provider} p={ctx.p} />
+            <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
+              {body}
+              <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
+            </View>
+          </>
+        );
+      }}
     </Row>
     </>
   );
@@ -719,17 +859,68 @@ export function BranchesBelow({ branches, open, ctx }: { branches: readonly Bran
   );
 }
 
-export function DiffStat({ workspaceKey, ctx }: { workspaceKey: string; ctx: Ctx }) {
-  const reference = ctx.workspaceRefs.get(workspaceKey);
-  const diff = useWorkspace(reference ?? workspaceKey, (w) => ({
+/** A workspace's diff against its base, e.g. "+12 -3"; null when Paseo has none. */
+function useDiffStat(workspaceKey: string | null, fallbackKey: string, ctx: Ctx): { additions: number; deletions: number } | null {
+  const reference = workspaceKey ? ctx.workspaceRefs.get(workspaceKey) : undefined;
+  const diff = useWorkspace(reference ?? workspaceKey ?? fallbackKey, (w) => ({
     additions: w.diffStat?.additions ?? null,
     deletions: w.diffStat?.deletions ?? null,
   }));
-  if (!diff || diff.additions === null || diff.deletions === null) return null;
+  if (!workspaceKey || !diff || diff.additions === null || diff.deletions === null) return null;
+  return { additions: diff.additions, deletions: diff.deletions };
+}
+
+/** "+12 -3", kept whole: it never wraps or gives way to the text beside it. `short` cuts each count to four characters. */
+export function DiffCount({
+  additions,
+  deletions,
+  short = false,
+  lineHeight,
+  ctx,
+}: {
+  additions: number;
+  deletions: number;
+  short?: boolean;
+  lineHeight?: number;
+  ctx: Ctx;
+}) {
+  const n = short ? shortCount : String;
   return (
-    <Text style={{ fontSize: 11, lineHeight: ctx.g.titleLine, fontVariant: ["tabular-nums"] }}>
-      <Text style={{ color: ctx.p.success }}>+{diff.additions}</Text>
-      <Text style={{ color: ctx.p.danger }}> -{diff.deletions}</Text>
+    <Text numberOfLines={1} style={{ flexShrink: 0, fontSize: 11, lineHeight: lineHeight ?? ctx.g.titleLine, fontVariant: ["tabular-nums"] }}>
+      <Text style={{ color: ctx.p.success }}>+{n(additions)}</Text>
+      <Text style={{ color: ctx.p.danger }}> -{n(deletions)}</Text>
     </Text>
+  );
+}
+
+type GitWorktree = Extract<WorktreeInfo, { kind: "git" }>;
+
+/** The card's branch line: the worktree badge's branch in its color, else Paseo's branch. */
+function CardBranch({ worktree, badge, fallback, p }: { worktree: GitWorktree | null; badge: WorktreeBadgeSpec | null; fallback?: string | null; p: Palette }) {
+  const { t } = useTranslation(sidebarText);
+  if (worktree && badge) {
+    const linked = badge.tone === "linked";
+    return (
+      <CardLine icon={linked ? "FolderGit2" : "GitBranch"} color={linked ? worktreeColor(p, worktree.worktreePath) : undefined} p={p}>
+        {badge.detached ? t("worktreeDetached", { head: badge.label }) : badge.label}
+      </CardLine>
+    );
+  }
+  return fallback ? <CardLine icon="GitBranch" p={p}>{fallback}</CardLine> : null;
+}
+
+/** The card's project line, for rows that name a project: pinned rows and sessions in another project. */
+function CardProject({ projectKey, ctx }: { projectKey: string | null | undefined; ctx: Ctx }) {
+  const reference = projectKey ? ctx.projectRefs.get(projectKey) : undefined;
+  return reference ? <CardLine icon="Box" p={ctx.p}><ProjectName reference={reference} /></CardLine> : null;
+}
+
+/** The card's terminal and script counts. */
+function CardTerminals({ workspaceKey, ctx }: { workspaceKey: string | null; ctx: Ctx }) {
+  if (!workspaceKey || !hasTerminalChips(workspaceKey, ctx)) return null;
+  return (
+    <View style={{ flexDirection: "row", gap: 10, paddingLeft: 2 }}>
+      <TerminalChips workspaceKey={workspaceKey} height={17} ctx={ctx} />
+    </View>
   );
 }

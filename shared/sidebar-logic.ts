@@ -173,3 +173,10 @@ export function latestActivityDay(node: TreeNode, agentDay: ReadonlyMap<string, 
   for (const child of node.children) latest = Math.max(latest, latestActivityDay(child, agentDay));
   return latest === -Infinity ? Infinity : latest;
 }
+
+/** A line count cut to at most four characters, for a row's diff: 387, 1.2k, 575k, 1.3M. */
+export function shortCount(n: number): string {
+  if (n < 1000) return String(n);
+  const cut = (value: number, unit: string) => `${value < 10 ? Math.floor(value * 10) / 10 : Math.floor(value)}${unit}`;
+  return n < 1e6 ? cut(n / 1000, "k") : cut(n / 1e6, "M");
+}

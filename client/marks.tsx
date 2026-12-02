@@ -186,7 +186,7 @@ export function WorktreeBadge({ info, spec, p }: { info: GitWorktree; spec: Work
       accessible
       accessibilityLabel={full}
       // Never wider than the row: the branch (or the word "detached") gives way first, then the chip.
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%", overflow: "hidden" }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0, maxWidth: "100%", overflow: "hidden" }}
     >
       <View style={{ flexShrink: 0 }}>
         <Icon name={linked ? "FolderGit2" : "GitBranch"} size={12} color={color} />
@@ -225,6 +225,28 @@ export function WorktreeBadge({ info, spec, p }: { info: GitWorktree; spec: Work
           {spec.folder}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/** The badge as quiet text for a two-line row's second line: the icon in the worktree's color, the branch in muted text, no folder. */
+export function WorktreeBranchText({ info, spec, p }: { info: GitWorktree; spec: WorktreeBadgeSpec; p: Palette }) {
+  const { t } = useTranslation(sidebarText);
+  const linked = spec.tone === "linked";
+  const branch = spec.detached ? t("worktreeDetached", { head: spec.label }) : spec.label;
+  const label = spec.folder ? t("worktreeLinked", { folder: spec.folder, branch }) : t("worktreeMain", { branch });
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label}. ${t("worktreePath", { path: info.worktreePath })}`}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}
+    >
+      <View style={{ flexShrink: 0 }}>
+        <Icon name={linked ? "FolderGit2" : "GitBranch"} size={11} color={linked ? worktreeColor(p, info.worktreePath) : p.muted} />
+      </View>
+      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: p.muted, fontSize: 11.5, lineHeight: 16 }}>
+        {branch}
+      </Text>
     </View>
   );
 }

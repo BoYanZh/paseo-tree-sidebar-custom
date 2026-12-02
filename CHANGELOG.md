@@ -7,6 +7,23 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-03
+
+### Added
+
+- Row layout setting (Layout & Density), three choices:
+  - Minimal, the new default: a session row shows only its title, pins, status and capsule.
+    Resting the pointer on a row opens a card beside the sidebar with the full title, branch,
+    folder, exact diff and terminals. Worktrees still show as the colored bar on the left. Phones
+    and tablets have no hover; there the card does not open.
+  - Single line: everything beside the title, as before.
+  - Two lines: the branch (or project) and a shortened diff such as +575k −273k go in a quiet
+    grey line under the title, with no boxes. Only rows that have them get the second line.
+
+### Fixed
+
+- A large diff count no longer wraps inside the row.
+
 ## [0.11.1] - 2026-12-02
 
 ### Removed

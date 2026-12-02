@@ -2,6 +2,7 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { useReveal } from "./reveal";
+import { RowCard, useRowCard } from "./hover-card";
 import { useProject, useTranslation, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type TreeNode } from "../../shared/tree";
@@ -37,11 +38,16 @@ export function ForeignProjectChip({ projectKey, ctx }: { projectKey: string; ct
   );
 }
 
+/** The project a pinned leaf row names (see `PinnedProjectChip`); undefined elsewhere. */
+export function pinnedProject(node: TreeNode, depth: number, ctx: Ctx): string | undefined {
+  if (!ctx.pinnedScope || depth > 0 || node.children.length > 0) return undefined;
+  const workspace = node.kind === "workspace" ? node.key : ctx.agentWorkspace.get(node.key);
+  return workspace ? ctx.workspaceProject.get(workspace) : undefined;
+}
+
 /** In the pinned section a leaf row names its project, as a row there stands outside its project. */
 export function PinnedProjectChip({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Ctx }) {
-  if (!ctx.pinnedScope || depth > 0 || node.children.length > 0) return null;
-  const workspace = node.kind === "workspace" ? node.key : ctx.agentWorkspace.get(node.key);
-  const project = workspace ? ctx.workspaceProject.get(workspace) : undefined;
+  const project = pinnedProject(node, depth, ctx);
   return project ? (
     <View style={{ height: ctx.g.titleLine, justifyContent: "center", maxWidth: 84 }}>
       <ForeignProjectChip projectKey={project} ctx={ctx} />
@@ -185,6 +191,7 @@ export function Row({
   onPress,
   onLongPress,
   onContextMenu,
+  card,
   ctx,
   children,
 }: {
@@ -196,6 +203,8 @@ export function Row({
   onPress(event?: GestureResponderEvent): void;
   onLongPress?: () => void;
   onContextMenu?: (x: number, y: number) => void;
+  /** The details card's content, for layouts that leave details off the row; see `useRowCard`. */
+  card?: () => ReactNode;
   ctx: Ctx;
   children: (hovered: boolean) => ReactNode;
 }) {
@@ -216,19 +225,28 @@ export function Row({
   }, [flashing, target, scrollToRow]);
   const showBorder = selected || flashing || (active && sel.borderColor !== "transparent");
   const opacity = useReveal();
+  const details = useRowCard(card !== undefined && !ctx.compact && settings.rowLayout !== "single");
   return (
     <ContextMenuArea onContextMenu={onContextMenu}>
     <Animated.View style={{ opacity }}>
     <View {...dragSource}>
     <Pressable
+      ref={details.ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: selected || active }}
       onPress={ctx.guard((e: GestureResponderEvent) => onPress(e))}
       // Desktop rows use right-click & hover buttons; compact layouts open the unified menu on long-press.
       onLongPress={onLongPress && ctx.compact ? onLongPress : undefined}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
+      onPressIn={details.close}
+      onPointerEnter={() => {
+        setHovered(true);
+        details.open();
+      }}
+      onPointerLeave={() => {
+        setHovered(false);
+        details.close();
+      }}
       // Indent is row padding, so hover and selection still span the full width.
       style={({ pressed }) => ({
         minHeight: g.rowMinHeight,
@@ -296,6 +314,7 @@ export function Row({
     </Pressable>
     </View>
     </Animated.View>
+    {details.anchor && card ? <RowCard anchor={details.anchor} p={p}>{card()}</RowCard> : null}
     </ContextMenuArea>
   );
 }
@@ -492,6 +511,23 @@ export function PinMark({ global, level, ctx }: { global: boolean; level: boolea
     </View>
   );
 }
+
+/**
+ * A two-line row's second line, drawn only when the row has something for it: where the row works
+ * (project, branch) on the left in quiet text, what it holds (terminals, diff) on the right, under
+ * the status mark. The right part is short and never cut; a long branch gives way.
+ */
+export function SubLine({ left, right }: { left: ReactNode; right: ReactNode }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, height: SUB_LINE }}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, overflow: "hidden" }}>{left}</View>
+      <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>{right}</View>
+    </View>
+  );
+}
+
+/** The height of a two-line row's second line. */
+export const SUB_LINE = 16;
 
 export function titleStyle(ctx: Ctx, emphasized: boolean, active = false) {
   return {
