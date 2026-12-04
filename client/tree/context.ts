@@ -1,5 +1,5 @@
 // Shared pieces of the tree sidebar: the context every row reads (`Ctx`), drag and trail state, constants.
-import { createContext } from "react";
+import { type ReactNode, createContext } from "react";
 import { View } from "react-native";
 import {
   type AgentRef,
@@ -19,7 +19,8 @@ import { type KeyedStore } from "../keyed-store";
 import { type ContextMenuItem } from "../sidebar/context-menu";
 import { type SelectedRowDescriptor } from "../sidebar/batch-actions";
 import { type SelectionModifiers } from "../../shared/sidebar-selection";
-import { type TerminalIndex } from "../terminal-index";
+import { type WorkspaceTerminals } from "../terminal-index";
+import { type OpenPluginPanel, type WorkspaceLayoutGetter } from "../workspace-layout";
 
 export const ROOT = "__root__";
 
@@ -89,20 +90,33 @@ export interface BranchBelow {
 
 export interface Ctx {
   view: PluginSidebarViewProps;
+  /** The host id of the daemon serving this plugin, once known; null before or when unavailable. */
+  ownHost: string | null;
+  /** Paseo 0.19+ workspace layout handle source, used to open and track `paseo/subagent` and `tree-sidebar/background-work` tabs on `ownHost`. */
+  workspaceLayout?: WorkspaceLayoutGetter;
+  /** Paseo 0.16.1+ plugin panel opener fallback when `workspaceLayout` is absent. */
+  openPanel?: OpenPluginPanel;
+  /** True for the currently focused running-item tab key (`subagentTabKey` or `backgroundWorkTabKey`), so only that row re-renders. */
+  activeSubagent: KeyedStore<boolean>;
+  /** Parent `AgentRef.key` of the focused running-item tab (`paseo/subagent` or `tree-sidebar/background-work`) on `ownHost`. */
+  focusedSubagentParentKey: string | null;
+  /** Running-entry key (`sub:<id>` or `bg:<id>`) of the focused running-item tab, kept visible past `maxRunningRows`. */
+  focusedSubagentEntryKey: string | null;
+  /** True when the focused tab in the active workspace is a sub-agent or background-work panel rather than a root chat. */
+  hasFocusedSubagentTab: boolean;
   /** The host's name, when more than one host is configured (the sidebar is then split by host); else null. */
   hostLabel(hostId: string): string | null;
   /**
    * How a row's checkout (worktree folder and branch) meets the rows drawn right above and below it.
    * Consecutive rows in one checkout form a run: the badge shows on its first row, the color bar runs
-   * unbroken to its last. Rows with no badge (or not drawn) have no lane.
+   * unbroken to its last. Keyed by `nodeKey` so branch changes re-render only affected rows.
    */
-  lane(nodeKey: string): Lane | null;
+  lanes: KeyedStore<Lane>;
   /**
    * The branches a row's nested sessions work on, most used first, when any differs from the row's
-   * own; null otherwise. Drawn under a collapsed row, or one whose nested sessions span several
-   * branches (see `BranchesBelow`), so a parent tells them apart without a level of grouping rows.
+   * own; absent otherwise. Keyed by `nodeKey`.
    */
-  branchesBelow(nodeKey: string): readonly BranchBelow[] | null;
+  branchesBelow: KeyedStore<readonly BranchBelow[]>;
   /** The drag group a project header moves in: its host's section, or all projects with one host. */
   projectsGroup(projectKey: string): string;
   p: Palette;
@@ -118,8 +132,8 @@ export interface Ctx {
   subagents: ProviderSubagents;
   agentWorkspace: ReadonlyMap<string, string>;
   workspaceProject: ReadonlyMap<string, string>;
-  /** Open terminals and scripts per workspace key; absent when it has none. */
-  workspaceTerminals: TerminalIndex;
+  /** Open terminals and scripts per workspace key; rows subscribe to their own workspace key. */
+  workspaceTerminals: KeyedStore<WorkspaceTerminals>;
   /** Aggregated descendant running/active/urgency summaries computed once at top level; rows read
    *  their own key (`useKeyed`) so a status change re-renders only the rows it touches. */
   descendantSummary: KeyedStore<NodeDescendantSummary>;
@@ -131,7 +145,7 @@ export interface Ctx {
   backgroundWorkAgentKeys: ReadonlySet<string>;
   /** The git worktree of each session folder on the plugin's own host, keyed by `worktreeKey(hostId, cwd)`;
    *  folders outside git and other hosts' folders are absent. */
-  worktrees: ReadonlyMap<string, Extract<WorktreeInfo, { kind: "git" }>>;
+  worktrees: KeyedStore<Extract<WorktreeInfo, { kind: "git" }>>;
   /** Whether AI rename has a title plugin to answer it on a host; computed once at top level. */
   retitleAvailable(hostId: string): boolean;
   isProjectOpen(projectKey: string): boolean;
@@ -152,13 +166,20 @@ export interface Ctx {
   /** A project's top-level row with nothing active in it, or under it, for `olderAfterDays`; it
    *  folds into the project's "Inactive" group (see `olderSessions`). */
   isOlderRoot(nodeKey: string): boolean;
-  /** The row briefly highlighted after a jump to it (a pointer row's root); null otherwise. */
-  flashKey: string | null;
+  /** True for the row briefly highlighted after a jump to it (a pointer row's root). */
+  flashing: KeyedStore<boolean>;
   /** Opens the project, highlights the row and scrolls it into view. */
   reveal(projectKey: string, rowKey: string): void;
   /** Scrolls the list so the row's own line shows, when it is out of view. */
   scrollToRow(key: string): void;
-  openContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  openContextMenu(
+    title: string,
+    x: number,
+    y: number,
+    items: readonly ContextMenuItem[],
+    details?: ReactNode,
+    showDetailsOnWeb?: boolean,
+  ): void;
   canDragSessions: boolean;
   /** True while project headers show up/down buttons instead of their rows. */
   reordering: boolean;
@@ -187,8 +208,8 @@ export interface Ctx {
   /** True for the copy of a pinned row (and its nested rows) drawn in the pinned section: it folds
    *  on its own, is not dragged, and names its project. */
   pinnedScope: boolean;
-  selectedCount: number;
-  isSelected(key: string): boolean;
+  /** Selected row keys (`true` when selected); toggling one row re-renders only that row. */
+  selectedRows: KeyedStore<boolean>;
   /** Handles a row click with optional Ctrl/Cmd/Shift modifiers. Returns true if the row should open. */
   handleRowSelect(key: string, modifiers: SelectionModifiers): boolean;
   /** Explicitly toggles one row's selection (e.g. checkbox click or context menu). */

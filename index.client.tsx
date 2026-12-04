@@ -1,15 +1,36 @@
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginSidebarViewProps } from "@getpaseo/plugin/client";
+import { BackgroundWorkPanel } from "./client/background-work-panel";
 import { NestedSidebar } from "./client/nested-sidebar";
 import { sidebarText } from "./client/sidebar-strings";
 import { SidebarSettingsScreen } from "./client/sidebar/settings-screen";
+import {
+  OpenPanelContext,
+  WorkspaceLayoutContext,
+  extractOpenPanel,
+  extractWorkspaceLayout,
+} from "./client/workspace-layout";
 import { registerWorktreeBadge } from "./client/worktree-badge-item";
 
 export default function contribute(client: PluginClientContext) {
+  const workspaceLayout = extractWorkspaceLayout(client);
+  const openPanel = extractOpenPanel(client);
+  const Sidebar =
+    workspaceLayout || openPanel
+      ? function TreeSidebarWithLayout(props: PluginSidebarViewProps) {
+          return (
+            <WorkspaceLayoutContext.Provider value={workspaceLayout}>
+              <OpenPanelContext.Provider value={openPanel}>
+                <NestedSidebar {...props} />
+              </OpenPanelContext.Provider>
+            </WorkspaceLayoutContext.Provider>
+          );
+        }
+      : NestedSidebar;
   const removeSidebar = client.addSidebarView({
     id: "tree-sidebar",
     title: "Tree Sidebar",
     description: sidebarText.message("viewDescription"),
-    Component: NestedSidebar,
+    Component: Sidebar,
   });
   const removeSettings = client.addSettingsScreen({
     id: "tree-sidebar-settings",
@@ -17,11 +38,18 @@ export default function contribute(client: PluginClientContext) {
     icon: "SlidersHorizontal",
     Component: SidebarSettingsScreen,
   });
+  const removeBackgroundWorkPanel = client.addAgentPanel({
+    id: "background-work",
+    title: sidebarText.message("backgroundWorkPanelTitle"),
+    icon: "Terminal",
+    Component: BackgroundWorkPanel,
+  });
   // Paseo's own sidebar rows get the worktree badge too; a toggle in its Show menu.
   const removeWorktreeBadge = registerWorktreeBadge(client);
   return () => {
     void removeSidebar();
     void removeSettings();
+    void removeBackgroundWorkPanel();
     removeWorktreeBadge();
   };
 }

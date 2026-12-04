@@ -56,6 +56,8 @@ export type WorktreeInfo = z.infer<typeof worktreeInfoSchema>;
 export const MAX_WORKTREE_CWDS = 64;
 export const projectWorktreesInputSchema = z.object({
   cwds: z.array(z.string()).max(MAX_WORKTREE_CWDS),
+  /** Bypass the short server cache for targeted refreshes after a session switch or turn end. */
+  fresh: z.boolean().optional(),
 });
 export const projectWorktreesOutputSchema = z.object({
   // The answering daemon's Paseo host id (agent and workspace refs carry it as `hostId`). Paths

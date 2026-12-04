@@ -1,6 +1,6 @@
 // Work an agent runs inside its own session (provider sub-agents, shells, monitors, heartbeats), drawn under its row.
-import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Platform, Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { useTranslation, type AgentRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { StatusMark } from "../marks";
@@ -9,13 +9,26 @@ import {
   entryDetail,
   entryIcon,
   entryLabel,
+  formatElapsed,
   isWaitingEntry,
   runningEntries,
   type RunningEntry,
 } from "../../shared/running-items";
+import { useKeyed } from "../keyed-store";
+import { type Palette } from "../look";
 import { type ContextMenuItem } from "../sidebar/context-menu";
 import { extText } from "../sidebar/ext-strings";
+import {
+  backgroundWorkTabKey,
+  canOpenBackgroundWorkTab,
+  canOpenSubagentWithLayout,
+  openBackgroundWorkTab,
+  openProviderSubagentTab,
+  subagentTabKey,
+  type WorkspaceTabPlacement,
+} from "../workspace-layout";
 import { type Ctx } from "./context";
+import { CardLine, CardTitle } from "./hover-card";
 import { Row } from "./row";
 
 /** Saved fold state of a row's running work, apart from the row's; the pinned copy keeps its own. */
@@ -39,15 +52,163 @@ export function useRunning(ref: AgentRef | null, ctx: Ctx): RunningEntry[] {
   );
 }
 
+function backgroundKindLabel(kind: string, t: (key: string) => string): string {
+  if (kind === "shell") return t("runningKindShell");
+  if (kind === "monitor") return t("runningKindMonitor");
+  if (kind === "heartbeat") return t("runningKindHeartbeat");
+  return t("runningKindTask");
+}
+
+export function runningDisplayLabel(entry: RunningEntry, t: (key: string) => string): string {
+  if (entry.type === "background" && !entry.item.description?.trim() && !entry.item.command?.trim()) {
+    return backgroundKindLabel(entry.item.kind, t);
+  }
+  return entryLabel(entry);
+}
+
+/** Ticks once a second only while mounted inside an open hover card or inspect popover/sheet. */
+function useLiveElapsed(startedAt: string, ticking: boolean): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (!ticking || !startedAt) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [startedAt, ticking]);
+  return formatElapsed(startedAt, now);
+}
+
+const MONOSPACE = Platform.OS === "ios" ? "Menlo" : "monospace";
+
+function RunningDetailLines({
+  entry,
+  label,
+  detail,
+  stopping,
+  p,
+  t,
+}: {
+  entry: RunningEntry;
+  label: string;
+  detail: string | null;
+  stopping: boolean;
+  p: Palette;
+  t: (key: string) => string;
+}) {
+  const failed = entry.type === "subagent" && entry.subagent.status === "failed";
+  const startedAt = entry.type === "subagent" ? entry.subagent.createdAt : entry.item.startedAt;
+  const elapsed = useLiveElapsed(startedAt, !failed);
+
+  if (entry.type === "subagent") {
+    const sub = entry.subagent;
+    const statusText = failed ? t("runningFailed") : t("runningStatusRunning");
+    const metaParts = [statusText, ...(detail ? [detail] : []), ...(elapsed ? [elapsed] : [])];
+    const typeTitle = sub.title?.trim() || null;
+    const showTypeLine =
+      Boolean(sub.description?.trim() && typeTitle && typeTitle !== label && (!detail || !detail.includes(typeTitle)));
+    return (
+      <>
+        <CardLine icon="Clock" color={failed ? p.danger : p.muted} p={p}>
+          {metaParts.join(" · ")}
+        </CardLine>
+        {showTypeLine ? <CardLine icon="Bot" p={p}>{typeTitle}</CardLine> : null}
+      </>
+    );
+  }
+
+  const kindText = backgroundKindLabel(entry.item.kind, t);
+  const stateText = stopping
+    ? t("runningStopping")
+    : isWaitingEntry(entry)
+      ? t("runningWaiting")
+      : t("runningStatusRunning");
+  const metaParts = [kindText, stateText, ...(elapsed ? [elapsed] : [])];
+  const command = entry.item.command?.trim() || null;
+
+  return (
+    <>
+      <CardLine icon="Clock" p={p}>
+        {metaParts.join(" · ")}
+      </CardLine>
+      {command && command !== label ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 7, paddingLeft: 2 }}>
+          <View style={{ width: 14, height: 17, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="Terminal" size={12} color={p.muted} />
+          </View>
+          <Text
+            numberOfLines={8}
+            style={{ flex: 1, minWidth: 0, color: p.muted, fontSize: 11.5, lineHeight: 16, fontFamily: MONOSPACE }}
+          >
+            {command}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 export function RunningRow({ entry, parent, depth, ctx }: { entry: RunningEntry; parent: AgentRef; depth: number; ctx: Ctx }) {
   const { t } = useTranslation(extText);
   const toast = useToast();
   const [stopping, setStopping] = useState(false);
   const { p, g } = ctx;
-  const label = entryLabel(entry);
+  const tStr = (key: string) => t(key as Parameters<typeof t>[0]);
+  const label = runningDisplayLabel(entry, tStr);
   const detail = entryDetail(entry);
   const failed = entry.type === "subagent" && entry.subagent.status === "failed";
   const stoppable = entry.type === "background" && entry.item.canStop === true;
+  const command = entry.type === "background" ? (entry.item.command?.trim() || null) : null;
+
+  const workspaceKey = ctx.agentWorkspace.get(parent.key) ?? null;
+  const workspaceRef = workspaceKey ? (ctx.workspaceRefs.get(workspaceKey) ?? null) : null;
+  const nav = ctx.view.navigation as typeof ctx.view.navigation & {
+    openProviderSubagent?(targetParent: AgentRef, subagentId: string): void;
+  };
+  const canOpenWithLayout = canOpenSubagentWithLayout(ctx.workspaceLayout, ctx.ownHost, parent, workspaceRef);
+  const canOpenSubagentTab =
+    entry.type === "subagent" && (canOpenWithLayout || typeof nav.openProviderSubagent === "function");
+  const canOpenBgTab =
+    entry.type === "background" &&
+    canOpenBackgroundWorkTab(ctx.workspaceLayout, ctx.openPanel, ctx.ownHost, parent, workspaceRef);
+  const canOpenBeside = canOpenWithLayout && !ctx.compact;
+
+  const activeKey =
+    entry.type === "subagent"
+      ? subagentTabKey(parent.hostId, parent.id, entry.subagent.id)
+      : backgroundWorkTabKey(parent.hostId, parent.id, entry.item.id);
+  const active = useKeyed(ctx.activeSubagent, activeKey) === true;
+
+  const openSubagent = (placement?: WorkspaceTabPlacement) => {
+    if (entry.type !== "subagent") return;
+    openProviderSubagentTab({
+      parent,
+      subagentId: entry.subagent.id,
+      placement,
+      ownHost: ctx.ownHost,
+      workspaceRef,
+      activeWorkspaceKey: ctx.view.active.workspace?.key ?? null,
+      workspaceLayout: ctx.workspaceLayout,
+      navigation: ctx.view.navigation,
+      dismiss: ctx.view.dismiss,
+    });
+  };
+
+  const openBackground = (placement?: WorkspaceTabPlacement): boolean => {
+    if (entry.type !== "background") return false;
+    return openBackgroundWorkTab({
+      parent,
+      item: entry.item,
+      placement,
+      ownHost: ctx.ownHost,
+      workspaceRef,
+      activeWorkspaceKey: ctx.view.active.workspace?.key ?? null,
+      workspaceLayout: ctx.workspaceLayout,
+      openPanel: ctx.openPanel,
+      navigation: ctx.view.navigation,
+      dismiss: ctx.view.dismiss,
+    });
+  };
+
   const stop = () => {
     if (entry.type !== "background" || !stoppable || stopping) return;
     setStopping(true);
@@ -55,73 +216,247 @@ export function RunningRow({ entry, parent, depth, ctx }: { entry: RunningEntry;
       .catch(() => toast.error(t("runningStopFailed")))
       .finally(() => setStopping(false));
   };
-  const menu = (): ContextMenuItem[] => [
-    ...(entry.type === "background"
-      ? [{
-          id: "stop",
-          label: t("runningStop"),
-          icon: "Square",
-          danger: true,
-          disabled: !stoppable || stopping,
-          disabledReason: !stoppable ? t("runningStopUnsupported") : undefined,
-          onPress: stop,
-        }]
-      : []),
-    {
-      id: "open-parent",
-      label: t("runningOpenParent"),
-      icon: "ArrowUpRight",
-      separatorBefore: entry.type === "background",
-      onPress: () => ctx.view.navigation.openAgent(parent),
-    },
-    {
-      id: "copy-title",
-      label: t("runningCopyTitle"),
-      icon: "Copy",
-      onPress: () => {
-        copyText(label).then(() => toast.show(t("copiedRef"))).catch(() => toast.error(t("copyFailed")));
+
+  const dismissFailure = () => {
+    if (entry.type !== "subagent" || !failed) return;
+    ctx.subagents.dismiss(parent, entry.subagent.id);
+  };
+
+  const detailLines: ReactNode = (
+    <RunningDetailLines entry={entry} label={label} detail={detail} stopping={stopping} p={p} t={tStr} />
+  );
+
+  const menu = (): ContextMenuItem[] => {
+    if (entry.type === "subagent") {
+      const items: ContextMenuItem[] = [];
+      if (canOpenSubagentTab) {
+        items.push({
+          id: "open-subagent",
+          label: t("runningOpenSubagent"),
+          icon: "MessageSquare",
+          onPress: () => openSubagent(),
+        });
+      }
+      if (canOpenBeside) {
+        items.push({
+          id: "open-beside",
+          label: t("runningOpenBeside"),
+          icon: "PanelRight",
+          onPress: () => openSubagent({ type: "beside" }),
+        });
+      }
+      items.push(
+        {
+          id: "open-parent",
+          label: t("runningOpenParent"),
+          icon: "ArrowUpRight",
+          separatorBefore: items.length > 0,
+          onPress: () => ctx.view.navigation.openAgent(parent),
+        },
+        {
+          id: "copy-title",
+          label: t("runningCopyTitle"),
+          icon: "Copy",
+          onPress: () => {
+            copyText(label).then(() => toast.show(t("copiedText"))).catch(() => toast.error(t("copyFailed")));
+          },
+        },
+      );
+      if (failed) {
+        items.push({
+          id: "dismiss",
+          label: t("runningDismiss"),
+          icon: "X",
+          separatorBefore: true,
+          onPress: dismissFailure,
+        });
+      }
+      return items;
+    }
+
+    const items: ContextMenuItem[] = [];
+    if (canOpenBgTab) {
+      items.push({
+        id: "open-background",
+        label: t("runningOpenBackground"),
+        icon: "Terminal",
+        onPress: () => {
+          openBackground();
+        },
+      });
+    }
+    if (canOpenBeside) {
+      items.push({
+        id: "open-beside",
+        label: t("runningOpenBeside"),
+        icon: "PanelRight",
+        onPress: () => {
+          openBackground({ type: "beside" });
+        },
+      });
+    }
+    items.push(
+      {
+        id: "stop",
+        label: stopping ? t("runningStopping") : t("runningStop"),
+        icon: "Square",
+        danger: true,
+        separatorBefore: items.length > 0,
+        disabled: !stoppable || stopping,
+        disabledReason: !stoppable ? t("runningStopUnsupported") : undefined,
+        onPress: stop,
       },
-    },
-  ];
+      {
+        id: "open-parent",
+        label: t("runningOpenParent"),
+        icon: "ArrowUpRight",
+        separatorBefore: true,
+        onPress: () => ctx.view.navigation.openAgent(parent),
+      },
+    );
+    if (command) {
+      items.push({
+        id: "copy-command",
+        label: t("runningCopyCommand"),
+        icon: "Terminal",
+        separatorBefore: true,
+        onPress: () => {
+          copyText(command).then(() => toast.show(t("copiedCommand"))).catch(() => toast.error(t("copyFailed")));
+        },
+      });
+    }
+    if (!command || label !== command) {
+      items.push({
+        id: "copy-title",
+        label: t("runningCopyTitle"),
+        icon: "Copy",
+        separatorBefore: !command,
+        onPress: () => {
+          copyText(label).then(() => toast.show(t("copiedText"))).catch(() => toast.error(t("copyFailed")));
+        },
+      });
+    }
+    return items;
+  };
+
+  const handlePress = (event?: GestureResponderEvent) => {
+    if (entry.type === "subagent") {
+      openSubagent();
+      return;
+    }
+    if (canOpenBgTab && openBackground()) {
+      return;
+    }
+    const onParent = ctx.view.active.agent?.key === parent.key && !ctx.hasFocusedSubagentTab;
+    if (!onParent) {
+      ctx.view.navigation.openAgent(parent);
+      return;
+    }
+    // Remote hosts cannot open this plugin's local agent panel: when already on the parent session,
+    // pressing the row opens its details & controls popover in place instead of doing nothing.
+    const native = event?.nativeEvent as { pageX?: number; pageY?: number; clientX?: number; clientY?: number } | undefined;
+    const x = native?.clientX ?? native?.pageX ?? 24;
+    const y = native?.clientY ?? native?.pageY ?? 64;
+    ctx.openContextMenu(label, x, y, menu(), detailLines, true);
+  };
+
+  const card = () => (
+    <>
+      <CardTitle
+        mark={
+          <View style={{ width: 16, height: 18, alignItems: "center", justifyContent: "center" }}>
+            <Icon name={entryIcon(entry)} size={13} color={failed ? p.danger : p.muted} />
+          </View>
+        }
+        title={label}
+        p={p}
+      />
+      {detailLines}
+    </>
+  );
+
   return (
     <Row
       depth={depth}
-      active={false}
+      active={active}
       label={label}
-      onPress={() => ctx.view.navigation.openAgent(parent)}
-      onLongPress={() => ctx.openContextMenu(label, 16, 16, menu())}
-      onContextMenu={(x, y) => ctx.openContextMenu(label, x, y, menu())}
+      onPress={handlePress}
+      onLongPress={() => ctx.openContextMenu(label, 16, 16, menu(), detailLines)}
+      onContextMenu={(x, y) => ctx.openContextMenu(label, x, y, menu(), detailLines)}
+      card={card}
+      cardAlways
       ctx={ctx}
     >
       {(hovered) => (
         <>
           <View style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
-            <Icon name={entryIcon(entry)} size={13} color={failed ? p.danger : p.muted} />
+            <Icon name={entryIcon(entry)} size={13} color={failed ? p.danger : active ? p.foreground : p.muted} />
           </View>
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
             <Text
               numberOfLines={1}
-              style={{ flexShrink: 1, color: failed ? p.danger : p.muted, fontSize: g.titleFontSize - 1, lineHeight: g.titleLine }}
+              style={{
+                flexShrink: 1,
+                color: failed ? p.danger : active ? p.foreground : p.muted,
+                fontSize: g.titleFontSize - 1,
+                lineHeight: g.titleLine,
+                fontWeight: active && ctx.settings.boldActiveTitle ? "600" : "400",
+              }}
             >
               {label}
               {failed ? <Text> · {t("runningFailed")}</Text> : null}
-              {detail ? <Text style={{ fontSize: 11 }}> · {detail}</Text> : null}
+              {detail ? <Text style={{ fontSize: 11, fontWeight: "400", color: failed ? p.danger : p.muted }}> · {detail}</Text> : null}
             </Text>
             <View style={{ flex: 1 }} />
-            {hovered && stoppable ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("runningStop")}
-                hitSlop={6}
-                disabled={stopping}
-                onPress={(e) => {
-                  e.stopPropagation();
-                  ctx.guard(stop)();
-                }}
-                style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center", opacity: stopping ? 0.4 : 1 }}
-              >
-                <Icon name="Square" size={11} color={p.danger} />
-              </Pressable>
+            {hovered && (stoppable || failed || canOpenBeside) ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                {canOpenBeside && !failed ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("runningOpenBeside")}
+                    hitSlop={6}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      ctx.guard(() => {
+                        if (entry.type === "subagent") openSubagent({ type: "beside" });
+                        else openBackground({ type: "beside" });
+                      })();
+                    }}
+                    style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Icon name="PanelRight" size={12} color={p.muted} />
+                  </Pressable>
+                ) : null}
+                {stoppable ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("runningStop")}
+                    hitSlop={6}
+                    disabled={stopping}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      ctx.guard(stop)();
+                    }}
+                    style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center", opacity: stopping ? 0.4 : 1 }}
+                  >
+                    <Icon name="Square" size={11} color={p.danger} />
+                  </Pressable>
+                ) : null}
+                {failed ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("runningDismiss")}
+                    hitSlop={6}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      ctx.guard(dismissFailure)();
+                    }}
+                    style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Icon name="X" size={12} color={p.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
             ) : failed ? null : (
               // A heartbeat between runs waits; only work that is doing something spins.
               <StatusMark bucket={isWaitingEntry(entry) ? "done" : "running"} p={p} />

@@ -44,7 +44,7 @@ export const PinnedSection = memo(function PinnedSection({
   settings: SidebarSettings;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
   hasPendingPermission(ref: AgentRef): boolean;
-  onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
   /** The tree's own row for this key, with the rows under it; null when the tree does not draw it
    *  (a hidden project, a session outside the tree), which falls back to a plain pinned row. */
   renderTreeRow?(nodeKey: string): ReactNode | null;
@@ -128,7 +128,7 @@ type PinnedRowProps = {
   g: SidebarGeometry;
   settings: SidebarSettings;
   hasPendingPermission(ref: AgentRef): boolean;
-  onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[]): void;
+  onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 };
 
@@ -266,16 +266,23 @@ const PinnedRow = memo(function PinnedRow({
     return items;
   };
 
+  const detailLines = (
+    <>
+      {ws.projectName ? <CardLine icon="Box" p={p}>{ws.projectName}</CardLine> : null}
+      <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
+    </>
+  );
+
   return (
     <ContextMenuArea
-      onContextMenu={(x, y) => onOpenContextMenu(label, x, y, buildMenuItems())}
+      onContextMenu={(x, y) => onOpenContextMenu(label, x, y, buildMenuItems(), detailLines)}
     >
       <Pressable
         ref={details.ref}
         accessibilityRole="button"
         accessibilityLabel={`${te("pinnedTag")}: ${label}`}
         onPress={openRow}
-        onLongPress={view.layout.compact ? () => onOpenContextMenu(label, 16, 16, buildMenuItems()) : undefined}
+        onLongPress={view.layout.compact ? () => onOpenContextMenu(label, 16, 16, buildMenuItems(), detailLines) : undefined}
         onPressIn={details.close}
         onPointerEnter={() => {
           setHovered(true);

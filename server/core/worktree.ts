@@ -130,7 +130,7 @@ async function listWorktrees(cwd: string): Promise<string[][] | null> {
   return lines.stdout.split(/\r?\n\r?\n/).filter(Boolean).map((entry) => entry.split(/\r?\n/));
 }
 
-async function inspectWorktree(cwd: string): Promise<WorktreeInfo> {
+async function inspectWorktree(cwd: string, fresh = false): Promise<WorktreeInfo> {
   const topLevel = await git(cwd, "rev-parse", "--show-toplevel");
   if (failure(topLevel) !== null) return { kind: "none" };
   const worktreePath = await canonicalGitPath(topLevel.stdout.replace(gitLineEnding, ""));
@@ -195,7 +195,7 @@ async function inspectWorktree(cwd: string): Promise<WorktreeInfo> {
       }
       if (siblingKey === cwd || inFlight.has(siblingKey)) continue;
       const existing = cached.get(siblingKey);
-      if (existing && existing.expiresAt > performance.now()) continue;
+      if (!fresh && existing && existing.expiresAt > performance.now()) continue;
       const siblingIsMain = entry === mainEntry;
       const siblingMainPath = siblingIsMain ? siblingKey : mainPath;
       const siblingInfo = parseEntry(entry, siblingKey, siblingMainPath, siblingIsMain, defaultBranch);
@@ -208,7 +208,7 @@ async function inspectWorktree(cwd: string): Promise<WorktreeInfo> {
   return info;
 }
 
-export function getWorktreeInfo(cwd: string): Promise<WorktreeInfo> {
+export function getWorktreeInfo(cwd: string, options?: { fresh?: boolean }): Promise<WorktreeInfo> {
   let key: string;
   try {
     const directory = checkedCwd(cwd);
@@ -218,17 +218,22 @@ export function getWorktreeInfo(cwd: string): Promise<WorktreeInfo> {
     return Promise.resolve({ kind: "none" });
   }
 
-  const pending = inFlight.get(key);
-  if (pending) return pending;
+  const fresh = options?.fresh === true;
+  if (!fresh) {
+    const pending = inFlight.get(key);
+    if (pending) return pending;
 
-  const previous = cached.get(key);
-  cached.delete(key);
-  if (previous && previous.expiresAt > performance.now()) {
-    cached.set(key, previous);
-    return Promise.resolve(previous.info);
+    const previous = cached.get(key);
+    cached.delete(key);
+    if (previous && previous.expiresAt > performance.now()) {
+      cached.set(key, previous);
+      return Promise.resolve(previous.info);
+    }
+  } else {
+    cached.delete(key);
   }
 
-  const lookup = inspectWorktree(key)
+  const lookup = inspectWorktree(key, fresh)
     .catch((): WorktreeInfo => ({ kind: "none" }))
     .then((info) => {
       // Clearing the cache also invalidates lookups that were already running.

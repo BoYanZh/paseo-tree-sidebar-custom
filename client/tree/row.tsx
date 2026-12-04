@@ -9,6 +9,7 @@ import { type TreeNode } from "../../shared/tree";
 import { HOVER_ACTIONS, type HoverAction } from "../../shared/sidebar-settings";
 import { type NodeDescendantSummary } from "../../shared/sidebar-perf";
 import { selectionColors } from "../look";
+import { useKeyed } from "../keyed-store";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
 import { extText } from "../sidebar/ext-strings";
 import { type SelectionModifiers } from "../../shared/sidebar-selection";
@@ -192,6 +193,7 @@ export function Row({
   onLongPress,
   onContextMenu,
   card,
+  cardAlways = false,
   ctx,
   children,
 }: {
@@ -205,6 +207,8 @@ export function Row({
   onContextMenu?: (x: number, y: number) => void;
   /** The details card's content, for layouts that leave details off the row; see `useRowCard`. */
   card?: () => ReactNode;
+  /** Opens the hover card regardless of `settings.rowLayout` (used by compact running-work rows). */
+  cardAlways?: boolean;
   ctx: Ctx;
   children: (hovered: boolean) => ReactNode;
 }) {
@@ -215,7 +219,8 @@ export function Row({
   const sel = selectionColors(p, settings.selectionStyle);
   const target = useContext(DragTargetContext);
   const dragSource = useDragSource(target, ctx);
-  const flashing = target !== null && ctx.flashKey === target.key;
+  const flashEntry = useKeyed(ctx.flashing, target?.key ?? "");
+  const flashing = target !== null && flashEntry === true;
   const scrollToRow = ctx.scrollToRow;
   useEffect(() => {
     // After the project opened and the row laid out.
@@ -225,7 +230,7 @@ export function Row({
   }, [flashing, target, scrollToRow]);
   const showBorder = selected || flashing || (active && sel.borderColor !== "transparent");
   const opacity = useReveal();
-  const details = useRowCard(card !== undefined && !ctx.compact && settings.rowLayout !== "single");
+  const details = useRowCard(card !== undefined && !ctx.compact && (cardAlways || settings.rowLayout !== "single"));
   return (
     <ContextMenuArea onContextMenu={onContextMenu}>
     <Animated.View style={{ opacity }}>

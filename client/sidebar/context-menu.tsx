@@ -19,6 +19,9 @@ export interface ContextMenuState {
   readonly x: number;
   readonly y: number;
   readonly items: readonly ContextMenuItem[];
+  /** Read-only row details shown at the top of the sheet on compact / touch layouts (or on desktop when `showDetailsOnWeb` is true). */
+  readonly details?: ReactNode;
+  readonly showDetailsOnWeb?: boolean;
 }
 
 interface WebContextEvent {
@@ -59,15 +62,16 @@ export function ContextMenuArea({
 }
 
 const MENU_WIDTH = 224;
+const DETAIL_MENU_WIDTH = 280;
 const ROW_ESTIMATE = 34;
 const VIEWPORT_PAD = 8;
 
-function clampMenuPosition(x: number, y: number, itemCount: number): { left: number; top: number } {
+function clampMenuPosition(x: number, y: number, itemCount: number, width: number, extraHeight: number): { left: number; top: number } {
   const win = typeof globalThis !== "undefined" ? (globalThis as { innerWidth?: number; innerHeight?: number }) : {};
   const vw = typeof win.innerWidth === "number" ? win.innerWidth : 1200;
   const vh = typeof win.innerHeight === "number" ? win.innerHeight : 800;
-  const estHeight = 36 + itemCount * ROW_ESTIMATE + 16;
-  const left = Math.max(VIEWPORT_PAD, Math.min(x, vw - MENU_WIDTH - VIEWPORT_PAD));
+  const estHeight = 36 + extraHeight + itemCount * ROW_ESTIMATE + 16;
+  const left = Math.max(VIEWPORT_PAD, Math.min(x, vw - width - VIEWPORT_PAD));
   const top = Math.max(VIEWPORT_PAD, Math.min(y, vh - estHeight - VIEWPORT_PAD));
   return { left, top };
 }
@@ -114,6 +118,11 @@ export function ContextMenuHost({
     return (
       <Modal title={menu.title} open onOpenChange={(open) => { if (!open) onClose(); }}>
         <Modal.Content>
+          {menu.details ? (
+            <View style={{ paddingBottom: 8, marginBottom: 4, borderBottomWidth: 1, borderBottomColor: p.guide, gap: 4 }}>
+              {menu.details}
+            </View>
+          ) : null}
           <View style={{ gap: 4 }}>
             {menu.items.map((item) => (
               <Fragment key={item.id}>
@@ -129,7 +138,9 @@ export function ContextMenuHost({
     );
   }
 
-  const pos = clampMenuPosition(menu.x, menu.y, menu.items.length);
+  const showWebDetails = Boolean(menu.details && menu.showDetailsOnWeb);
+  const width = showWebDetails ? DETAIL_MENU_WIDTH : MENU_WIDTH;
+  const pos = clampMenuPosition(menu.x, menu.y, menu.items.length, width, showWebDetails ? 72 : 0);
   const rootStyle = {
     flex: 1,
     width: "100%",
@@ -146,7 +157,7 @@ export function ContextMenuHost({
     position: "absolute",
     left: pos.left,
     top: pos.top,
-    width: MENU_WIDTH,
+    width,
     maxHeight: "75vh",
     borderRadius: 10,
     borderWidth: 1,
@@ -178,10 +189,11 @@ export function ContextMenuHost({
           {...stopBackdropContext}
         />
         <View style={popoverStyle}>
-          <View style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: p.guide, marginBottom: 4 }}>
-            <Text numberOfLines={1} style={{ color: p.muted, fontSize: 11, fontWeight: "600" }}>
+          <View style={{ paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: p.guide, marginBottom: 4, gap: 4 }}>
+            <Text numberOfLines={showWebDetails ? 4 : 1} style={{ color: showWebDetails ? p.foreground : p.muted, fontSize: showWebDetails ? 12.5 : 11, lineHeight: showWebDetails ? 17 : 15, fontWeight: "600" }}>
               {menu.title}
             </Text>
+            {showWebDetails ? menu.details : null}
           </View>
           {menu.items.map((item) => (
             <Fragment key={item.id}>

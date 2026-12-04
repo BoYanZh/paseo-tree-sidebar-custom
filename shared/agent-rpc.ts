@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { MAX_LOG_SLICE_BYTES } from "./background-work-log";
 import { projectHostIdSchema } from "./project-rpc";
 
 /** Longest agent name the sidebar sends; the dialog caps input at the same length. */
@@ -31,6 +32,100 @@ export const markAgentsRead = defineRpc({
     agentIds: z.array(z.string().min(1).max(256)).min(1).max(500),
   }),
   output: z.object({ done: z.boolean() }),
+});
+
+export const providerSubagentSchema = z.object({
+  id: z.string().min(1),
+  parentAgentId: z.string().min(1),
+  parentSubagentId: z.string().nullable().optional(),
+  provider: z.string().min(1),
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  subtitle: z.string().nullable().optional(),
+  status: z.enum(["running", "completed", "failed", "canceled"]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/**
+ * Lists live and failed provider sub-agents for parent sessions on this plugin's own host, filling
+ * the gap where `getPaseoClient()` exposes `agent.provider_subagents.update` events but no list
+ * call. Other hosts return `done: false` without touching any remote daemon.
+ */
+export const listProviderSubagents = defineRpc({
+  name: "agent.provider-subagents.list",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    parentAgentIds: z.array(z.string().min(1).max(256)).min(1).max(200),
+  }),
+  output: z.object({
+    done: z.boolean(),
+    subagents: z.record(z.string(), z.array(providerSubagentSchema)),
+  }),
+});
+
+export const backgroundWorkLogSliceSchema = z.object({
+  chunk: z.string(),
+  nextOffset: z.number().int().min(0),
+  totalBytes: z.number().int().min(0),
+  reset: z.boolean(),
+  truncatedHead: z.boolean(),
+});
+
+export const heartbeatRunSchema = z.object({
+  id: z.string(),
+  scheduledFor: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  status: z.enum(["running", "failed", "succeeded"]),
+  output: z.string().nullable(),
+  error: z.string().nullable(),
+});
+
+export type HeartbeatRun = z.infer<typeof heartbeatRunSchema>;
+
+export const heartbeatDetailsSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  prompt: z.string(),
+  status: z.enum(["active", "paused", "completed"]),
+  cadence: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("every"), everyMs: z.number() }),
+    z.object({ type: z.literal("cron"), expression: z.string(), timezone: z.string().optional() }),
+  ]),
+  nextRunAt: z.string().nullable(),
+  lastRunAt: z.string().nullable(),
+  runs: z.array(heartbeatRunSchema),
+});
+
+export type HeartbeatDetails = z.infer<typeof heartbeatDetailsSchema>;
+
+export const backgroundWorkInspectOutputSchema = z.object({
+  done: z.boolean(),
+  provider: z.string().nullable(),
+  source: z.enum(["output-file", "heartbeat", "none"]),
+  log: backgroundWorkLogSliceSchema.nullable(),
+  heartbeat: heartbeatDetailsSchema.nullable(),
+});
+
+export type BackgroundWorkInspectOutput = z.infer<typeof backgroundWorkInspectOutputSchema>;
+
+/**
+ * Reads live output or schedule run history for one background-work item on this plugin's own host:
+ * - Claude Code background `shell` / `monitor`: incremental byte slices from `tasks/<taskId>.output`
+ * - Daemon `heartbeat:<scheduleId>`: schedule prompt, cadence and run history via `scheduleInspect`
+ * Other hosts return `done: false` without touching any remote daemon or file.
+ */
+export const inspectBackgroundWork = defineRpc({
+  name: "agent.background-work.inspect",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    agentId: z.string().min(1).max(256),
+    itemId: z.string().min(1).max(512),
+    offset: z.number().int().min(0).optional(),
+    maxBytes: z.number().int().min(1024).max(MAX_LOG_SLICE_BYTES).optional(),
+  }),
+  output: backgroundWorkInspectOutputSchema,
 });
 
 /**

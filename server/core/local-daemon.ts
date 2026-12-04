@@ -1,15 +1,56 @@
 // A connection to the daemon this plugin runs in, for the calls the plugin SDK does not offer yet
-// (clearing an agent's unread mark). It loads Paseo's own client from the host's installation, as
-// the Project Groups plugin does, so nothing extra ships with the plugin. One connection is shared
-// and closed when the plugin unloads; a failed call drops it so the next one reconnects.
+// (clearing unread marks, renaming an agent, listing provider sub-agents, inspecting background work
+// schedules/sessions, and removing a project from Paseo). It loads Paseo's own client from the
+// host's installation, as the Project Groups plugin does, so nothing extra ships with the plugin.
+// One connection is shared and closed when the plugin unloads; a failed call drops it so the next
+// one reconnects.
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import type { HeartbeatRun } from "../../shared/agent-rpc.ts";
+import type { ProviderSubagent } from "../../shared/running-items.ts";
+
+export interface LocalDaemonAgentSnapshot {
+  readonly id: string;
+  readonly provider: string;
+  readonly cwd: string;
+  readonly persistence?: { readonly provider: string; readonly sessionId: string } | null;
+  readonly runtimeInfo?: { readonly provider: string; readonly sessionId: string | null };
+}
+
+export interface LocalDaemonScheduleSnapshot {
+  readonly id: string;
+  readonly name: string | null;
+  readonly prompt: string;
+  readonly status: "active" | "paused" | "completed";
+  readonly cadence:
+    | { readonly type: "every"; readonly everyMs: number }
+    | { readonly type: "cron"; readonly expression: string; readonly timezone?: string };
+  readonly nextRunAt: string | null;
+  readonly lastRunAt: string | null;
+  readonly target:
+    | { readonly type: "agent"; readonly agentId: string }
+    | { readonly type: "new-agent" };
+  readonly runs: readonly HeartbeatRun[];
+}
 
 export interface LocalDaemon {
   connect(): Promise<void>;
   close(): Promise<void>;
   getLastServerInfoMessage(): { serverId?: string } | null;
   clearAgentAttention(agentId: string | string[]): Promise<void>;
+  updateAgent(agentId: string, updates: { name?: string; labels?: Record<string, string> }): Promise<void>;
+  removeProject(projectId: string, requestId?: string): Promise<{ removedWorkspaceIds: string[] }>;
+  listProviderSubagents?(parentAgentId: string): Promise<{ subagents: readonly ProviderSubagent[] }>;
+  fetchAgent?(agentId: string): Promise<{ agent: LocalDaemonAgentSnapshot | null } | null>;
+  scheduleInspect?(options: { id: string }): Promise<{ schedule: LocalDaemonScheduleSnapshot | null; error: string | null }>;
+}
+
+export interface LocalDaemonPool {
+  /** Runs `fn` on this daemon's connection. */
+  call<T>(fn: (daemon: LocalDaemon) => Promise<T>, timeoutMs?: number): Promise<T>;
+  /** Null when `hostId` is not this daemon: another host's ids must never be used here. */
+  onHost<T>(hostId: string, fn: (daemon: LocalDaemon) => Promise<T>, timeoutMs?: number): Promise<T | null>;
+  stop(): Promise<void>;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -50,32 +91,44 @@ export async function connectLocalDaemon(clientId = "cid_tree_sidebar"): Promise
 }
 
 /** Runs calls on this host's daemon over one shared connection. */
-export function createLocalDaemonPool(connect: () => Promise<LocalDaemon> = () => connectLocalDaemon()) {
+export function createLocalDaemonPool(connect: () => Promise<LocalDaemon> = () => connectLocalDaemon()): LocalDaemonPool {
   let connection: Promise<LocalDaemon> | null = null;
   let stopped = false;
   const drop = async (pending: Promise<LocalDaemon>) => {
     if (connection === pending) connection = null;
     await pending.then((daemon) => daemon.close()).catch(() => {});
   };
+  async function runWithTimeout<T>(work: (daemon: LocalDaemon) => Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
+    const pending = (connection ??= connect());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        pending.then((daemon) => {
+          if (stopped) throw new Error("Paseo daemon connection closed");
+          return work(daemon);
+        }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Paseo daemon request timed out")), timeoutMs);
+        }),
+      ]);
+    } catch (error) {
+      await drop(pending);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   return {
-    /** Null when `hostId` is not this daemon: another host's ids must never be used here. */
-    async onHost<T>(hostId: string, call: (daemon: LocalDaemon) => Promise<T>): Promise<T | null> {
+    async call<T>(fn: (daemon: LocalDaemon) => Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T> {
+      if (stopped) throw new Error("Paseo daemon connection closed");
+      return runWithTimeout(fn, timeoutMs);
+    },
+    async onHost<T>(hostId: string, fn: (daemon: LocalDaemon) => Promise<T>, timeoutMs = TIMEOUT_MS): Promise<T | null> {
       if (stopped) return null;
-      const pending = (connection ??= connect());
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        return await Promise.race([
-          pending.then((daemon) => (stopped || daemon.getLastServerInfoMessage()?.serverId !== hostId ? null : call(daemon))),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error("Paseo daemon request timed out")), TIMEOUT_MS);
-          }),
-        ]);
-      } catch (error) {
-        await drop(pending);
-        throw error;
-      } finally {
-        clearTimeout(timer);
-      }
+      return runWithTimeout(
+        (daemon) => (stopped || daemon.getLastServerInfoMessage()?.serverId !== hostId ? Promise.resolve(null) : fn(daemon)),
+        timeoutMs,
+      );
     },
     async stop() {
       stopped = true;

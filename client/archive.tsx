@@ -5,16 +5,7 @@ import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import { TITLE_LINE, type Palette } from "./look";
 import { sidebarText } from "./sidebar-strings";
 
-/** Workspaces the archive leaves with no agent; archived right after it. */
-export interface EmptiedWorkspaces {
-  refs: readonly WorkspaceRef[];
-  /** How many of them are worktrees, whose folders the host removes. */
-  worktrees: number;
-}
-
-export const NO_EMPTIED: EmptiedWorkspaces = { refs: [], worktrees: 0 };
-
-export type ArchiveTarget = (
+export type ArchiveTarget =
   | {
       kind: "workspace";
       ref: WorkspaceRef;
@@ -23,8 +14,7 @@ export type ArchiveTarget = (
       worktree: boolean;
       hasChanges: boolean;
     }
-  | { kind: "agent"; ref: AgentRef }
-) & { emptied: EmptiedWorkspaces };
+  | { kind: "agent"; ref: AgentRef };
 
 export interface ArchiveState {
   confirming: boolean;
@@ -57,17 +47,8 @@ export function useArchive(target: ArchiveTarget | null): ArchiveState {
       } else {
         await paseo.agents.ref(target.ref).archive();
       }
-      // Paseo archives the sub-sessions with their parent but leaves the workspaces they ran
-      // in; without this they would stay in the sidebar as empty rows. The row itself is already
-      // archived here, so a failure on one of these is reported apart and the rest still go.
-      let failed = 0;
-      for (const ref of target.emptied.refs) {
-        const result = await paseo.workspaces.ref(ref).archive().catch(() => ({ error: "failed" }));
-        if (result.error) failed += 1;
-      }
-      if (failed > 0) toast.error(t("archiveEmptiedFailed", { n: failed }));
       // The row just vanishes otherwise; say where it went.
-      else toast.show(t("archiveDone"));
+      toast.show(t("archiveDone"));
     };
     run()
       .catch((error: unknown) => {
@@ -152,14 +133,11 @@ function ArchiveModalInner({
     warning = content.warning;
   } else {
     const { target, descendants } = content;
-    const { refs, worktrees } = target.emptied;
     const parts: string[] = [];
     if (target.kind === "workspace" && target.worktree) {
       parts.push(t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"));
     }
-    if (worktrees > 0) parts.push(t("archiveAdditionalWorktrees", { n: worktrees }));
     if (descendants > 0) parts.push(t("archiveDescendants", { n: descendants }));
-    if (refs.length > 0) parts.push(t("archiveEmptied", { n: refs.length }));
     // One line per consequence: run together, the folder warnings got lost among the counts.
     warning = parts.length ? parts.map((part) => `• ${part}`).join("\n") : t("archiveMove");
   }

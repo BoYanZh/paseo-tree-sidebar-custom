@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { sidebarSettings } from "./shared/sidebar-settings";
+import { createLocalDaemonPool } from "./server/core/local-daemon";
 import { registerChat } from "./server/chat";
 import { registerAgent } from "./server/agent";
 import { registerProject } from "./server/project";
@@ -9,16 +10,17 @@ import { registerTitleFollow } from "./server/title-follow";
 import { registerSidebarState } from "./server/sidebar-state";
 
 export default function contribute(server: PluginServerContext) {
+  const daemon = createLocalDaemonPool();
   server.registerSettings(sidebarSettings);
   registerChat(server);
-  const stopAgent = registerAgent(server);
-  registerProject(server);
+  registerAgent(server, daemon);
+  registerProject(server, daemon);
   registerProjectOrder(server);
   registerRetitle(server);
-  const stopTitleFollow = registerTitleFollow(server);
+  const stopTitleFollow = registerTitleFollow(server, daemon);
   registerSidebarState(server);
   return () => {
     stopTitleFollow();
-    void stopAgent();
+    void daemon.stop();
   };
 }

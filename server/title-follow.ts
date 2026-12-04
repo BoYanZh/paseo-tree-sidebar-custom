@@ -2,7 +2,7 @@
 // workspace's row stands for takes the same name, so Paseo's tabs agree with the sidebar. A manual
 // rename in Tree Sidebar already sets both; this covers the titles the AI writes on its own.
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { renameAgentOnThisHost } from "./agent";
+import type { LocalDaemonPool } from "./core/local-daemon.ts";
 
 /** Written by the title plugin with each title it generates. */
 export const GENERATED_AT_META_KEY = "paseo-custom-title.generatedAt";
@@ -67,7 +67,7 @@ export function followName(workspace: FollowWorkspace, agent: FollowAgent | null
  * Stamps seen at start are only recorded: a title written before Tree Sidebar was running is
  * left alone, like any name changed since.
  */
-export function createTitleFollower(rename: (agentId: string, name: string) => Promise<void> = renameAgentOnThisHost) {
+export function createTitleFollower(rename: (agentId: string, name: string) => Promise<void>) {
   const stamps = new Map<string, string | null>();
   let started: Promise<void> | null = null;
   let release: (() => void) | null = null;
@@ -151,8 +151,12 @@ interface SubscriptionLike {
   release(): void;
 }
 
-export function registerTitleFollow(server: PluginServerContext): () => void {
-  const follower = createTitleFollower();
+const RENAME_TIMEOUT_MS = 15_000;
+
+export function registerTitleFollow(server: PluginServerContext, daemon: LocalDaemonPool): () => void {
+  const follower = createTitleFollower((agentId, name) =>
+    daemon.call((client) => client.updateAgent(agentId, { name }), RENAME_TIMEOUT_MS),
+  );
   // Titles are generated after a turn or for a new workspace; either hook brings the API.
   server.addHook("agent.turn.after", async (_event, { paseo }) => {
     void follower.start(paseo);

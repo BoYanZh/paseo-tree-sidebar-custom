@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PanResponder, ScrollView, View, type ViewStyle } from "react-native";
 import {
   useAgents,
@@ -31,7 +31,10 @@ import {
   computeProjectPendingPermissions,
   computeProjectUrgency,
   mergeProjectUrgency,
+  sameBranchList,
   sameDescendantSummary,
+  sameLane,
+  sameTerminalBucket,
   shareUnchanged,
   type AgentStatusEntry,
   type NodeDescendantSummary,
@@ -54,12 +57,21 @@ import {
   projectOrderKey,
   rootsGroup,
   sectionByHost,
+  staleNodeOrderGroups,
   upgradeOrder,
   type BlockLayout,
 } from "../shared/project-order";
 import { usePendingPermissions } from "./pending-permissions";
-import { useProviderSubagents } from "./running-items";
-import { useKeyedStore } from "./keyed-store";
+import { useProviderSubagents, useSyncOwnHostSubagents } from "./running-items";
+import { EMPTY_KEYED_STORE, useKeyedStore } from "./keyed-store";
+import {
+  parseFocusedRunningTab,
+  useFocusedRunningTabKey,
+  useOptionalOpenPanel,
+  useOptionalWorkspaceLayout,
+  type OpenPluginPanel,
+  type WorkspaceLayoutGetter,
+} from "./workspace-layout";
 import { ContextMenuHost, type ContextMenuItem, type ContextMenuState } from "./sidebar/context-menu";
 import {
   BatchActionBar,
@@ -82,7 +94,7 @@ import {
   type SelectionState,
 } from "../shared/sidebar-selection";
 import { useOwnHost } from "./own-host";
-import { TerminalIndexWatcher, type TerminalIndex } from "./terminal-index";
+import { TerminalIndexWatcher, type TerminalIndex, type WorkspaceTerminals } from "./terminal-index";
 import { useWorktrees } from "./worktrees";
 import {
   displayedOrder,
@@ -133,7 +145,11 @@ const visibleWorkspace = (w: PluginWorkspaceSnapshot) => !w.background && !w.arc
 // session is still there and Paseo's own sidebar keeps it. Archived agents never reach here.
 const visibleAgent = (a: PluginAgentSnapshot) => !a.background;
 
-export function NestedSidebar(view: PluginSidebarViewProps) {
+export function NestedSidebar(
+  view: PluginSidebarViewProps & { workspaceLayout?: WorkspaceLayoutGetter; openPanel?: OpenPluginPanel },
+) {
+  const workspaceLayout = useOptionalWorkspaceLayout(view.workspaceLayout);
+  const openPanel = useOptionalOpenPanel(view.openPanel);
   // The free chat folder is a project like the others, drawn as "General" (see `isChatProject`).
   const { settings } = useSidebarSettingsValues();
   const chatDir = useChatDir(settings.showGeneral);
@@ -161,22 +177,54 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   const ownHost = useOwnHost();
   const agentsByCwd = useAgents({ where: visibleAgent, groupBy: (a) => a.cwd });
   const workspacesByDir = useWorkspaces({ where: inTree, groupBy: (w) => w.directory });
-  const ownHostCwds = useMemo(() => {
-    if (ownHost === null) return [];
+  const { ownHostCwds, ownEntityCwds } = useMemo(() => {
+    if (ownHost === null) return { ownHostCwds: [] as readonly string[], ownEntityCwds: new Map<string, string>() };
     const set = new Set<string>();
+    const byEntity = new Map<string, string>();
     for (const group of agentsByCwd) {
-      if (group.key.length > 0 && group.items.some((r) => r.hostId === ownHost)) set.add(group.key);
+      if (group.key.length === 0) continue;
+      for (const r of group.items) {
+        if (r.hostId === ownHost) {
+          set.add(group.key);
+          byEntity.set(r.key, group.key);
+        }
+      }
     }
     for (const group of workspacesByDir) {
-      if (group.key.length > 0 && group.items.some((r) => r.hostId === ownHost)) set.add(group.key);
+      if (group.key.length === 0) continue;
+      for (const r of group.items) {
+        if (r.hostId === ownHost) {
+          set.add(group.key);
+          byEntity.set(r.key, group.key);
+        }
+      }
     }
     // Project roots too: a project opened on a linked worktree folder is drawn in its main project.
     for (const group of byRoot) {
       if (group.key.length > 0 && group.items.some((r) => r.hostId === ownHost)) set.add(group.key);
     }
-    return [...set].sort();
+    return { ownHostCwds: [...set].sort(), ownEntityCwds: byEntity };
   }, [ownHost, agentsByCwd, workspacesByDir, byRoot]);
-  const worktrees = useWorktrees({ cwds: ownHostCwds });
+  const [turnWatch, setTurnWatch] = useState<{ count: number; cwds: readonly string[] }>({ count: 0, cwds: [] });
+  const activeAgentKeyForWatch = view.active.agent?.key ?? null;
+  const activeWsKeyForWatch = view.active.workspace?.key ?? null;
+  const watchCwds = useMemo(() => {
+    const out: string[] = [];
+    if (activeAgentKeyForWatch) {
+      const cwd = ownEntityCwds.get(activeAgentKeyForWatch);
+      if (cwd) out.push(cwd);
+    }
+    if (activeWsKeyForWatch) {
+      const dir = ownEntityCwds.get(activeWsKeyForWatch);
+      if (dir && !out.includes(dir)) out.push(dir);
+    }
+    for (const cwd of turnWatch.cwds) {
+      if (!out.includes(cwd)) out.push(cwd);
+    }
+    return out;
+  }, [activeAgentKeyForWatch, activeWsKeyForWatch, ownEntityCwds, turnWatch.cwds]);
+  const worktrees = useWorktrees({ cwds: ownHostCwds, watchCwds, turnCompleteCount: turnWatch.count });
+  const worktreesStore = useKeyedStore(worktrees);
   // Projects opened on a linked worktree folder, drawn inside their main checkout's project.
   const projectAlias = useMemo(() => {
     const roots: ProjectRoot[] = [];
@@ -208,6 +256,23 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       workspaceProject,
     };
   }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias]);
+
+  const focusedRunningRaw = useFocusedRunningTabKey(workspaceLayout, view.active.workspace, ownHost);
+  const focusedRunning = useMemo(() => parseFocusedRunningTab(focusedRunningRaw), [focusedRunningRaw]);
+  const activeSubagentMap = useMemo(
+    () => (focusedRunning?.rowKey ? new Map([[focusedRunning.rowKey, true] as const]) : new Map<string, boolean>()),
+    [focusedRunning],
+  );
+  const activeSubagentStore = useKeyedStore(activeSubagentMap);
+  const focusedSubagentParentKey = useMemo(() => {
+    if (!focusedRunning) return null;
+    for (const ref of agentRefs.values()) {
+      if (ref.hostId === focusedRunning.hostId && ref.id === focusedRunning.parentAgentId) return ref.key;
+    }
+    return null;
+  }, [focusedRunning, agentRefs]);
+  const focusedSubagentEntryKey = focusedRunning?.entryKey ?? null;
+  const hasFocusedSubagentTab = focusedRunning !== null;
 
   const g = useMemo(() => computeGeometry(settings), [settings]);
 
@@ -270,9 +335,34 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   sharedUrgent.current = shareUnchanged(sharedUrgent.current, projectUrgent, (a, b) => a === b);
   const urgentStore = useKeyedStore(sharedUrgent.current);
 
+  // Refresh a session folder's git branch promptly when an agent turn on this host completes.
+  const prevActiveAgentsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const currentActive = new Set<string>();
+    for (const [key, entry] of agentStatus) {
+      if (entry.activeTurn && ownEntityCwds.has(key)) currentActive.add(key);
+    }
+    const previous = prevActiveAgentsRef.current;
+    prevActiveAgentsRef.current = currentActive;
+    if (!previous) return;
+    const finishedCwds = new Set<string>();
+    for (const key of previous) {
+      if (!currentActive.has(key)) {
+        const cwd = ownEntityCwds.get(key);
+        if (cwd) finishedCwds.add(cwd);
+      }
+    }
+    if (finishedCwds.size > 0) {
+      setTurnWatch((prev) => ({ count: prev.count + 1, cwds: [...finishedCwds] }));
+    }
+  }, [agentStatus, ownEntityCwds]);
+
   // Terminals and scripts are not rows: the row that carries their workspace counts them. Only
-  // workspaces in the tree count; the watcher re-renders the sidebar only when a chip would change.
+  // workspaces in the tree count; the watcher re-renders only the rows whose workspace chips changed.
   const [workspaceTerminals, setWorkspaceTerminals] = useState<TerminalIndex>(() => new Map());
+  const sharedTerminals = useRef<ReadonlyMap<string, WorkspaceTerminals>>(new Map());
+  sharedTerminals.current = shareUnchanged(sharedTerminals.current, workspaceTerminals, sameTerminalBucket);
+  const terminalsStore = useKeyedStore(sharedTerminals.current);
   // The agent each workspace row stands for: pinned rows open it rather than the workspace.
   const rowAgentByWorkspace = useMemo(() => {
     const map = new Map<string, string>();
@@ -493,8 +583,13 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   const isOlderRoot = useCallback((key: string) => olderRoots.has(key), [olderRoots]);
 
   const activePath = useMemo(
-    () => computeActivePath(fullBlocks, view.active.workspace?.key ?? null, view.active.agent?.key ?? null),
-    [fullBlocks, view.active.workspace?.key, view.active.agent?.key],
+    () =>
+      computeActivePath(
+        fullBlocks,
+        view.active.workspace?.key ?? null,
+        view.active.agent?.key ?? focusedSubagentParentKey,
+      ),
+    [fullBlocks, view.active.workspace?.key, view.active.agent?.key, focusedSubagentParentKey],
   );
 
   const [reordering, setReordering] = useState(false);
@@ -726,20 +821,54 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     [collapse, rootOf],
   );
   const openContextMenu = useCallback(
-    (title: string, x: number, y: number, items: readonly ContextMenuItem[]) => {
-      setContextMenu({ title, x, y, items });
+    (
+      title: string,
+      x: number,
+      y: number,
+      items: readonly ContextMenuItem[],
+      details?: ReactNode,
+      showDetailsOnWeb?: boolean,
+    ) => {
+      setContextMenu({ title, x, y, items, details, showDetailsOnWeb });
     },
     [],
   );
 
   const subagents = useProviderSubagents(settings.showRunningItems);
-  // Opening a session counts as seeing its failed sub-agents.
+  const { ownSubagentCandidates, ownSubagentIncludeFailed } = useMemo(() => {
+    if (!ownHost) return { ownSubagentCandidates: [] as readonly string[], ownSubagentIncludeFailed: EMPTY_KEYS };
+    const candidates: string[] = [];
+    const includeFailed = new Set<string>();
+    for (const [key, entry] of agentStatus) {
+      const ref = agentRefs.get(key);
+      if (!ref || ref.hostId !== ownHost) continue;
+      if (entry.activeTurn || entry.bucket !== "done") {
+        candidates.push(ref.id);
+        includeFailed.add(ref.id);
+      }
+    }
+    candidates.sort();
+    return { ownSubagentCandidates: candidates, ownSubagentIncludeFailed: includeFailed };
+  }, [ownHost, agentStatus, agentRefs]);
+  useSyncOwnHostSubagents({
+    enabled: settings.showRunningItems,
+    ownHost,
+    subagents,
+    candidateParentIds: ownSubagentCandidates,
+    includeFailedIds: ownSubagentIncludeFailed,
+  });
+  // Switching into a session counts as seeing its earlier failed sub-agents; a failure that happens
+  // while already viewing the session stays visible until dismissed or until leaving and returning.
   const activeAgentRef = view.active.agent ?? null;
   const acknowledge = subagents.acknowledge;
+  const prevActiveAgentKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeAgentRef) acknowledge(activeAgentRef);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeAgentRef?.key, subagents.byHost]);
+    const nextKey = activeAgentRef?.key ?? null;
+    if (nextKey && nextKey !== prevActiveAgentKeyRef.current && activeAgentRef) {
+      acknowledge(activeAgentRef);
+    }
+    prevActiveAgentKeyRef.current = nextKey;
+  }, [activeAgentRef, acknowledge]);
 
   const lanes = useMemo(() => {
     const collapsedNodes = new Set<string>();
@@ -759,11 +888,14 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     }
     return all;
   }, [blocks, isProjectOpen, collapse, rowWorktree]);
-  const lane = useCallback((nodeKey: string) => lanes.get(nodeKey) ?? null, [lanes]);
+  const sharedLanes = useRef<ReadonlyMap<string, Lane>>(new Map());
+  sharedLanes.current = shareUnchanged(sharedLanes.current, lanes, sameLane);
+  const lanesStore = useKeyedStore(sharedLanes.current);
+
   const summaries = useMemo(() => {
     const byKey = new Map<string, { label: string; worktreePath: string | null }>();
     for (const b of rowBranches.values()) byKey.set(b.key, b);
-    const all = new Map<string, BranchBelow[]>();
+    const all = new Map<string, readonly BranchBelow[]>();
     for (const block of fullBlocks) {
       for (const [node, counts] of branchesBelow(block.roots, (key) => rowBranches.get(key)?.key ?? null)) {
         all.set(node, counts.map(({ key, count }) => ({ ...byKey.get(key)!, count })));
@@ -771,7 +903,9 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     }
     return all;
   }, [fullBlocks, rowBranches]);
-  const branchesBelowOf = useCallback((nodeKey: string) => summaries.get(nodeKey) ?? null, [summaries]);
+  const sharedBranchesBelow = useRef<ReadonlyMap<string, readonly BranchBelow[]>>(new Map());
+  sharedBranchesBelow.current = shareUnchanged(sharedBranchesBelow.current, summaries, sameBranchList);
+  const branchesBelowStore = useKeyedStore(sharedBranchesBelow.current);
 
   const { t: te } = useTranslation(extText);
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
@@ -807,6 +941,32 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     for (const block of fullBlocks) collect(block.roots);
     return keys;
   }, [fullBlocks]);
+
+  const allLiveSessionKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const collect = (nodes: readonly TreeNode[]) => {
+      for (const node of nodes) {
+        keys.add(node.key);
+        collect(node.children);
+      }
+    };
+    for (const block of allBlocks) {
+      collect(block.roots);
+      if (block.idle) collect(block.idle);
+    }
+    return keys;
+  }, [allBlocks]);
+  const onlineHostsSet = useMemo(
+    () => new Set(hosts.filter((h) => h.status === "online").map((h) => h.serverId)),
+    [hosts],
+  );
+  const pruneNodes = order.pruneNodes;
+  useEffect(() => {
+    if (onlineHostsSet.size === 0) return;
+    if (projects.length === 0 && workspaceOrder.length === 0 && agentOrder.length === 0) return;
+    const stale = staleNodeOrderGroups(order.nodes, onlineHostsSet, allLiveSessionKeys);
+    if (stale.length > 0) pruneNodes(stale);
+  }, [order.nodes, onlineHostsSet, allLiveSessionKeys, projects.length, workspaceOrder.length, agentOrder.length, pruneNodes]);
 
   useEffect(() => {
     setSelection((prev) => pruneSelection(prev, allTreeKeys));
@@ -887,7 +1047,13 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     });
   }, []);
 
-  const isSelected = useCallback((key: string) => selection.selected.has(key), [selection.selected]);
+  const selectedMap = useMemo(
+    () => new Map([...selection.selected].map((k) => [k, true] as const)),
+    [selection.selected],
+  );
+  const sharedSelected = useRef<ReadonlyMap<string, boolean>>(new Map());
+  sharedSelected.current = shareUnchanged(sharedSelected.current, selectedMap, (a, b) => a === b);
+  const selectedStore = useKeyedStore(sharedSelected.current);
   const selectionActive = selection.selected.size > 0 || selection.mode;
 
   const selectedItems = useMemo(() => {
@@ -994,11 +1160,17 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   );
 
   const p = useMemo(() => palette(view.theme.colors), [view.theme]);
-  const selectedCount = selection.selected.size;
   const terminalInTree = useCallback((workspaceKey: string) => workspaceRefs.has(workspaceKey), [workspaceRefs]);
 
   // A jump to a row: the project opens, the row lights up for a moment and scrolls into view.
   const [flashKey, setFlashKey] = useState<string | null>(null);
+  const flashMap = useMemo(
+    () => (flashKey ? new Map([[flashKey, true] as const]) : new Map<string, boolean>()),
+    [flashKey],
+  );
+  const sharedFlash = useRef<ReadonlyMap<string, boolean>>(new Map());
+  sharedFlash.current = shareUnchanged(sharedFlash.current, flashMap, (a, b) => a === b);
+  const flashingStore = useKeyedStore(sharedFlash.current);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (flashTimer.current) clearTimeout(flashTimer.current);
@@ -1033,9 +1205,16 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
   const ctx: Ctx = useMemo(
     () => ({
       view,
+      ownHost,
+      workspaceLayout,
+      openPanel,
+      activeSubagent: activeSubagentStore,
+      focusedSubagentParentKey,
+      focusedSubagentEntryKey,
+      hasFocusedSubagentTab,
       hostLabel,
-      lane,
-      branchesBelow: branchesBelowOf,
+      lanes: lanesStore,
+      branchesBelow: branchesBelowStore,
       projectsGroup: projectsGroupOf,
       p,
       g,
@@ -1047,12 +1226,12 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       agentRefs,
       agentWorkspace,
       workspaceProject,
-      workspaceTerminals,
+      workspaceTerminals: terminalsStore,
       descendantSummary: summaryStore,
       projectPendingPermissions: pendingStore,
       projectUrgent: urgentStore,
       backgroundWorkAgentKeys,
-      worktrees,
+      worktrees: worktreesStore,
       retitleAvailable,
       hasPendingPermission,
       subagents,
@@ -1068,7 +1247,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       setTopPinned: collapse.setTopPinned,
       isChatProject,
       isOlderRoot,
-      flashKey,
+      flashing: flashingStore,
       reveal,
       scrollToRow,
       openContextMenu,
@@ -1085,8 +1264,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       rootGroup,
       selectionActive,
       pinnedScope: false,
-      selectedCount,
-      isSelected,
+      selectedRows: selectedStore,
       handleRowSelect,
       toggleSelectRow,
       setRowDescriptor,
@@ -1098,9 +1276,16 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
     }),
     [
       view,
+      ownHost,
+      workspaceLayout,
+      openPanel,
+      activeSubagentStore,
+      focusedSubagentParentKey,
+      focusedSubagentEntryKey,
+      hasFocusedSubagentTab,
       hostLabel,
-      lane,
-      branchesBelowOf,
+      lanesStore,
+      branchesBelowStore,
       projectsGroupOf,
       p,
       g,
@@ -1111,12 +1296,12 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       agentRefs,
       agentWorkspace,
       workspaceProject,
-      workspaceTerminals,
+      terminalsStore,
       summaryStore,
       pendingStore,
       urgentStore,
       backgroundWorkAgentKeys,
-      worktrees,
+      worktreesStore,
       retitleAvailable,
       hasPendingPermission,
       subagents,
@@ -1132,7 +1317,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       collapse.setTopPinned,
       isChatProject,
       isOlderRoot,
-      flashKey,
+      flashingStore,
       reveal,
       scrollToRow,
       openContextMenu,
@@ -1148,8 +1333,7 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       guard,
       rootGroup,
       selectionActive,
-      selectedCount,
-      isSelected,
+      selectedStore,
       handleRowSelect,
       toggleSelectRow,
       setRowDescriptor,
@@ -1171,14 +1355,14 @@ export function NestedSidebar(view: PluginSidebarViewProps) {
       ...ctx,
       pinnedScope: true,
       g: { ...ctx.g, slotX: (depth: number) => ctx.g.slotX(depth) - step, connectorX: (column: number) => ctx.g.connectorX(column) - step },
-      lane: () => null,
+      lanes: EMPTY_KEYED_STORE,
       isNodeOpen: (key: string) => ctx.isGroupOpen(`pin:${key}`),
       toggleNode: (key: string) => ctx.toggleGroup(`pin:${key}`),
       canDragSessions: false,
       register: () => {},
       pressed: () => {},
       setRowDescriptor: () => {},
-      flashKey: null,
+      flashing: EMPTY_KEYED_STORE,
     };
   }, [ctx]);
   const nodeByKey = useMemo(() => {

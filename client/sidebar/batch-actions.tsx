@@ -525,9 +525,6 @@ export function BatchArchiveModal({
           } else {
             await paseo.agents.ref(target.ref).archive();
           }
-          for (const emptiedRef of target.emptied.refs) {
-            await paseo.workspaces.ref(emptiedRef).archive().catch(() => {});
-          }
           succeededKeys.push(item.key);
           nextResults.push({ key: item.key, label: item.label, status: "ok" });
         } catch (error) {

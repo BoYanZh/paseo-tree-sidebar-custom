@@ -14,7 +14,7 @@ Turn it on under Settings, Sidebar, Sidebar view, Tree Sidebar. Lineage comes fi
 - Drag projects and sessions to set your own order, which every client sees; a project added later joins at the end. On mobile, long-press a project header instead.
 - Rename a row: the name becomes the workspace's Paseo title and the agent's name, so Paseo's tabs agree. Agents on other hosts keep their name (only this plugin's host can rename them). When the Custom Title plugin writes an AI title, the row's agent takes that name too.
 - A row with anything under it carries one capsule, such as "● 2 / 27": how many are busy (or waiting for input) out of how many, counting nested sessions and the agent's own running work together. Folded, it turns amber or red when one below waits or failed, and the line under the row names the busiest branches. Press the capsule to fold or open the row; the row keeps its provider's logo.
-- Work an agent runs inside its own session (provider sub-agents, shells, monitors, heartbeats) shows under its row. On a row without nested sessions it starts open while something works and folded when it only waits; heartbeats between runs do not spin.
+- Work an agent runs inside its own session (provider sub-agents, shells, monitors, heartbeats) shows under its row. Pressing a provider sub-agent (Paseo 0.19+) or a background task on this plugin's host opens its own tab (or side pane on Paseo 0.19+) and highlights the row while focused: background task tabs stream live output for Claude Code shells and monitors, show prompt, cadence and run history for heartbeats, and provide full command copy and stop controls. On a row without nested sessions the list starts open while something works and folded when it only waits; heartbeats between runs do not spin.
 - Choose the buttons a row shows on hover in the plugin settings: pin within this level, rename, AI rename, copy reference, copy path and archive. On hover a row's pins join the buttons; press one to unpin.
 - Pin a row within its level to keep it first among its siblings (grey pin), or pin it to the top to keep it in the pinned section (accent-colored pin). A project's top row pinned to the top shows only there; nested rows stay under their parent. Pinned rows are the same rows, nested sessions included, and fold on their own.
 - Archiving a row archives its agent and leaves the workspace. Clean up worktree removes the workspace with its worktree folder, after asking; it is unavailable while something there is running.
@@ -40,16 +40,16 @@ None of its own. It reads sessions, workspaces and projects through the Paseo pl
 
 **Commands it runs on the daemon host** (separate processes, no shell, each argument passed on its own)
 
-- The Paseo CLI against this daemon's home (`--home` from `PASEO_HOME`): `agent update --name` when you rename a row or an AI title arrives, and `project delete` only after you confirm Remove from Paseo.
 - Read-only `git` (`rev-parse`, `worktree list`, `symbolic-ref`, `for-each-ref`) in each session's folder for worktree badges and the default branch. It runs against the session's folder, not any `GIT_DIR` or similar variables set for the daemon, and each folder's answer is reused for a few seconds.
 
 **Connection to its own daemon**
 
-- Mark as read needs a call the plugin API lacks, so the plugin opens one local connection to the daemon it runs in, using Paseo's own client from the installed Paseo, and asks it to clear the unread mark of the sessions you chose. It never connects to other hosts.
+- Listing existing provider sub-agents on load, inspecting agent and heartbeat schedule details for the Background work tab, Mark as read, agent rename (manual or when an AI title arrives) and Remove from Paseo need calls the plugin API lacks, so the plugin shares one local connection to the daemon it runs in, using Paseo's own client from the installed Paseo. It never connects to other hosts.
 
 **Files it reads**
 
 - `~/.paseo/config.json` (or `$PASEO_HOME/config.json`) to see whether the Custom Title plugin is enabled, for AI rename. Tree Sidebar checks `$PASEO_HOME/server-id` when the daemon API cannot provide its host ID for worktree badges and project visibility changes.
+- `/tmp/claude-<uid>/<project>/<session>/tasks/<task>.output` (or under `$TMPDIR` / `$CLAUDE_CODE_TMPDIR`, owned by the daemon user) when the Background work tab is open for a Claude Code background shell or monitor.
 
 **Files it writes**
 

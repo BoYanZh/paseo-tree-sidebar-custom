@@ -22,7 +22,7 @@ import {
   workspaceIndicator,
 } from "../marks";
 import type { Bucket } from "../look";
-import { ArchiveModal, useArchive, type ArchiveTarget, NO_EMPTIED } from "../archive";
+import { ArchiveModal, useArchive, type ArchiveTarget } from "../archive";
 import { RenameModal, renameFallback, useAgentRename, useCarrierRename } from "../rename";
 import { runAiRetitle } from "../retitle";
 import { sidebarText } from "../sidebar-strings";
@@ -48,16 +48,10 @@ import {
   Glyph,
 } from "./row";
 
-/** Whether `TerminalChips` shows anything for this workspace. */
-function hasTerminalChips(workspaceKey: string, ctx: Ctx): boolean {
-  const entry = ctx.workspaceTerminals.get(workspaceKey);
-  return !!entry && entry.scripts.length + entry.terminals.length > 0;
-}
-
 /** Counts of a workspace's open terminals and scripts; each opens the first of its kind. */
 export function TerminalChips({ workspaceKey, height, ctx }: { workspaceKey: string; height?: number; ctx: Ctx }) {
   const { t } = useTranslation(sidebarText);
-  const entry = ctx.workspaceTerminals.get(workspaceKey);
+  const entry = useKeyed(ctx.workspaceTerminals, workspaceKey);
   if (!entry) return null;
   const chip = (refs: readonly TerminalRef[], icon: string, label: string) =>
     refs.length > 0 ? (
@@ -126,8 +120,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const active = rootAgent
     ? activeAgent
       ? activeAgent === rootAgent.key
-      : inWorkspace
-    : inWorkspace && !activeAgent;
+      : inWorkspace && !ctx.hasFocusedSubagentTab
+    : inWorkspace && !activeAgent && !ctx.hasFocusedSubagentTab;
   const root = useAgent(rootAgent ?? node.key, (a) => ({
     provider: a.provider,
     title: a.title,
@@ -153,13 +147,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             rootAgent: null,
             worktree: ws.kind === "worktree",
             hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
-            emptied: NO_EMPTIED,
           }
         : null,
     [reference, ws?.kind, ws?.additions, ws?.deletions],
   );
   const target: ArchiveTarget | null = useMemo(
-    () => (rootAgent ? { kind: "agent", ref: rootAgent, emptied: NO_EMPTIED } : workspaceTarget),
+    () => (rootAgent ? { kind: "agent", ref: rootAgent } : workspaceTarget),
     [rootAgent, workspaceTarget],
   );
   const archive = useArchive(target);
@@ -184,7 +177,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const canArchive = ws ? (rootAgent ? !root?.activeTurn : ws.indicator !== "running") && !hasActiveDescendants : false;
   // A worktree goes only when no session runs in it or under its row.
   const canCleanUp = ws ? ws.indicator !== "running" && !root?.activeTurn && !hasActiveDescendants : false;
-  const rowSelected = ctx.isSelected(node.key);
+  const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
+  const terminals = useKeyed(ctx.workspaceTerminals, node.key);
+  const hasTerminals = !!terminals && terminals.scripts.length + terminals.terminals.length > 0;
+  const worktree = useKeyed(ctx.worktrees, reference && ws ? worktreeKey(reference.hostId, ws.directory) : "") ?? null;
+  const branchesBelow = useKeyed(ctx.branchesBelow, node.key) ?? null;
   const setRowDescriptor = ctx.setRowDescriptor;
   useEffect(() => {
     if (!ws || !reference || label === undefined) {
@@ -259,7 +256,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   );
   // A branch only says something when the row works in its own worktree; rows on the project's
   // checkout would all repeat the same branch.
-  const worktree = ctx.worktrees.get(worktreeKey(reference.hostId, ws.directory)) ?? null;
   const badge = worktreeBadge(worktree);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
@@ -363,6 +359,16 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     return items;
   };
 
+  const detailLines = (
+    <>
+      <CardProject projectKey={pinnedProject(node, depth, ctx)} ctx={ctx} />
+      <CardBranch worktree={worktree} badge={badge} fallback={ws.branch} p={p} />
+      <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
+      {ws.additions !== null && ws.deletions !== null ? <CardDiff additions={ws.additions} deletions={ws.deletions} p={p} /> : null}
+      <CardTerminals workspaceKey={node.key} ctx={ctx} />
+    </>
+  );
+
   return (
     <>
     {modal}
@@ -378,14 +384,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         if (ctx.handleRowSelect(node.key, readSelectionModifiers(e))) open_();
       }}
       onLongPress={() =>
-        rowSelected && ctx.selectedCount > 0
+        rowSelected
           ? ctx.openBatchContextMenu(16, 16)
-          : ctx.openContextMenu(label, 16, 16, buildMenuItems())
+          : ctx.openContextMenu(label, 16, 16, buildMenuItems(), detailLines)
       }
       onContextMenu={(x, y) =>
-        rowSelected && ctx.selectedCount > 0
+        rowSelected
           ? ctx.openBatchContextMenu(x, y)
-          : ctx.openContextMenu(label, x, y, buildMenuItems())
+          : ctx.openContextMenu(label, x, y, buildMenuItems(), detailLines)
       }
       card={() => (
         <>
@@ -394,17 +400,13 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             title={label}
             p={p}
           />
-          <CardProject projectKey={pinnedProject(node, depth, ctx)} ctx={ctx} />
-          <CardBranch worktree={worktree} badge={badge} fallback={ws.branch} p={p} />
-          <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
-          {ws.additions !== null && ws.deletions !== null ? <CardDiff additions={ws.additions} deletions={ws.deletions} p={p} /> : null}
-          <CardTerminals workspaceKey={node.key} ctx={ctx} />
+          {detailLines}
         </>
       )}
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !cleanup.confirming && !rename.editing;
         const title = (
           <Text
             numberOfLines={1}
@@ -466,7 +468,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           const project = pinnedProject(node, depth, ctx);
           const branchText = worktree && badge && showFullBadge ? <WorktreeBranchText info={worktree} spec={badge} p={p} /> : null;
           const sub =
-            layout === "two-line" && (project || branchText || branchLine || hasDiff || hasTerminalChips(node.key, ctx)) ? (
+            layout === "two-line" && (project || branchText || branchLine || hasDiff || hasTerminals) ? (
               <SubLine
                 left={<>{project ? <ForeignProjectChip projectKey={project} ctx={ctx} /> : null}{branchText}{branchLine}</>}
                 right={
@@ -503,7 +505,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
                 )}
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}
-              <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
+              <BranchesBelow branches={branchesBelow} open={open} ctx={ctx} />
               {layout === "single" ? branchLine : null}
             </View>
           </>
@@ -553,22 +555,58 @@ export const AgentRow = memo(function AgentRow({
   const hasActiveDescendants = summary?.hasActiveDescendants ?? false;
   const below: Bucket = !open ? (summary?.urgentBelow ?? "done") : "done";
   const target: ArchiveTarget | null = useMemo(
-    () => (reference ? { kind: "agent", ref: reference, emptied: NO_EMPTIED } : null),
+    () => (reference ? { kind: "agent", ref: reference } : null),
     [reference],
   );
   const rename = useAgentRename(reference ?? null, agent?.title ?? null);
   const togglePin = () => {
     if (reference) ctx.setTopPinned([reference.key], !pinned);
   };
-  const archive = useArchive(target);
-  const canArchive = agent ? !isAgentTurnActive(agent.status) && !hasActiveDescendants : false;
-  const rowSelected = ctx.isSelected(node.key);
-  const setRowDescriptor = ctx.setRowDescriptor;
   const agentWsKey = ctx.agentWorkspace.get(node.key);
   const agentWsRef = agentWsKey ? (ctx.workspaceRefs.get(agentWsKey) ?? null) : null;
-  // A row that owns a workspace other than its parent's shows that workspace's terminals and diff.
+  // A row that owns a workspace other than its parent's shows that workspace's terminals, diff and worktree cleanup.
   const ownWorkspace = away && node.ownsWorkspace ? away : null;
-  const ownDiff = useDiffStat(ownWorkspace, node.key, ctx);
+  const ownWsRef = ownWorkspace ? agentWsRef : null;
+  const ownWsRaw = useWorkspace(ownWsRef ?? ownWorkspace ?? node.key, (w) => ({
+    kind: w.kind,
+    indicator: w.indicator,
+    branch: w.branch,
+    additions: w.diffStat?.additions ?? null,
+    deletions: w.diffStat?.deletions ?? null,
+  }));
+  const ownWs = ownWorkspace && ownWsRaw ? ownWsRaw : null;
+  const ownDiff =
+    ownWs && ownWs.additions !== null && ownWs.deletions !== null
+      ? { additions: ownWs.additions, deletions: ownWs.deletions }
+      : null;
+  const isOwnWorktree = !!ownWsRef && ownWs?.kind === "worktree";
+  const ownHasChanges = ownDiff !== null && ownDiff.additions + ownDiff.deletions > 0;
+  const cleanupTarget: ArchiveTarget | null = useMemo(
+    () =>
+      isOwnWorktree && ownWsRef
+        ? {
+            kind: "workspace",
+            ref: ownWsRef,
+            rootAgent: reference ?? null,
+            worktree: true,
+            hasChanges: ownHasChanges,
+          }
+        : null,
+    [isOwnWorktree, ownWsRef, reference, ownHasChanges],
+  );
+  const archive = useArchive(target);
+  const cleanup = useArchive(cleanupTarget);
+  const canArchive = agent ? !isAgentTurnActive(agent.status) && !hasActiveDescendants : false;
+  const canCleanUp =
+    isOwnWorktree && agent
+      ? ownWs!.indicator !== "running" && !isAgentTurnActive(agent.status) && !hasActiveDescendants
+      : false;
+  const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
+  const ownTerminals = useKeyed(ctx.workspaceTerminals, ownWorkspace ?? "");
+  const hasTerminals = !!ownWorkspace && !!ownTerminals && ownTerminals.scripts.length + ownTerminals.terminals.length > 0;
+  const worktree = useKeyed(ctx.worktrees, reference && agent ? worktreeKey(reference.hostId, agent.cwd) : "") ?? null;
+  const branchesBelow = useKeyed(ctx.branchesBelow, node.key) ?? null;
+  const setRowDescriptor = ctx.setRowDescriptor;
   useEffect(() => {
     if (!agent || !reference) {
       setRowDescriptor(node.key, null);
@@ -582,8 +620,8 @@ export const AgentRow = memo(function AgentRow({
       agentRef: reference,
       pinned,
       canArchive,
-      worktree: false,
-      hasChanges: false,
+      worktree: isOwnWorktree,
+      hasChanges: ownHasChanges,
       archiveTarget: target,
       activeTurn: isAgentTurnActive(agent.status),
       copyRefId: reference.id,
@@ -598,13 +636,14 @@ export const AgentRow = memo(function AgentRow({
     reference,
     agentWsRef,
     canArchive,
+    isOwnWorktree,
+    ownHasChanges,
     target,
   ]);
   useEffect(() => () => setRowDescriptor(node.key, null), [setRowDescriptor, node.key]);
   if (!agent || !reference) return null;
   const { p, g, settings } = ctx;
   const totalChildren = summary?.totalCount ?? 0;
-  const worktree = ctx.worktrees.get(worktreeKey(reference.hostId, agent.cwd)) ?? null;
   const badge = worktreeBadge(worktree);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
@@ -617,6 +656,18 @@ export const AgentRow = memo(function AgentRow({
       target={target}
       descendants={totalChildren}
       danger={false}
+      p={p}
+    />
+  ) : null;
+  const cleanupModal = cleanupTarget ? (
+    <ArchiveModal
+      state={cleanup}
+      title={agent.label}
+      warning={[t(cleanupTarget.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"), t("cleanUpWorktreeAgents")]
+        .map((part) => `• ${part}`)
+        .join("\n")}
+      danger
+      labels={{ heading: t("cleanUpWorktreeTitle"), icon: "FolderX", confirm: t("cleanUpWorktree"), pending: t("archiving"), cancel: t("cancel") }}
       p={p}
     />
   ) : null;
@@ -694,12 +745,35 @@ export const AgentRow = memo(function AgentRow({
         onPress: archive.begin,
       },
     );
+    if (isOwnWorktree) {
+      items.push({
+        id: "clean-up-worktree",
+        label: t("cleanUpWorktree"),
+        icon: "FolderX",
+        disabled: !canCleanUp,
+        disabledReason: !canCleanUp ? te("archiveBlocked") : undefined,
+        danger: true,
+        onPress: cleanup.begin,
+      });
+    }
     return items;
   };
+
+  const bucket = mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below);
+  const detailLines = (
+    <>
+      <CardProject projectKey={pinnedProject(node, depth, ctx) ?? node.foreignProject} ctx={ctx} />
+      <CardBranch worktree={worktree} badge={badge} fallback={ownWs?.branch} p={p} />
+      <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
+      {ownDiff ? <CardDiff additions={ownDiff.additions} deletions={ownDiff.deletions} p={p} /> : null}
+      <CardTerminals workspaceKey={ownWorkspace} ctx={ctx} />
+    </>
+  );
 
   return (
     <>
     {modal}
+    {cleanupModal}
     <RenameModal state={rename} p={p} />
     <Row
       depth={depth}
@@ -713,29 +787,25 @@ export const AgentRow = memo(function AgentRow({
         }
       }}
       onLongPress={() =>
-        rowSelected && ctx.selectedCount > 0
+        rowSelected
           ? ctx.openBatchContextMenu(16, 16)
-          : ctx.openContextMenu(agent.label, 16, 16, buildMenuItems())
+          : ctx.openContextMenu(agent.label, 16, 16, buildMenuItems(), detailLines)
       }
       onContextMenu={(x, y) =>
-        rowSelected && ctx.selectedCount > 0
+        rowSelected
           ? ctx.openBatchContextMenu(x, y)
-          : ctx.openContextMenu(agent.label, x, y, buildMenuItems())
+          : ctx.openContextMenu(agent.label, x, y, buildMenuItems(), detailLines)
       }
       card={() => (
         <>
           <CardTitle mark={<ProviderMark provider={agent.provider} p={p} />} title={agent.label} p={p} />
-          <CardProject projectKey={pinnedProject(node, depth, ctx) ?? node.foreignProject} ctx={ctx} />
-          <CardBranch worktree={worktree} badge={badge} p={p} />
-          <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
-          {ownDiff ? <CardDiff additions={ownDiff.additions} deletions={ownDiff.deletions} p={p} /> : null}
-          <CardTerminals workspaceKey={ownWorkspace} ctx={ctx} />
+          {detailLines}
         </>
       )}
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !cleanup.confirming && !rename.editing;
         const title = (
           <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
             {agent.label}
@@ -747,9 +817,10 @@ export const AgentRow = memo(function AgentRow({
             {actions ? (
               <View style={{ flexDirection: "row", gap: 2 }}>
                 <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} />
+                {bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
               </View>
             ) : (
-              <StatusMark bucket={mostUrgent(agentBucket(agent, ctx.hasPendingPermission(reference)), below)} p={p} />
+              <StatusMark bucket={bucket} p={p} />
             )}
             <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
           </>
@@ -764,8 +835,8 @@ export const AgentRow = memo(function AgentRow({
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
                 {title}
                 <PinnedProjectChip node={node} depth={depth} ctx={ctx} />
-                {iconBadge}
                 {pins}
+                {iconBadge}
                 {foreign}
                 {ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} ctx={ctx} /> : null}
                 {ownDiff ? <DiffCount additions={ownDiff.additions} deletions={ownDiff.deletions} ctx={ctx} /> : null}
@@ -777,9 +848,8 @@ export const AgentRow = memo(function AgentRow({
         } else {
           const project = pinnedProject(node, depth, ctx);
           const branchText = worktree && badge && showFullBadge ? <WorktreeBranchText info={worktree} spec={badge} p={p} /> : null;
-          const terminals = ownWorkspace && hasTerminalChips(ownWorkspace, ctx);
           const sub =
-            layout === "two-line" && (project || branchText || foreign || ownDiff || terminals) ? (
+            layout === "two-line" && (project || branchText || foreign || ownDiff || hasTerminals) ? (
               <SubLine
                 left={<>{project ? <ForeignProjectChip projectKey={project} ctx={ctx} /> : null}{foreign}{branchText}</>}
                 right={
@@ -794,8 +864,8 @@ export const AgentRow = memo(function AgentRow({
             <>
               <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
                 {title}
-                {layout === "two-line" ? iconBadge : null}
                 {pins}
+                {layout === "two-line" ? iconBadge : null}
                 {status}
               </View>
               {sub}
@@ -808,7 +878,7 @@ export const AgentRow = memo(function AgentRow({
             <ProviderMark provider={agent.provider} p={ctx.p} />
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}
-              <BranchesBelow branches={ctx.branchesBelow(node.key)} open={open} ctx={ctx} />
+              <BranchesBelow branches={branchesBelow} open={open} ctx={ctx} />
             </View>
           </>
         );
@@ -859,17 +929,6 @@ export function BranchesBelow({ branches, open, ctx }: { branches: readonly Bran
   );
 }
 
-/** A workspace's diff against its base, e.g. "+12 -3"; null when Paseo has none. */
-function useDiffStat(workspaceKey: string | null, fallbackKey: string, ctx: Ctx): { additions: number; deletions: number } | null {
-  const reference = workspaceKey ? ctx.workspaceRefs.get(workspaceKey) : undefined;
-  const diff = useWorkspace(reference ?? workspaceKey ?? fallbackKey, (w) => ({
-    additions: w.diffStat?.additions ?? null,
-    deletions: w.diffStat?.deletions ?? null,
-  }));
-  if (!workspaceKey || !diff || diff.additions === null || diff.deletions === null) return null;
-  return { additions: diff.additions, deletions: diff.deletions };
-}
-
 /** "+12 -3", kept whole: it never wraps or gives way to the text beside it. `short` cuts each count to four characters. */
 export function DiffCount({
   additions,
@@ -896,7 +955,7 @@ export function DiffCount({
 type GitWorktree = Extract<WorktreeInfo, { kind: "git" }>;
 
 /** The card's branch line: the worktree badge's branch in its color, else Paseo's branch. */
-function CardBranch({ worktree, badge, fallback, p }: { worktree: GitWorktree | null; badge: WorktreeBadgeSpec | null; fallback?: string | null; p: Palette }) {
+export function CardBranch({ worktree, badge, fallback, p }: { worktree: GitWorktree | null; badge: WorktreeBadgeSpec | null; fallback?: string | null; p: Palette }) {
   const { t } = useTranslation(sidebarText);
   if (worktree && badge) {
     const linked = badge.tone === "linked";
@@ -910,14 +969,15 @@ function CardBranch({ worktree, badge, fallback, p }: { worktree: GitWorktree | 
 }
 
 /** The card's project line, for rows that name a project: pinned rows and sessions in another project. */
-function CardProject({ projectKey, ctx }: { projectKey: string | null | undefined; ctx: Ctx }) {
+export function CardProject({ projectKey, ctx }: { projectKey: string | null | undefined; ctx: Ctx }) {
   const reference = projectKey ? ctx.projectRefs.get(projectKey) : undefined;
   return reference ? <CardLine icon="Box" p={ctx.p}><ProjectName reference={reference} /></CardLine> : null;
 }
 
 /** The card's terminal and script counts. */
-function CardTerminals({ workspaceKey, ctx }: { workspaceKey: string | null; ctx: Ctx }) {
-  if (!workspaceKey || !hasTerminalChips(workspaceKey, ctx)) return null;
+export function CardTerminals({ workspaceKey, ctx }: { workspaceKey: string | null; ctx: Ctx }) {
+  const entry = useKeyed(ctx.workspaceTerminals, workspaceKey ?? "");
+  if (!workspaceKey || !entry || entry.scripts.length + entry.terminals.length === 0) return null;
   return (
     <View style={{ flexDirection: "row", gap: 10, paddingLeft: 2 }}>
       <TerminalChips workspaceKey={workspaceKey} height={17} ctx={ctx} />

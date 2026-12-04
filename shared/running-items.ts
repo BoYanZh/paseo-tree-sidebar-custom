@@ -74,7 +74,14 @@ export function applySubagentUpdate(index: SubagentIndex, update: ProviderSubage
       next.delete(sub.id);
       return next;
     }
-    if (previous && previous.status === sub.status && previous.updatedAt === sub.updatedAt && previous.title === sub.title) {
+    if (
+      previous &&
+      previous.status === sub.status &&
+      previous.updatedAt === sub.updatedAt &&
+      previous.title === sub.title &&
+      previous.description === sub.description &&
+      previous.subtitle === sub.subtitle
+    ) {
       return current;
     }
     const next = new Map(current);
@@ -83,11 +90,38 @@ export function applySubagentUpdate(index: SubagentIndex, update: ProviderSubage
   });
 }
 
+export interface SeedSubagentOptions {
+  /**
+   * Whether failed sub-agents from the listed history should be added when not already shown.
+   * False for already-read sessions on initial load so acknowledged failures from past days stay gone.
+   */
+  readonly includeFailed?: boolean;
+  /** ISO timestamp taken before the list request, so updates newer than the request win. */
+  readonly requestedAt?: string;
+}
+
 /** Seeds a parent's sub-agents from a full list (when the host can list them). */
-export function seedSubagents(index: SubagentIndex, parentAgentId: string, list: readonly ProviderSubagent[]): SubagentIndex {
+export function seedSubagents(
+  index: SubagentIndex,
+  parentAgentId: string,
+  list: readonly ProviderSubagent[],
+  options: SeedSubagentOptions = {},
+): SubagentIndex {
+  const includeFailed = options.includeFailed ?? true;
+  const requestedAt = options.requestedAt;
   return withParent(index, parentAgentId, (current) => {
     const next = new Map<string, ProviderSubagent>();
-    for (const sub of list) if (sub.parentAgentId === parentAgentId && kept(sub.status)) next.set(sub.id, sub);
+    for (const sub of list) {
+      if (sub.parentAgentId !== parentAgentId || !kept(sub.status)) continue;
+      const existing = current.get(sub.id);
+      if (sub.status === "failed" && !includeFailed && !existing) continue;
+      next.set(sub.id, existing && existing.updatedAt > sub.updatedAt ? existing : sub);
+    }
+    if (requestedAt) {
+      for (const [id, existing] of current) {
+        if (!next.has(id) && existing.updatedAt > requestedAt) next.set(id, existing);
+      }
+    }
     if (next.size === current.size && [...next].every(([id, sub]) => current.get(id) === sub)) return current;
     return next;
   });
@@ -98,6 +132,17 @@ export function clearFailed(index: SubagentIndex, parentAgentId: string): Subage
   return withParent(index, parentAgentId, (current) => {
     if (![...current.values()].some((sub) => sub.status === "failed")) return current;
     return new Map([...current].filter(([, sub]) => sub.status !== "failed"));
+  });
+}
+
+/** Drops one non-running sub-agent (for example a dismissed failure) from its parent's list. */
+export function dismissSubagent(index: SubagentIndex, parentAgentId: string, subagentId: string): SubagentIndex {
+  return withParent(index, parentAgentId, (current) => {
+    const target = current.get(subagentId);
+    if (!target || target.status === "running") return current;
+    const next = new Map(current);
+    next.delete(subagentId);
+    return next;
   });
 }
 
@@ -138,12 +183,21 @@ export function runningEntries(
   return entries;
 }
 
-/** Shows at most `max` entries, failed sub-agents first so a failure is never hidden in the overflow. */
-export function capEntries(entries: readonly RunningEntry[], max: number): { visible: RunningEntry[]; hidden: number } {
+/**
+ * Shows at most `max` entries, failed sub-agents (and an actively viewed `keepKey`) first so a
+ * failure or the open sub-agent tab is never hidden in the overflow.
+ */
+export function capEntries(
+  entries: readonly RunningEntry[],
+  max: number,
+  keepKey?: string | null,
+): { visible: RunningEntry[]; hidden: number } {
   if (entries.length <= max) return { visible: [...entries], hidden: 0 };
-  const failed = entries.filter((e) => e.type === "subagent" && e.subagent.status === "failed");
-  const rest = entries.filter((e) => !(e.type === "subagent" && e.subagent.status === "failed"));
-  const visible = [...failed, ...rest].slice(0, Math.max(0, max));
+  const priority = (e: RunningEntry) =>
+    (keepKey && e.key === keepKey) || (e.type === "subagent" && e.subagent.status === "failed");
+  const pinned = entries.filter(priority);
+  const rest = entries.filter((e) => !priority(e));
+  const visible = [...pinned, ...rest].slice(0, Math.max(0, max));
   const shown = new Set(visible.map((e) => e.key));
   return { visible: entries.filter((e) => shown.has(e.key)), hidden: entries.length - visible.length };
 }
@@ -151,18 +205,46 @@ export function capEntries(entries: readonly RunningEntry[], max: number): { vis
 export function entryLabel(entry: RunningEntry): string {
   if (entry.type === "subagent") {
     const sub = entry.subagent;
-    return sub.title?.trim() || sub.description?.trim() || sub.provider;
+    // `description` is the task given to this sub-agent; `title` is often the agent type ("Explore")
+    // shared across a fan-out, so preferring `description` tells sibling sub-agents apart.
+    return sub.description?.trim() || sub.title?.trim() || sub.provider;
   }
   return entry.item.description?.trim() || entry.item.command?.trim() || entry.item.kind;
 }
 
-/** A second line: the sub-agent's subtitle or the shell's command when it differs from the label. */
+/** Secondary text beside the title: the sub-agent's subtitle/type or the shell's command when distinct. */
 export function entryDetail(entry: RunningEntry): string | null {
   const label = entryLabel(entry);
-  let detail = entry.type === "subagent" ? entry.subagent.subtitle?.trim() : entry.item.command?.trim();
-  // Claude subtitles start with the agent type, which is often the label too ("Explore · Haiku …").
+  let detail: string | undefined;
+  if (entry.type === "subagent") {
+    const sub = entry.subagent;
+    detail = sub.subtitle?.trim() || (sub.description?.trim() ? sub.title?.trim() : undefined);
+  } else {
+    detail = entry.item.command?.trim();
+  }
+  // Claude subtitles start with the agent type, which is often the label when `description` is absent.
   if (detail?.startsWith(`${label} · `)) detail = detail.slice(label.length + 3).trim();
   return detail && detail !== label ? detail : null;
+}
+
+/** Compact human duration from an ISO start time (`14s`, `3m 04s`, `1h 12m`, `2d 3h`); null when invalid. */
+export function formatElapsed(startedAt: string, nowMs = Date.now()): string | null {
+  if (!startedAt) return null;
+  const start = Date.parse(startedAt);
+  if (!Number.isFinite(start)) return null;
+  const totalSeconds = Math.max(0, Math.floor((nowMs - start) / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (totalMinutes < 60) {
+    return totalMinutes < 10 && seconds > 0 ? `${totalMinutes}m ${String(seconds).padStart(2, "0")}s` : `${totalMinutes}m`;
+  }
+  const totalHours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (totalHours < 24) return minutes > 0 ? `${totalHours}h ${minutes}m` : `${totalHours}h`;
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
 }
 
 export function entryIcon(entry: RunningEntry): string {

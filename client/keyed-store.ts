@@ -10,6 +10,14 @@ export interface KeyedStore<V> {
   subscribe(listener: () => void): () => void;
 }
 
+const NOOP_UNSUBSCRIBE = () => {};
+
+/** A store that never holds any key, for scopes that suppress a keyed state (such as pinned rows). */
+export const EMPTY_KEYED_STORE: KeyedStore<never> = {
+  get: () => undefined,
+  subscribe: () => NOOP_UNSUBSCRIBE,
+};
+
 export function useKeyedStore<V>(map: ReadonlyMap<string, V>): KeyedStore<V> {
   const ref = useRef<{ map: ReadonlyMap<string, V>; listeners: Set<() => void>; store: KeyedStore<V> } | null>(null);
   if (ref.current === null) {

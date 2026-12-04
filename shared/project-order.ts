@@ -8,6 +8,7 @@ import type { TreeNode } from "./tree";
 import { hiddenProjectSchema } from "./project-rpc";
 
 const Order = z.array(z.string().min(1)).max(1000);
+export const MAX_SAVED_NODE_GROUPS = 500;
 /** Parent key → its children's keys in order. A project's own rows go under `rootsGroup(path)`. */
 const NodeOrders = z.record(z.string().min(1), Order);
 export type NodeOrders = Readonly<Record<string, readonly string[]>>;
@@ -22,6 +23,13 @@ export const getProjectOrder = defineRpc({
 export const setNodeOrder = defineRpc({
   name: "project.order.nodes.set",
   input: z.object({ group: z.string().min(1), order: Order }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+/** Drops saved child orders whose parent session was archived. */
+export const pruneNodeOrders = defineRpc({
+  name: "project.order.nodes.prune",
+  input: z.object({ groups: z.array(z.string().min(1)).max(2000) }),
   output: z.object({ ok: z.literal(true) }),
 });
 
@@ -168,6 +176,40 @@ export function orderTree(roots: readonly TreeNode[], group: string, nodes: Node
       n.children.length === 0 ? n : { ...n, children: sort(n.children, n.key, "last") },
     );
   return sort(roots, group, "first");
+}
+
+/**
+ * Keeps at most `cap` non-empty node-order groups, dropping the oldest entries when over the cap.
+ */
+export function capNodeOrders(
+  nodes: Readonly<Record<string, readonly string[]>>,
+  cap = MAX_SAVED_NODE_GROUPS,
+): Record<string, string[]> {
+  const entries = Object.entries(nodes)
+    .map(([group, list]): [string, string[]] => [group, [...new Set(list.filter((k) => k.length > 0))]])
+    .filter(([, list]) => list.length > 0);
+  const kept = entries.length > cap ? entries.slice(entries.length - cap) : entries;
+  return Object.fromEntries(kept);
+}
+
+/**
+ * Saved session-parent groups whose host is currently online and whose parent session is gone.
+ * Project root groups (`project:...`) and offline hosts' groups stay untouched.
+ */
+export function staleNodeOrderGroups(
+  nodes: NodeOrders,
+  onlineHosts: ReadonlySet<string>,
+  liveSessionKeys: ReadonlySet<string>,
+): string[] {
+  if (onlineHosts.size === 0) return [];
+  const stale: string[] = [];
+  for (const group of Object.keys(nodes)) {
+    if (group.startsWith("project:")) continue;
+    if (legacyRoot(group) !== null) continue;
+    const [hostId] = JSON.parse(group) as [string, string];
+    if (onlineHosts.has(hostId) && !liveSessionKeys.has(group)) stale.push(group);
+  }
+  return stale;
 }
 
 /**

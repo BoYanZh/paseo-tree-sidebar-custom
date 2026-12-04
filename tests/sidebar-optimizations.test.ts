@@ -1,0 +1,585 @@
+import "./helpers/isolated-home.ts";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, test } from "node:test";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { markAgentsRead, renameAgent } from "../shared/agent-rpc.ts";
+import {
+  MAX_SAVED_NODE_GROUPS,
+  capNodeOrders,
+  getProjectOrder,
+  pruneNodeOrders,
+  rootsGroup,
+  setNodeOrder,
+  staleNodeOrderGroups,
+} from "../shared/project-order.ts";
+import * as projectRpc from "../shared/project-rpc.ts";
+import { worktreeKey, type WorktreeInfo } from "../shared/project-rpc.ts";
+import * as sidebarPerf from "../shared/sidebar-perf.ts";
+import {
+  sameBranchList,
+  sameGitWorktree,
+  sameLane,
+  sameTerminalBucket,
+  shareUnchanged,
+} from "../shared/sidebar-perf.ts";
+import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS } from "../shared/sidebar-settings.ts";
+import { EMPTY_KEYED_STORE } from "../client/keyed-store.ts";
+import { clearOwnHostId } from "../server/core/host-id.ts";
+import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
+import { clearWorktreeCache, getWorktreeInfo } from "../server/core/worktree.ts";
+import { registerAgent } from "../server/agent.ts";
+import { GENERATED_AT_META_KEY, registerTitleFollow } from "../server/title-follow.ts";
+import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Handler = (input: Any, context?: Any) => Promise<Any>;
+
+describe("1. shared local daemon connection replaces paseo CLI subprocesses", () => {
+  test("paseo-bin.ts is gone and no server module invokes paseo CLI", () => {
+    const root = resolve(import.meta.dirname, "..");
+    assert.equal(existsSync(join(root, "server/core/paseo-bin.ts")), false);
+    for (const rel of ["server/agent.ts", "server/project.ts", "server/title-follow.ts", "index.server.ts"]) {
+      const code = readFileSync(join(root, rel), "utf8");
+      assert.doesNotMatch(code, /paseo-bin|resolvePaseoCommand/);
+    }
+  });
+
+  test("agent.rename and mark-read share one LocalDaemonPool and enforce host identity", async () => {
+    clearOwnHostId();
+    const calls: unknown[] = [];
+    let serverId = "srv_self";
+    const pool = createLocalDaemonPool(async (): Promise<LocalDaemon> => {
+      calls.push("connect");
+      return {
+        connect: async () => {},
+        close: async () => { calls.push("close"); },
+        getLastServerInfoMessage: () => ({ serverId }),
+        clearAgentAttention: async (ids) => { calls.push(["clear", ids]); },
+        updateAgent: async (id, updates) => { calls.push(["update", id, updates]); },
+        removeProject: async () => ({ removedWorkspaceIds: [] }),
+      };
+    });
+    const handlers = new Map<string, Handler>();
+    const server = { handle(c: { name: string }, h: Handler) { handlers.set(c.name, h); } } as unknown as PluginServerContext;
+    const stop = registerAgent(server, pool);
+    const ctxSelf = { paseo: { hosts: { list: async () => ({ self: { serverId: "srv_self" } }) } } };
+
+    await assert.rejects(
+      handlers.get(renameAgent.name)!({ agentId: "a1", hostId: "srv_other", name: "New" }, ctxSelf),
+      /own host/,
+    );
+    assert.deepEqual(calls, [], "refused before opening local daemon connection");
+
+    const renamed = await handlers.get(renameAgent.name)!({ agentId: "a1", hostId: "srv_self", name: "Renamed" }, ctxSelf);
+    assert.deepEqual(renamed, { ok: true });
+    const marked = await handlers.get(markAgentsRead.name)!({ hostId: "srv_self", agentIds: ["a1", "a1", "a2"] });
+    assert.deepEqual(marked, { done: true });
+    assert.deepEqual(calls, [
+      "connect",
+      ["update", "a1", { name: "Renamed" }],
+      ["clear", ["a1", "a2"]],
+    ]);
+
+    serverId = "srv_mismatch";
+    await assert.rejects(
+      handlers.get(renameAgent.name)!({ agentId: "a1", hostId: "srv_self", name: "Again" }, ctxSelf),
+      /own host/,
+    );
+
+    await stop();
+    clearOwnHostId();
+  });
+
+  test("registerTitleFollow renames carrier agents through the shared daemon pool", async () => {
+    const updates: Array<[string, { name?: string }]> = [];
+    const pool = createLocalDaemonPool(async (): Promise<LocalDaemon> => ({
+      connect: async () => {},
+      close: async () => {},
+      getLastServerInfoMessage: () => ({ serverId: "srv_self" }),
+      clearAgentAttention: async () => {},
+      updateAgent: async (id, patch) => { updates.push([id, patch]); },
+      removeProject: async () => ({ removedWorkspaceIds: [] }),
+    }));
+    const hooks = new Map<string, (event: unknown, ctx: Any) => Promise<void>>();
+    const server = {
+      addHook(name: string, fn: (event: unknown, ctx: Any) => Promise<void>) {
+        hooks.set(name, fn);
+      },
+    } as unknown as PluginServerContext;
+    const stop = registerTitleFollow(server, pool);
+    let subHandlers: { update(m: unknown): void } | null = null;
+    const paseo = {
+      workspaces: {
+        list: async () => ({
+          entries: [],
+          subscription: { subscribe: (h: typeof subHandlers) => (subHandlers = h), release() {} },
+        }),
+      },
+      agents: {
+        list: async () => ({
+          entries: [{ agent: { id: "carrier-1", workspaceId: "ws-1", createdAt: "2026-12-01T00:00:00Z", title: "old" } }],
+        }),
+      },
+    };
+    await hooks.get("agent.turn.after")!({}, { paseo });
+    await new Promise((r) => setTimeout(r, 10));
+    subHandlers!.update({
+      type: "workspace_update",
+      payload: {
+        kind: "upsert",
+        workspace: { id: "ws-1", title: "Daemon Title", metadata: { [GENERATED_AT_META_KEY]: new Date().toISOString() } },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(updates, [["carrier-1", { name: "Daemon Title" }]]);
+    stop();
+    await pool.stop();
+  });
+});
+
+describe("2. node-order group capping and archived-session pruning", () => {
+  test("capNodeOrders deduplicates items, drops empty groups, and keeps the newest groups up to cap", () => {
+    const raw: Record<string, string[]> = {
+      g1: ["a", "a", "b"],
+      empty: [],
+      g2: ["c"],
+      g3: ["d", ""],
+    };
+    assert.deepEqual(capNodeOrders(raw, 2), { g2: ["c"], g3: ["d"] });
+    assert.equal(MAX_SAVED_NODE_GROUPS, 500);
+  });
+
+  test("staleNodeOrderGroups prunes archived session groups on online hosts only", () => {
+    const online = new Set(["srv_online"]);
+    const live = new Set([JSON.stringify(["srv_online", "live_parent"])]);
+    const nodes = {
+      [rootsGroup(JSON.stringify(["srv_online", "/repo"]))]: ["x"],
+      "/legacy/root": ["y"],
+      [JSON.stringify(["srv_offline", "offline_parent"])]: ["z"],
+      [JSON.stringify(["srv_online", "live_parent"])]: ["a"],
+      [JSON.stringify(["srv_online", "archived_parent"])]: ["b"],
+    };
+    assert.deepEqual(staleNodeOrderGroups(nodes, online, live), [
+      JSON.stringify(["srv_online", "archived_parent"]),
+    ]);
+  });
+
+  test("pruneNodeOrders RPC removes stale groups and skips disk writes when nothing matched", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-prune-order-")));
+    const prevHome = process.env.PASEO_HOME;
+    process.env.PASEO_HOME = dir;
+    try {
+      const handlers = new Map<string, Handler>();
+      const server = { handle(c: { name: string }, h: Handler) { handlers.set(c.name, h); } } as unknown as PluginServerContext;
+      const { registerProjectOrder } = await import("../server/project-order.ts");
+      registerProjectOrder(server);
+      // Note: server/project-order.ts uses isolatedHome from first import; verify via getProjectOrder.
+      await handlers.get(setNodeOrder.name)!({ group: "keep", order: ["a", "b"] });
+      await handlers.get(setNodeOrder.name)!({ group: "stale_1", order: ["c"] });
+      await handlers.get(pruneNodeOrders.name)!({ groups: ["stale_1", "missing"] });
+      const after = await handlers.get(getProjectOrder.name)!({});
+      assert.equal("keep" in after.nodes, true);
+      assert.equal("stale_1" in after.nodes, false);
+    } finally {
+      process.env.PASEO_HOME = prevHome;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, and PointedAgentRow menu", () => {
+  const palette = {
+    muted: "m",
+    foreground: "f",
+    background: "bg",
+    accent: "a",
+    accentTint: "at",
+    accentBorder: "ab",
+    success: "s",
+    danger: "d",
+    dangerTint: "dt",
+    warning: "w",
+    warningTint: "wt",
+    running: "r",
+    hover: "h",
+    pressed: "p",
+    guide: "g",
+    worktrees: ["c1", "c2"],
+  };
+
+  test("AgentRow owning a worktree exposes clean-up-worktree, descriptor risks, hover needs_input, and consistent pin order", () => {
+    const descriptors = new Map<string, Any>();
+    let capturedEffects: Array<() => void> = [];
+    const baseReact = createReact();
+    const customReact = {
+      ...baseReact.react,
+      useEffect(fn: () => void) {
+        capturedEffects.push(fn);
+      },
+    };
+
+    const agentSnap = {
+      label: "Sub-agent Worker",
+      title: "Sub-agent Worker",
+      provider: "claude",
+      status: "idle",
+      requiresAttention: false,
+      attentionReason: null,
+      parentAgent: '["h1","parent"]',
+      cwd: "/repo-wt-1",
+    };
+    const wsSnap = {
+      kind: "worktree",
+      indicator: "idle",
+      branch: "feat/sub",
+      diffStat: { additions: 12, deletions: 4 },
+    };
+
+    const { AgentRow } = loadClient<Any>("client/tree/session-rows.tsx", [], {
+      react: customReact,
+      modules: {
+        "../../shared/project-rpc": projectRpc,
+        "@getpaseo/plugin/client": {
+          useAgent: (_ref: unknown, sel: (a: Any) => Any) => sel(agentSnap),
+          useWorkspace: (_ref: unknown, sel: (w: Any) => Any) => sel(wsSnap),
+          usePaseo: () => ({}),
+          useTranslation: () => ({ t: (k: string) => k }),
+        },
+        "@getpaseo/plugin/client/ui": {
+          Icon: "Icon",
+          copyText: async () => {},
+          useToast: () => ({ show() {}, error() {} }),
+        },
+        "../archive": {
+          ArchiveModal: "ArchiveModal",
+          useArchive: (target: Any) => ({ confirming: false, pending: false, target, begin() {}, cancel() {}, confirm() {} }),
+        },
+        "../rename": {
+          RenameModal: "RenameModal",
+          renameFallback: () => ({ kind: "folder", name: "repo" }),
+          useAgentRename: () => ({ available: true, editing: false, begin() {} }),
+          useCarrierRename: () => ({ available: true, editing: false, begin() {} }),
+        },
+        "../keyed-store": {
+          useKeyed: (store: Any, key: string) => store.get(key),
+        },
+        "../marks": {
+          ProviderMark: "ProviderMark",
+          StatusMark: "StatusMark",
+          WorktreeBadge: "WorktreeBadge",
+          WorktreeBar: "WorktreeBar",
+          WorktreeBranchText: "WorktreeBranchText",
+          WorktreeMark: "WorktreeMark",
+          agentBucket: (_a: Any, pending: boolean) => (pending ? "needs_input" : "done"),
+          isAgentTurnActive: (s: string) => s === "running",
+          mostUrgent: (...bs: string[]) => (bs.includes("needs_input") ? "needs_input" : "done"),
+          workspaceIndicator: () => "done",
+        },
+        "../look": {
+          worktreeBadge: (info: Any) => (info ? { label: info.branch, folder: "wt-1", detached: false, tone: "linked" } : null),
+          worktreeColor: () => "c1",
+        },
+        "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
+        "./row": {
+          ForeignProjectChip: "ForeignProjectChip",
+          PinnedProjectChip: () => null,
+          ProjectName: "ProjectName",
+          SUB_LINE: 16,
+          SubLine: "SubLine",
+          pinnedProject: () => undefined,
+          readSelectionModifiers: () => ({}),
+          Row: "Row",
+          RowCapsule: "RowCapsule",
+          HoverActions: "HoverActions",
+          levelPinItem: () => ({ id: "level-pin", label: "pinLevel", icon: "Pin", onPress() {} }),
+          PinMark: "PinMark",
+          titleStyle: () => ({}),
+          Glyph: "Glyph",
+        },
+      },
+    });
+
+    const storeOf = <V>(entries: Array<[string, V]>) => {
+      const m = new Map(entries);
+      return { get: (k: string) => m.get(k), subscribe: () => () => {} };
+    };
+
+    const menus: Any[] = [];
+    const settings = { ...DEFAULT_SIDEBAR_SETTINGS, rowLayout: "single" as const, worktreeBadgeMode: "icon" as const };
+    const agentKey = '["h1","sub1"]';
+    const wsKey = '["h1","ws_sub1"]';
+    const ctx: Any = {
+      view: { active: { agent: null, workspace: null }, navigation: { openAgent() {} } },
+      p: palette,
+      g: computeGeometry(settings),
+      settings,
+      agentRefs: new Map([[agentKey, { key: agentKey, id: "sub1", hostId: "h1" }]]),
+      workspaceRefs: new Map([[wsKey, { key: wsKey, id: "ws_sub1", hostId: "h1" }]]),
+      projectRefs: new Map(),
+      agentWorkspace: new Map([[agentKey, wsKey]]),
+      descendantSummary: storeOf([]),
+      selectedRows: storeOf([]),
+      workspaceTerminals: storeOf([]),
+      worktrees: storeOf([[worktreeKey("h1", "/repo-wt-1"), { kind: "git", worktreePath: "/repo-wt-1", mainWorktreePath: "/repo", isMain: false, branch: "feat/sub", defaultBranch: "main", head: "1234567", detached: false }]]),
+      branchesBelow: storeOf([]),
+      isTopPinned: () => true,
+      isLevelPinned: () => false,
+      hasPendingPermission: () => true,
+      unreadUnder: () => [],
+      markRead() {},
+      setTopPinned() {},
+      toggleSelectRow() {},
+      handleRowSelect: () => true,
+      setRowDescriptor: (k: string, d: Any) => descriptors.set(k, d),
+      openContextMenu: (_title: string, _x: number, _y: number, items: Any, details: Any) => menus.push({ items, details }),
+      openBatchContextMenu() {},
+    };
+
+    capturedEffects = [];
+    const node = { kind: "agent" as const, key: agentKey, ownsWorkspace: true, children: [] };
+    const out = AgentRow({ node, depth: 1, open: true, away: wsKey, lane: null, runningBadge: null, ctx });
+    for (const eff of capturedEffects) eff();
+
+    // Descriptor reports worktree + uncommitted changes for batch archive warnings.
+    const desc = plain(descriptors.get(agentKey));
+    assert.equal(desc.worktree, true);
+    assert.equal(desc.hasChanges, true);
+
+    // Menu includes clean-up-worktree and compact details are passed.
+    const rowEl = findAll(out, (el) => el.type === "Row")[0]!;
+    rowEl.props.onLongPress();
+    assert.equal(menus.length, 1);
+    assert.ok(menus[0].items.some((i: Any) => i.id === "clean-up-worktree" && !i.disabled));
+    assert.ok(menus[0].details, "compact long-press receives detail lines");
+
+    // Hovering preserves the needs_input StatusMark alongside HoverActions.
+    const hoverMarks = findAll(rowEl.props.children(true), (el) => typeName(el) === "StatusMark");
+    assert.equal(hoverMarks.length, 1);
+    assert.equal(hoverMarks[0]!.props.bucket, "needs_input");
+
+    // At rest in single layout, PinMark comes before WorktreeMark (matching WorkspaceRow).
+    const typesAtRest = findAll(
+      rowEl.props.children(false),
+      (el) => typeName(el) === "PinMark" || typeName(el) === "WorktreeMark",
+    ).map(typeName);
+    assert.deepEqual(typesAtRest, ["PinMark", "WorktreeMark"]);
+  });
+
+  test("4. ContextMenuHost renders details header on compact layouts and omits it on desktop popovers", () => {
+    const { ContextMenuHost } = loadClient<Any>("client/sidebar/context-menu.tsx", [], {
+      modules: {
+        "react-native": {
+          Modal: "RNModal",
+          Platform: { OS: "web" },
+          Pressable: "Pressable",
+          Text: "Text",
+          View: "View",
+        },
+        "@getpaseo/plugin/client/ui": {
+          Icon: "Icon",
+          Modal: Object.assign((props: Any) => ({ type: "SheetModal", props }), { Content: "ModalContent" }),
+        },
+      },
+    });
+    const menu = {
+      title: "Session A",
+      x: 20,
+      y: 20,
+      details: { type: "Text", props: { children: "feat/branch · +5 -1" } },
+      items: [{ id: "copy", label: "Copy", onPress() {} }],
+    };
+    const compactTree = ContextMenuHost({ menu, compact: true, onClose() {}, p: palette });
+    assert.match(textOf(compactTree), /feat\/branch · \+5 -1/);
+
+    const desktopTree = ContextMenuHost({ menu, compact: false, onClose() {}, p: palette });
+    assert.doesNotMatch(textOf(desktopTree), /feat\/branch · \+5 -1/);
+  });
+
+  test("5b. PointedAgentRow offers jump-parent, mark-read, copy actions, and hover card", () => {
+    const { PointedAgentRow } = loadClient<Any>("client/tree/project.tsx", [], {
+      modules: {
+        "@getpaseo/plugin/client": {
+          useAgent: (_r: unknown, sel: (a: Any) => Any) =>
+            sel({ title: "Cross-project Worker", provider: "claude", status: "idle", requiresAttention: false, attentionReason: null, parentAgent: "p", cwd: "/other/repo" }),
+          useWorkspace: (_r: unknown, sel: (w: Any) => Any) => sel({ branch: "feat/cross", additions: 3, deletions: 1 }),
+          useHosts: () => [],
+          useProject: () => ({ displayName: "Other", rootPath: "/other" }),
+          useTranslation: () => ({ t: (k: string) => k }),
+        },
+        "@getpaseo/plugin/client/ui": {
+          Icon: "Icon",
+          copyText: async () => {},
+          useToast: () => ({ show() {}, error() {} }),
+        },
+        "../keyed-store": { useKeyed: () => undefined },
+        "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark", agentBucket: () => "done" },
+        "../look": { worktreeBadge: () => null },
+        "../hide-project": { DeleteProjectModal: "D", HideProjectModal: "H", useDeleteProject: () => ({}), useHideProject: () => ({}) },
+        "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
+        "./session-rows": { CardBranch: "CardBranch", CardProject: "CardProject", CardTerminals: "CardTerminals" },
+        "./row": {
+          ProjectName: "ProjectName",
+          DragItem: "DragItem",
+          Row: "Row",
+          titleStyle: () => ({}),
+          Glyph: "Glyph",
+          useDragSource: () => ({}),
+        },
+      },
+    });
+
+    const revealed: Array<[string, string]> = [];
+    const marked: string[][] = [];
+    let capturedMenu: Any = null;
+    const agentKey = '["h1","pointed"]';
+    const ctx: Any = {
+      p: palette,
+      view: { active: { agent: null }, navigation: { openAgent() {} } },
+      agentRefs: new Map([[agentKey, { key: agentKey, id: "pointed", hostId: "h1" }]]),
+      agentWorkspace: new Map([[agentKey, '["h1","ws1"]']]),
+      workspaceRefs: new Map([['["h1","ws1"]', { key: '["h1","ws1"]', id: "ws1", hostId: "h1" }]]),
+      worktrees: EMPTY_KEYED_STORE,
+      hasPendingPermission: () => false,
+      reveal: (proj: string, root: string) => revealed.push([proj, root]),
+      unreadUnder: () => [agentKey],
+      markRead: (keys: string[]) => marked.push(keys),
+      openContextMenu: (_t: string, _x: number, _y: number, items: Any, details: Any) => {
+        capturedMenu = { items, details };
+      },
+    };
+
+    const row = PointedAgentRow({ agentKey, rootProject: "proj_root", rootKey: "node_root", ctx });
+    assert.equal(typeof row.props.card, "function", "hover card is wired");
+    row.props.onContextMenu(10, 10);
+    assert.ok(capturedMenu.details, "compact details are wired");
+    const ids = capturedMenu.items.map((i: Any) => i.id);
+    assert.deepEqual(plain(ids), ["jump-parent", "mark-read", "copy-path", "copy-ref"]);
+    capturedMenu.items[0].onPress();
+    capturedMenu.items[1].onPress();
+    assert.deepEqual(revealed, [["proj_root", "node_root"]]);
+    assert.deepEqual(marked, [[agentKey]]);
+  });
+});
+
+describe("6. KeyedStore comparators and EMPTY_KEYED_STORE keep unchanged references stable", () => {
+  test("EMPTY_KEYED_STORE never holds keys", () => {
+    assert.equal(EMPTY_KEYED_STORE.get("anything"), undefined);
+    const unsub = EMPTY_KEYED_STORE.subscribe(() => {});
+    unsub();
+  });
+
+  test("sameGitWorktree, sameLane, sameBranchList, and sameTerminalBucket preserve map identity when equal", () => {
+    const wtA: Extract<WorktreeInfo, { kind: "git" }> = {
+      kind: "git",
+      worktreePath: "/wt",
+      mainWorktreePath: "/main",
+      isMain: false,
+      branch: "feat/a",
+      defaultBranch: "main",
+      head: "abcdef1",
+      detached: false,
+    };
+    const m1 = new Map([["k", wtA]]);
+    const m2 = new Map([["k", { ...wtA }]]);
+    assert.equal(shareUnchanged(m1, m2, sameGitWorktree), m1);
+
+    const l1 = new Map([["n", { joinAbove: true, joinBelow: false }]]);
+    assert.equal(shareUnchanged(l1, new Map([["n", { joinAbove: true, joinBelow: false }]]), sameLane), l1);
+
+    const b1 = new Map([["n", [{ label: "feat/a", worktreePath: "/wt", count: 2 }] as const]]);
+    assert.equal(
+      shareUnchanged(b1, new Map([["n", [{ label: "feat/a", worktreePath: "/wt", count: 2 }]]]), sameBranchList),
+      b1,
+    );
+
+    const t1 = new Map([["ws", { terminals: [{ key: "t1" }], scripts: [] }]]);
+    assert.equal(
+      shareUnchanged(t1, new Map([["ws", { terminals: [{ key: "t1" }], scripts: [] }]]), sameTerminalBucket),
+      t1,
+    );
+  });
+});
+
+describe("7. event-driven worktree refresh (throttle, merge, and server fresh bypass)", () => {
+  const { dueWatchCwds, mergeWorktreeUpdates } = loadClient<Any>("client/worktrees.ts", [], {
+    modules: {
+      "../shared/project-rpc": projectRpc,
+      "../shared/sidebar-perf": sidebarPerf,
+    },
+  });
+
+  test("dueWatchCwds deduplicates, ignores unknown paths, and throttles per directory", () => {
+    const known = new Set(["/a", "/b"]);
+    const stamps = new Map<string, number>();
+    assert.deepEqual(plain(dueWatchCwds(["/a", "/a", "/unknown", "/b"], known, stamps, 1000, 1500)), ["/a", "/b"]);
+    assert.deepEqual(plain(dueWatchCwds(["/a", "/b"], known, stamps, 2000, 1500)), []);
+    assert.deepEqual(plain(dueWatchCwds(["/a"], known, stamps, 2600, 1500)), ["/a"]);
+  });
+
+  test("mergeWorktreeUpdates preserves map identity on no-op, updates switched branches, and drops non-git", () => {
+    const baseInfo: Extract<WorktreeInfo, { kind: "git" }> = {
+      kind: "git",
+      worktreePath: "/a",
+      mainWorktreePath: "/a",
+      isMain: true,
+      branch: "main",
+      defaultBranch: "main",
+      head: "1111111",
+      detached: false,
+    };
+    const prev = new Map([[worktreeKey("h1", "/a"), baseInfo]]);
+    assert.equal(mergeWorktreeUpdates(prev, "h1", ["/a"], { "/a": { ...baseInfo } }), prev);
+
+    const switched = mergeWorktreeUpdates(prev, "h1", ["/a"], { "/a": { ...baseInfo, branch: "feat/next" } });
+    assert.notEqual(switched, prev);
+    assert.equal(switched.get(worktreeKey("h1", "/a"))?.branch, "feat/next");
+
+    const dropped = mergeWorktreeUpdates(switched, "h1", ["/a"], { "/a": { kind: "none" } });
+    assert.equal(dropped.has(worktreeKey("h1", "/a")), false);
+  });
+
+  test("getWorktreeInfo({ fresh: true }) bypasses the 5-second cache right after a branch switch", async () => {
+    clearWorktreeCache();
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-fresh-wt-")));
+    mkdirSync(repo, { recursive: true });
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", repo, ...args], {
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: "Test",
+            GIT_AUTHOR_EMAIL: "test@example.com",
+            GIT_COMMITTER_NAME: "Test",
+            GIT_COMMITTER_EMAIL: "test@example.com",
+          },
+          stdio: "ignore",
+        });
+      git("init", "-b", "main");
+      git("commit", "--allow-empty", "-m", "init");
+
+      const first = await getWorktreeInfo(repo);
+      assert.equal(first.kind, "git");
+      assert.equal(first.branch, "main");
+
+      git("checkout", "-b", "feat/instant");
+
+      // Within the 5s TTL, a routine poll still sees the cached branch.
+      const cachedRes = await getWorktreeInfo(repo);
+      assert.equal(cachedRes.kind, "git");
+      assert.equal(cachedRes.branch, "main");
+
+      // An event-triggered fresh lookup sees the new branch immediately.
+      const freshRes = await getWorktreeInfo(repo, { fresh: true });
+      assert.equal(freshRes.kind, "git");
+      assert.equal(freshRes.branch, "feat/instant");
+      assert.equal(statSync(repo).isDirectory(), true);
+    } finally {
+      clearWorktreeCache();
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});

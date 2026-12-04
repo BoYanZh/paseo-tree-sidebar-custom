@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
-import { getProjectOrder, setNodeOrder, setProjectOrder, type NodeOrders } from "../shared/project-order";
+import { getProjectOrder, pruneNodeOrders, setNodeOrder, setProjectOrder, type NodeOrders } from "../shared/project-order";
 import type { HiddenProject } from "../shared/project-rpc";
 import { ROW, type Palette } from "./look";
 import { sidebarText } from "./sidebar-strings";
@@ -30,6 +30,7 @@ export interface ProjectOrder {
   nodes: NodeOrders;
   save(order: readonly string[]): void;
   saveNodes(group: string, order: readonly string[]): void;
+  pruneNodes(groups: readonly string[]): void;
   /** Projects hidden from this sidebar (project.hide), kept by the daemon with the order. */
   hidden: readonly HiddenProject[];
 }
@@ -38,6 +39,7 @@ export function useProjectOrder(): ProjectOrder {
   const get = useRpc(getProjectOrder);
   const set = useRpc(setProjectOrder);
   const setNodes = useRpc(setNodeOrder);
+  const prune = useRpc(pruneNodeOrders);
   const queryClient = useQueryClient();
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
@@ -81,6 +83,22 @@ export function useProjectOrder(): ProjectOrder {
       ),
     [optimistic, setNodes],
   );
+  const pruneNodes = useCallback(
+    (groups: readonly string[]) => {
+      if (groups.length === 0) return;
+      const drop = new Set(groups);
+      const current = queryClient.getQueryData<Saved>(KEY);
+      if (current) {
+        const nextNodes: Record<string, readonly string[]> = {};
+        for (const [k, v] of Object.entries(current.nodes)) if (!drop.has(k)) nextNodes[k] = v;
+        queryClient.setQueryData<Saved>(KEY, { ...current, nodes: nextNodes });
+      }
+      prune({ groups: [...drop] }).catch(() => {
+        void queryClient.invalidateQueries({ queryKey: KEY });
+      });
+    },
+    [queryClient, prune],
+  );
   const saved = query.data?.order ?? NONE;
   const nodes = query.data?.nodes ?? NO_NODES;
   const hidden = query.data?.hiddenProjects ?? NO_HIDDEN;
@@ -91,8 +109,9 @@ export function useProjectOrder(): ProjectOrder {
       hidden,
       save,
       saveNodes,
+      pruneNodes,
     }),
-    [saved, nodes, hidden, save, saveNodes],
+    [saved, nodes, hidden, save, saveNodes, pruneNodes],
   );
 }
 

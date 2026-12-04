@@ -4,13 +4,14 @@ import "./helpers/isolated-home.ts";
 // project, workspace, session or file is touched, no host is looked up and no CLI is run.
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order.ts";
 import { deleteProject, hiddenProjectKey, hideProject, removeProject, unhideProject } from "../shared/project-rpc.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
+import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
 
 type Handler = (input: unknown, context?: unknown) => Promise<unknown>;
 interface Hidden { hostId: string; projectId: string }
@@ -22,7 +23,9 @@ describe("project hide / unhide / remove", () => {
   let root: string;
   let home: string;
   let store: string;
-  let cliLog: string;
+  let daemonServerId = "srv_a";
+  let removedIds: string[] = [];
+  let daemonRemovedWorkspaces: string[] = [];
   let touched: string[] = [];
 
   /** A context whose Paseo API must never be used: any access is recorded and fails. */
@@ -39,7 +42,6 @@ describe("project hide / unhide / remove", () => {
   const unhide = (input: Record<string, unknown>, context?: unknown) => call(unhideProject, unhideProject.input.parse(input), context) as Promise<Result>;
   const getOrder = () => call(getProjectOrder, {}) as Promise<{ order: string[]; nodes: Record<string, string[]>; hiddenProjects: Hidden[] }>;
   const onDisk = () => JSON.parse(readFileSync(store, "utf8"));
-  const cliCalls = () => (existsSync(cliLog) ? readFileSync(cliLog, "utf8").trim().split("\n").filter(Boolean) : []);
   const A = daemon();
 
   before(async () => {
@@ -47,23 +49,32 @@ describe("project hide / unhide / remove", () => {
     home = join(root, "home");
     mkdirSync(home);
     store = join(home, "tree-sidebar", "project-order.json");
-    cliLog = join(root, "cli.log");
     // The store reads PASEO_HOME when it is first imported, so this must come before the import.
     process.env.PASEO_HOME = home;
-    process.env.PASEO_BIN = join(root, "paseo-fixture");
-    writeFileSync(process.env.PASEO_BIN, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(cliLog)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
-    chmodSync(process.env.PASEO_BIN, 0o755);
+    const pool = createLocalDaemonPool(async (): Promise<LocalDaemon> => ({
+      connect: async () => {},
+      close: async () => {},
+      getLastServerInfoMessage: () => ({ serverId: daemonServerId }),
+      clearAgentAttention: async () => {},
+      updateAgent: async () => {},
+      removeProject: async (projectId: string) => {
+        removedIds.push(projectId);
+        return { removedWorkspaceIds: daemonRemovedWorkspaces };
+      },
+    }));
     const server = { handle(contract: { name: string }, h: Handler) { handlers.set(contract.name, h); } } as unknown as PluginServerContext;
     const { registerProject } = await import("../server/project.ts");
     const { registerProjectOrder } = await import("../server/project-order.ts");
-    registerProject(server);
+    registerProject(server, pool);
     registerProjectOrder(server);
     for (const rpc of [hideProject, unhideProject, removeProject, getProjectOrder]) assert.ok(handlers.get(rpc.name), rpc.name);
   });
   beforeEach(() => {
     touched = [];
+    daemonServerId = "srv_a";
+    removedIds = [];
+    daemonRemovedWorkspaces = [];
     clearOwnHostId();
-    rmSync(cliLog, { force: true });
     rmSync(join(home, "server-id"), { force: true });
     rmSync(join(home, "tree-sidebar"), { recursive: true, force: true });
   });
@@ -230,7 +241,7 @@ describe("project hide / unhide / remove", () => {
     });
   });
 
-  test("no path ever runs a CLI or touches any Paseo SDK API", async () => {
+  test("no path ever touches the local daemon or any Paseo SDK API", async () => {
     await hide({ projectId: "p1", hostId: "srv_a" }, A);
     await hide({ projectId: "p1", hostId: "srv_other" }, A);
     await unhide({ projectId: "p1", hostId: "srv_a" }, A);
@@ -238,7 +249,7 @@ describe("project hide / unhide / remove", () => {
     await assert.rejects(call(hideProject, { projectId: "p1" }, A));
     await assert.rejects(call(unhideProject, { projectId: "p1", hostId: "" }, A));
     await call(hideProject, { projectId: "p1", hostId: "srv_c" });
-    assert.deepEqual(cliCalls(), []);
+    assert.deepEqual(removedIds, []);
     assert.deepEqual(touched, [], "not even paseo.hosts is used");
   });
 
@@ -246,17 +257,24 @@ describe("project hide / unhide / remove", () => {
     /** A daemon that names itself through paseo.hosts, as Paseo does. */
     const self = (serverId: string) => ({ paseo: { hosts: { list: async () => ({ self: { serverId } }) } } });
 
-    test("a project on another host is refused before any CLI runs", async () => {
+    test("a project on another host is refused before any daemon call runs", async () => {
       await assert.rejects(call(deleteProject, { projectId: "p1", hostId: "srv_other" }, self("srv_a")), /own host/);
-      assert.deepEqual(cliCalls(), []);
+      assert.deepEqual(removedIds, []);
     });
 
     test("an unknown own host refuses too", async () => {
       await assert.rejects(call(deleteProject, { projectId: "p1", hostId: "srv_a" }, A), /own host/);
-      assert.deepEqual(cliCalls(), []);
+      assert.deepEqual(removedIds, []);
     });
 
-    test("on this host it runs paseo project delete against this daemon's home and unhides the project", async () => {
+    test("refuses if the connected local daemon reports a different serverId", async () => {
+      daemonServerId = "srv_mismatch";
+      await assert.rejects(call(deleteProject, { projectId: "p1", hostId: "srv_a" }, self("srv_a")), /own host/);
+      assert.deepEqual(removedIds, []);
+    });
+
+    test("on this host it calls removeProject over the local daemon connection and unhides the project", async () => {
+      daemonRemovedWorkspaces = ["ws_1", "ws_2"];
       await hide({ projectId: "p1", hostId: "srv_a" }, A);
       await hide({ projectId: "p2", hostId: "srv_a" }, A);
       const out = (await call(deleteProject, { projectId: "p1", hostId: "srv_a" }, self("srv_a"))) as {
@@ -264,8 +282,8 @@ describe("project hide / unhide / remove", () => {
         removedWorkspaces: number;
         hiddenProjects: Hidden[];
       };
-      assert.deepEqual(cliCalls(), [JSON.stringify(["project", "delete", "p1", "--json", "--home", home])]);
-      assert.deepEqual(out, { ok: true, removedWorkspaces: 0, hiddenProjects: [{ hostId: "srv_a", projectId: "p2" }] });
+      assert.deepEqual(removedIds, ["p1"]);
+      assert.deepEqual(out, { ok: true, removedWorkspaces: 2, hiddenProjects: [{ hostId: "srv_a", projectId: "p2" }] });
     });
   });
 });

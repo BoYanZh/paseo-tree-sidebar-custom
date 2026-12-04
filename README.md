@@ -7,6 +7,7 @@ A [Paseo](https://paseo.sh) sidebar for running many coding agents at once. Sub-
 ## What it does
 
 - **A tree by who started what.** Nested sessions, provider sub-agents, shells and heartbeats show under their parent. Work that lives in another project leaves a pointer row there.
+- **Tabs for sub-agents and background work.** Press a provider sub-agent (Paseo 0.19+) or a background task on this host to open its own tab (or side pane), with live output logs for Claude Code shells and monitors and run history for heartbeats.
 - **Quiet unless something needs you.** A finished sub-agent is not unread; its parent takes the result. One capsule per row counts what is busy below it and turns amber or red when something waits or failed.
 - **Mark as read** clears a row, everything below it, or a whole project.
 - **Tidy up in one go.** Quiet sessions and empty workspaces fold into an Inactive group per project, which archives as a whole.
@@ -27,7 +28,7 @@ Then pick **Settings → Sidebar → Sidebar view → Tree Sidebar**. Switch bac
 
 ## Privacy
 
-No telemetry and no network requests of its own. It runs read-only `git` for badges, the `paseo` CLI to rename agents and remove projects you confirm, and talks to its own local daemon to mark sessions read. Its state lives in `$PASEO_HOME/tree-sidebar/`. Every command and file is listed in [OVERVIEW.md](OVERVIEW.md#data-access-and-limits).
+No telemetry and no network requests of its own. It runs read-only `git` for badges, shares one local connection to its own daemon for calls the plugin API lacks (mark as read, agent rename, project removal, listing running sub-agents and heartbeat details), and reads a Claude Code task's local `.output` file only while its Background work tab is open. Its state lives in `$PASEO_HOME/tree-sidebar/`. Every command and file is listed in [OVERVIEW.md](OVERVIEW.md#data-access-and-limits).
 
 ## Development
 

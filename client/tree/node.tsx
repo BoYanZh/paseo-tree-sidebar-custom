@@ -3,6 +3,7 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { type TreeNode } from "../../shared/tree";
 import { visibleChildrenForNode } from "../../shared/sidebar-logic";
 import { capEntries, entryTrails, isWaitingEntry, runningOpenByDefault } from "../../shared/running-items";
+import { useKeyed } from "../keyed-store";
 import {
   type Trail,
   EMPTY_LAST_TRAIL,
@@ -43,7 +44,7 @@ export const Node = memo(function Node({
     ctx.activePath,
     ctx.settings.keepActiveVisibleWhenCollapsed,
   );
-  const lane = ctx.lane(node.key);
+  const lane = useKeyed(ctx.lanes, node.key) ?? null;
   const here = node.kind === "workspace" ? node.key : (ctx.agentWorkspace.get(node.key) ?? place);
   const trail = useMemo<Trail>(() => ({ continues: trailContinues, last: trailLast }), [trailContinues, trailLast]);
   const childContinues = useMemo(() => [...trailContinues, !trailLast], [trailContinues, trailLast]);
@@ -60,8 +61,12 @@ export const Node = memo(function Node({
     () => ctx.toggleGroup(runningDefault ? runningKeys.closed : runningKeys.opened),
     [ctx, runningDefault, runningKeys.closed, runningKeys.opened],
   );
-  const runningShown = running.length > 0 && (hasChildren ? open : runningOpen);
-  const capped = showAllRunning ? { visible: running, hidden: 0 } : capEntries(running, ctx.settings.maxRunningRows);
+  const holdsFocusedSubagent = runningRef !== undefined && runningRef.key === ctx.focusedSubagentParentKey;
+  const keepFocusedSubagentOpen = holdsFocusedSubagent && ctx.settings.keepActiveVisibleWhenCollapsed;
+  const runningShown = running.length > 0 && ((hasChildren ? open : runningOpen) || keepFocusedSubagentOpen);
+  const capped = showAllRunning
+    ? { visible: running, hidden: 0 }
+    : capEntries(running, ctx.settings.maxRunningRows, holdsFocusedSubagent ? ctx.focusedSubagentEntryKey : null);
   const runningTrails = runningShown ? entryTrails(capped.visible, capped.hidden > 0 || visibleChildren.length > 0) : [];
   const runningBadge = useMemo<RunningBadge | null>(
     () =>

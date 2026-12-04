@@ -1,5 +1,6 @@
 // Pure sidebar performance helpers: coarse activity bucketing and O(N) tree status aggregation.
-import type { ProjectTree, TreeNode } from "./tree";
+import type { Lane, ProjectTree, TreeNode } from "./tree";
+import type { WorktreeInfo } from "./project-rpc";
 
 export type SidebarBucket = "needs_input" | "failed" | "running" | "attention" | "done";
 
@@ -214,6 +215,46 @@ export function sameDescendantSummary(a: NodeDescendantSummary, b: NodeDescendan
     a.hasActiveDescendants === b.hasActiveDescendants &&
     a.hasPendingPermission === b.hasPendingPermission &&
     a.urgentBelow === b.urgentBelow
+  );
+}
+
+type GitWorktree = Extract<WorktreeInfo, { kind: "git" }>;
+
+export function sameGitWorktree(a: GitWorktree, b: GitWorktree): boolean {
+  return (
+    a.worktreePath === b.worktreePath &&
+    a.mainWorktreePath === b.mainWorktreePath &&
+    a.isMain === b.isMain &&
+    a.branch === b.branch &&
+    a.defaultBranch === b.defaultBranch &&
+    a.head === b.head &&
+    a.detached === b.detached
+  );
+}
+
+export function sameLane(a: Lane, b: Lane): boolean {
+  return a.joinAbove === b.joinAbove && a.joinBelow === b.joinBelow;
+}
+
+export function sameBranchList<B extends { readonly label: string; readonly worktreePath: string | null; readonly count: number }>(
+  a: readonly B[],
+  b: readonly B[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((entry, i) => entry.label === b[i]!.label && entry.worktreePath === b[i]!.worktreePath && entry.count === b[i]!.count)
+  );
+}
+
+export function sameTerminalBucket<T extends { readonly key: string }>(
+  a: { readonly terminals: readonly T[]; readonly scripts: readonly T[] },
+  b: { readonly terminals: readonly T[]; readonly scripts: readonly T[] },
+): boolean {
+  return (
+    a.terminals.length === b.terminals.length &&
+    a.scripts.length === b.scripts.length &&
+    (a.terminals[0]?.key ?? "") === (b.terminals[0]?.key ?? "") &&
+    (a.scripts[0]?.key ?? "") === (b.scripts[0]?.key ?? "")
   );
 }
 

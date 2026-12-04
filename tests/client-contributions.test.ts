@@ -63,12 +63,13 @@ describe("contributed ids follow the app's rule (R-1)", () => {
     }
   });
 
-  test("the whole surface is there: sidebar view, settings and the badge", () => {
+  test("the whole surface is there: sidebar view, settings, agent panel and the badge", () => {
     const { client, contributions } = fakeClient();
     loadEntry()(client);
     const idsOf = (method: string) => contributions.filter((c) => c.method === method).map((c) => c.value).sort();
     assert.deepEqual(idsOf("addSidebarView"), ["tree-sidebar"]);
     assert.deepEqual(idsOf("addSettingsScreen"), ["tree-sidebar-settings"]);
+    assert.deepEqual(idsOf("addAgentPanel"), ["background-work"]);
     assert.deepEqual(idsOf("addScreen"), []);
     assert.deepEqual(idsOf("addSidebarHeaderItem"), []);
     assert.deepEqual(idsOf("addSlashCommand"), []);
@@ -96,7 +97,7 @@ describe("contributed ids follow the app's rule (R-1)", () => {
   test("no contribution method outside the ones audited here slips in unchecked", () => {
     const { client, contributions } = fakeClient();
     loadEntry()(client);
-    const audited = new Set(["addSidebarView", "addSettingsScreen", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addWorkspaceRowBadgeItem", "addCommandCenterItem"]);
+    const audited = new Set(["addSidebarView", "addSettingsScreen", "addAgentPanel", "addScreen", "addSidebarHeaderItem", "addSlashCommand", "addWorkspaceRowBadgeItem", "addCommandCenterItem"]);
     for (const { method } of contributions) assert.ok(audited.has(method), `${method} is new: check its id rule`);
   });
 });
@@ -108,9 +109,9 @@ describe("the optional worktree badge cannot take the client down (R-1, 6d13626)
     let cleanup: () => void = () => undefined;
     assert.doesNotThrow(() => { cleanup = loadEntry(warnings)(client); });
     const kinds = new Set(contributions.map((c) => c.method));
-    for (const kept of ["addSidebarView", "addSettingsScreen"]) assert.ok(kinds.has(kept), kept);
+    for (const kept of ["addSidebarView", "addSettingsScreen", "addAgentPanel"]) assert.ok(kinds.has(kept), kept);
     assert.equal(kinds.has("addWorkspaceRowBadgeItem"), false);
-    assert.equal(contributions.length, 2, "the sidebar view and settings screen are both there");
+    assert.equal(contributions.length, 3, "the sidebar view, settings screen and background-work panel are all there");
     assert.ok(warnings.some((w) => String(w[0]).includes("worktree badge")), "logged, not thrown");
     assert.doesNotThrow(() => cleanup());
   });

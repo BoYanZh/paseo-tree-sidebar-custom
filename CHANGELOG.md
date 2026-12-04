@@ -7,6 +7,45 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-04
+
+### Added
+
+- Provider sub-agent rows on this plugin's host now open their own `paseo/subagent` tab on Paseo
+  0.19+ (with an Open in side pane button/menu action, active-row highlight while focused, and
+  initial seeding on load and reconnect via the local daemon connection).
+- Background task (`shell`, `monitor`, `heartbeat`) rows on this plugin's host now open a custom
+  `tree-sidebar/background-work` tab (and Open in side pane on Paseo 0.19+), streaming live
+  `.output` logs for Claude Code shells/monitors, showing prompt, cadence and run history for
+  heartbeats, retaining finished task details and exit output after completion (with per-pill
+  dismiss), and highlighting the active row in the sidebar; hover cards and remote-host popovers
+  still show full command text, live elapsed runtime, Copy command and Stop controls.
+- Sub-agent rows that own their own git worktree workspace now offer Clean up worktree in their
+  menu and report worktree / uncommitted-change risks in batch archive.
+- On compact and touch layouts (which have no hover card), long-pressing a row shows its project,
+  branch, folder, diff and open terminals at the top of the action sheet.
+- Sessions listed under a cross-project pointer row now have a menu (jump to parent session, mark
+  as read, copy path, copy reference) and a hover details card.
+
+### Changed
+
+- Renaming an agent, following Custom Title updates and Remove from Paseo now share the plugin's
+  existing local daemon connection instead of spawning `paseo` CLI subprocesses.
+- Worktree branch badges refresh promptly when switching active sessions or when an agent turn on
+  this host finishes, instead of waiting for the 60-second poll.
+- Selection, jump highlights, terminal counts and worktree badges subscribe per row so changes no
+  longer re-render the entire tree, and archived parent session order entries are pruned.
+
+### Fixed
+
+- Parallel provider sub-agents now name each row by its task description rather than repeating the
+  agent type (`Explore`), and a sub-agent that fails while viewing its parent session stays visible
+  until dismissed or until leaving and returning.
+- Hovering a sub-agent row waiting on permission keeps its waiting mark visible beside the hover
+  buttons, and matches workspace rows' pin and worktree icon order.
+- Hover details cards now update live while open when child elements change (such as ticking runtime
+  counters or refreshed branch/diff badges).
+
 ## [0.12.0] - 2026-12-03
 
 ### Added

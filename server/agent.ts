@@ -1,32 +1,103 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { markAgentsRead, renameAgent } from "../shared/agent-rpc";
-import { createLocalDaemonPool } from "./core/local-daemon.ts";
+import {
+  inspectBackgroundWork,
+  listProviderSubagents,
+  markAgentsRead,
+  renameAgent,
+  type BackgroundWorkInspectOutput,
+} from "../shared/agent-rpc";
+import type { ProviderSubagent } from "../shared/running-items.ts";
+import {
+  readOutputFileSlice,
+  resolveClaudeTaskOutputFile,
+  verifySafeOutputFile,
+  type ResolvedOutputFile,
+} from "./core/background-work-log.ts";
+import { createLocalDaemonPool, type LocalDaemon, type LocalDaemonPool } from "./core/local-daemon.ts";
 import { ownHostId } from "./core/host-id.ts";
-import { run } from "./core/exec.ts";
-import { paseoHomeArgs, resolvePaseoCommand } from "./core/paseo-bin.ts";
 
 const RENAME_TIMEOUT_MS = 15_000;
+const AGENT_INFO_TTL_MS = 15_000;
+const MAX_CACHE_ENTRIES = 256;
+const HEARTBEAT_PREFIX = "heartbeat:";
+const SAFE_SCHEDULE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 
-/**
- * Sets an agent's name (its Paseo title) on this daemon. The SDK has no agent rename, so this goes
- * through the CLI, pointed at this daemon's home.
- */
-export async function renameAgentOnThisHost(agentId: string, name: string): Promise<void> {
-  const paseo = await resolvePaseoCommand();
-  const result = await run(paseo, ["agent", "update", agentId, "--name", name, "--json", ...paseoHomeArgs()], { timeoutMs: RENAME_TIMEOUT_MS });
-  if (result.spawnError) throw new Error(`paseo CLI unavailable: ${result.spawnError}`);
-  if (result.timedOut) throw new Error("paseo agent update timed out");
-  if (result.code !== 0) throw new Error(result.stderr.trim() || `paseo agent update exited with ${result.code}`);
+interface CachedAgentInfo {
+  readonly provider: string;
+  readonly cwd: string;
+  readonly sessionIds: readonly string[];
+  readonly expiresAt: number;
 }
 
-export function registerAgent(server: PluginServerContext): () => Promise<void> {
+interface CachedOutputPath extends ResolvedOutputFile {
+  readonly provider: string;
+}
+
+export interface RegisterAgentOptions {
+  readonly tmpDirs?: readonly string[];
+  readonly uid?: number | null;
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+export function registerAgent(
+  server: PluginServerContext,
+  daemon: LocalDaemonPool = createLocalDaemonPool(),
+  options: RegisterAgentOptions = {},
+): () => Promise<void> {
+  const agentInfoCache = new Map<string, CachedAgentInfo>();
+  const outputPathCache = new Map<string, CachedOutputPath>();
+  const effectiveUid =
+    options.uid !== undefined ? options.uid : typeof process.getuid === "function" ? process.getuid() : null;
+
+  async function readAgentInfo(client: LocalDaemon, agentId: string): Promise<CachedAgentInfo | null> {
+    const now = Date.now();
+    const cached = agentInfoCache.get(agentId);
+    if (cached && cached.expiresAt > now && cached.sessionIds.length > 0) return cached;
+    if (typeof client.fetchAgent !== "function") return null;
+    try {
+      const fetched = await client.fetchAgent(agentId);
+      const agent = fetched?.agent;
+      if (!agent) return null;
+      const sessionIds = [agent.runtimeInfo?.sessionId, agent.persistence?.sessionId].filter(
+        (id): id is string => typeof id === "string" && id.trim().length > 0,
+      );
+      const info: CachedAgentInfo = {
+        provider: agent.provider,
+        cwd: agent.cwd,
+        sessionIds: [...new Set(sessionIds)],
+        expiresAt: now + AGENT_INFO_TTL_MS,
+      };
+      setBounded(agentInfoCache, agentId, info);
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
   server.handle(renameAgent, async ({ agentId, hostId, name }, context) => {
     const own = await ownHostId(context?.paseo);
     if (!own || own !== hostId) throw new Error("Renaming is only available for agents on this plugin's own host.");
-    await renameAgentOnThisHost(agentId, name);
+    const done = await daemon.onHost(
+      hostId,
+      async (client) => {
+        await client.updateAgent(agentId, { name });
+        return true;
+      },
+      RENAME_TIMEOUT_MS,
+    );
+    if (done !== true) throw new Error("Renaming is only available for agents on this plugin's own host.");
     return { ok: true as const };
   });
-  const daemon = createLocalDaemonPool();
+
   server.handle(markAgentsRead, async ({ hostId, agentIds }) => {
     const done = await daemon.onHost(hostId, async (client) => {
       await client.clearAgentAttention([...new Set(agentIds)]);
@@ -34,5 +105,110 @@ export function registerAgent(server: PluginServerContext): () => Promise<void> 
     });
     return { done: done === true };
   });
+
+  server.handle(listProviderSubagents, async ({ hostId, parentAgentIds }) => {
+    const ids = [...new Set(parentAgentIds)];
+    const listed = await daemon.onHost(hostId, async (client) => {
+      if (typeof client.listProviderSubagents !== "function") return null;
+      const out: Record<string, ProviderSubagent[]> = {};
+      await Promise.all(
+        ids.map(async (parentAgentId) => {
+          try {
+            const payload = await client.listProviderSubagents!(parentAgentId);
+            out[parentAgentId] = (payload.subagents ?? []).filter(
+              (sub) => sub.status === "running" || sub.status === "failed",
+            );
+          } catch {
+            // An archived or unknown parent has no live sub-agents to seed.
+          }
+        }),
+      );
+      return out;
+    });
+    if (!listed) return { done: false, subagents: {} };
+    return { done: true, subagents: listed };
+  });
+
+  server.handle(inspectBackgroundWork, async ({ hostId, agentId, itemId, offset, maxBytes }) => {
+    const inspected = await daemon.onHost(hostId, async (client): Promise<BackgroundWorkInspectOutput> => {
+      if (itemId.startsWith(HEARTBEAT_PREFIX)) {
+        const scheduleId = itemId.slice(HEARTBEAT_PREFIX.length);
+        if (!SAFE_SCHEDULE_ID.test(scheduleId) || typeof client.scheduleInspect !== "function") {
+          return { done: true, provider: null, source: "none", log: null, heartbeat: null };
+        }
+        try {
+          const res = await client.scheduleInspect({ id: scheduleId });
+          const schedule = res?.schedule;
+          if (!schedule || schedule.target.type !== "agent" || schedule.target.agentId !== agentId) {
+            return { done: true, provider: null, source: "none", log: null, heartbeat: null };
+          }
+          return {
+            done: true,
+            provider: null,
+            source: "heartbeat",
+            log: null,
+            heartbeat: {
+              id: schedule.id,
+              name: schedule.name,
+              prompt: schedule.prompt,
+              status: schedule.status,
+              cadence: schedule.cadence,
+              nextRunAt: schedule.nextRunAt,
+              lastRunAt: schedule.lastRunAt,
+              runs: [...schedule.runs].reverse(),
+            },
+          };
+        } catch {
+          return { done: true, provider: null, source: "none", log: null, heartbeat: null };
+        }
+      }
+
+      const pathKey = `${hostId}\u0000${agentId}\u0000${itemId}`;
+      const cachedPath = outputPathCache.get(pathKey);
+      if (cachedPath) {
+        const verified = await verifySafeOutputFile(cachedPath.claudeRoot, cachedPath.filePath, effectiveUid);
+        if (verified) {
+          try {
+            const log = await readOutputFileSlice(verified, { offset, maxBytes });
+            return { done: true, provider: cachedPath.provider, source: "output-file", log, heartbeat: null };
+          } catch {
+            outputPathCache.delete(pathKey);
+          }
+        } else {
+          outputPathCache.delete(pathKey);
+        }
+      }
+
+      const agentInfo = await readAgentInfo(client, agentId);
+      if (!agentInfo) {
+        return { done: true, provider: null, source: "none", log: null, heartbeat: null };
+      }
+      if (agentInfo.provider === "claude" || agentInfo.provider.startsWith("claude")) {
+        const resolved = await resolveClaudeTaskOutputFile({
+          cwd: agentInfo.cwd,
+          sessionIds: agentInfo.sessionIds,
+          itemId,
+          tmpDirs: options.tmpDirs,
+          uid: effectiveUid,
+        });
+        if (resolved) {
+          setBounded(outputPathCache, pathKey, { ...resolved, provider: agentInfo.provider });
+          try {
+            const log = await readOutputFileSlice(resolved.filePath, { offset, maxBytes });
+            return { done: true, provider: agentInfo.provider, source: "output-file", log, heartbeat: null };
+          } catch {
+            outputPathCache.delete(pathKey);
+          }
+        }
+      }
+      return { done: true, provider: agentInfo.provider, source: "none", log: null, heartbeat: null };
+    });
+
+    if (!inspected) {
+      return { done: false, provider: null, source: "none" as const, log: null, heartbeat: null };
+    }
+    return inspected;
+  });
+
   return () => daemon.stop();
 }

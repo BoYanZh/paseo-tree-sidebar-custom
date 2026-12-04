@@ -4,9 +4,12 @@ import { Pressable, Text, View } from "react-native";
 import { useAgent, useHosts, useProject, useTranslation, useWorkspace, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { type ProjectTree, type TreeNode, type TreePointer } from "../../shared/tree";
+import { worktreeKey } from "../../shared/project-rpc";
 import { visibleRootsForProject } from "../../shared/sidebar-logic";
+import { worktreeBadge, type Bucket } from "../look";
 import { ProviderMark, StatusMark, agentBucket } from "../marks";
-import type { Bucket } from "../look";
+import { CardDiff, CardLine, CardTitle } from "./hover-card";
+import { CardBranch, CardProject, CardTerminals } from "./session-rows";
 import { chatText } from "../chat-strings";
 import { DeleteProjectModal, HideProjectModal, useDeleteProject, useHideProject } from "../hide-project";
 import { MoveButton } from "../project-order";
@@ -264,7 +267,12 @@ export function PointerRow({ pointer, projectKey, ctx }: { pointer: TreePointer;
               key={agentKey}
               value={{ continues: [...trail.continues, !trail.last], last: i === pointer.agents.length - 1 }}
             >
-              <PointedAgentRow agentKey={agentKey} ctx={ctx} />
+              <PointedAgentRow
+                agentKey={agentKey}
+                rootProject={pointer.rootProject}
+                rootKey={pointer.rootKey}
+                ctx={ctx}
+              />
             </TrailContext.Provider>
           ))
         : null}
@@ -273,8 +281,21 @@ export function PointerRow({ pointer, projectKey, ctx }: { pointer: TreePointer;
 }
 
 /** One session a pointer row lists: opens it, which also shows it under its root. */
-export function PointedAgentRow({ agentKey, ctx }: { agentKey: string; ctx: Ctx }) {
+export function PointedAgentRow({
+  agentKey,
+  rootProject,
+  rootKey,
+  ctx,
+}: {
+  agentKey: string;
+  rootProject: string;
+  rootKey: string;
+  ctx: Ctx;
+}) {
   const { p } = ctx;
+  const toast = useToast();
+  const { t } = useTranslation(sidebarText);
+  const { t: te } = useTranslation(extText);
   const reference = ctx.agentRefs.get(agentKey);
   const agent = useAgent(reference ?? agentKey, (a) => ({
     title: a.title,
@@ -283,11 +304,94 @@ export function PointedAgentRow({ agentKey, ctx }: { agentKey: string; ctx: Ctx 
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
     parentAgent: a.parentAgent?.key ?? null,
+    cwd: a.cwd,
   }));
+  const wsKey = ctx.agentWorkspace.get(agentKey) ?? null;
+  const wsRef = wsKey ? (ctx.workspaceRefs.get(wsKey) ?? null) : null;
+  const ws = useWorkspace(wsRef ?? wsKey ?? agentKey, (w) => ({
+    branch: w.branch,
+    additions: w.diffStat?.additions ?? null,
+    deletions: w.diffStat?.deletions ?? null,
+  }));
+  const worktree = useKeyed(ctx.worktrees, reference && agent ? worktreeKey(reference.hostId, agent.cwd) : "") ?? null;
+  const badge = worktreeBadge(worktree);
   const title = agent?.title || agent?.provider || agentKey;
   const active = ctx.view.active.agent?.key === agentKey;
+  const diff = wsKey && ws && ws.additions !== null && ws.deletions !== null ? { additions: ws.additions, deletions: ws.deletions } : null;
+
+  const buildMenuItems = (): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [
+      {
+        id: "jump-parent",
+        label: t("pointerJumpToParent"),
+        icon: "CornerUpRight",
+        onPress: () => ctx.reveal(rootProject, rootKey),
+      },
+    ];
+    const unread = ctx.unreadUnder(agentKey);
+    if (unread.length > 0) {
+      items.push({
+        id: "mark-read",
+        label: unread.length === 1 ? t("markRead") : t("markReadBelow", { n: unread.length }),
+        icon: "CheckCheck",
+        onPress: () => ctx.markRead(unread),
+      });
+    }
+    if (agent) {
+      items.push({
+        id: "copy-path",
+        label: te("copyPath"),
+        icon: "Folder",
+        separatorBefore: true,
+        onPress: () => {
+          copyText(agent.cwd).then(() => toast.show(te("copiedPath"))).catch(() => toast.error(te("copyFailed")));
+        },
+      });
+    }
+    if (reference) {
+      items.push({
+        id: "copy-ref",
+        label: te("copyRef"),
+        icon: "Copy",
+        separatorBefore: !agent,
+        onPress: () => {
+          copyText(`${title} (${reference.id})`).then(() => toast.show(te("copiedRef"))).catch(() => toast.error(te("copyFailed")));
+        },
+      });
+    }
+    return items;
+  };
+
+  const detailLines = agent ? (
+    <>
+      <CardProject projectKey={rootProject} ctx={ctx} />
+      <CardBranch worktree={worktree} badge={badge} fallback={wsKey ? ws?.branch : null} p={p} />
+      <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
+      {diff ? <CardDiff additions={diff.additions} deletions={diff.deletions} p={p} /> : null}
+      <CardTerminals workspaceKey={wsKey} ctx={ctx} />
+    </>
+  ) : undefined;
+
   return (
-    <Row depth={1} active={active} label={title} onPress={() => (reference ? ctx.view.navigation.openAgent(reference) : undefined)} ctx={ctx}>
+    <Row
+      depth={1}
+      active={active}
+      label={title}
+      onPress={() => (reference ? ctx.view.navigation.openAgent(reference) : undefined)}
+      onLongPress={() => ctx.openContextMenu(title, 16, 16, buildMenuItems(), detailLines)}
+      onContextMenu={(x, y) => ctx.openContextMenu(title, x, y, buildMenuItems(), detailLines)}
+      card={
+        agent
+          ? () => (
+              <>
+                <CardTitle mark={<ProviderMark provider={agent.provider} p={p} />} title={title} p={p} />
+                {detailLines}
+              </>
+            )
+          : undefined
+      }
+      ctx={ctx}
+    >
       {(hovered) => (
         <>
           {agent ? <ProviderMark provider={agent.provider} p={p} /> : null}

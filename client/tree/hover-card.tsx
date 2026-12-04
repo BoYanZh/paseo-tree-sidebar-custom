@@ -83,12 +83,18 @@ export function useRowCard(enabled: boolean) {
 
 type CardNode = {
   cloneNode(deep: boolean): CardNode;
+  replaceWith?(next: CardNode): void;
   remove(): void;
   setAttribute(name: string, value: string): void;
   readonly offsetHeight: number;
   readonly style: Record<string, string>;
 };
 type CardDocument = { body?: { appendChild(node: CardNode): void } };
+type CardMutationObserver = {
+  observe(target: CardNode, options: Record<string, boolean>): void;
+  disconnect(): void;
+};
+type CardMutationObserverCtor = new (callback: () => void) => CardMutationObserver;
 
 /**
  * The floating card, beside the row it belongs to: right of the sidebar, or left when there is no
@@ -99,29 +105,61 @@ type CardDocument = { body?: { appendChild(node: CardNode): void } };
 export function RowCard({ anchor, p, children }: { anchor: CardAnchor; p: Palette; children: ReactNode }) {
   const ref = useRef<View>(null);
   useLayoutEffect(() => {
-    const doc = (globalThis as { document?: CardDocument }).document;
+    const globals = globalThis as {
+      document?: CardDocument;
+      innerWidth?: number;
+      innerHeight?: number;
+      MutationObserver?: CardMutationObserverCtor;
+    };
+    const doc = globals.document;
     const node = ref.current as unknown as CardNode | null;
     if (!doc?.body || !node || typeof node.cloneNode !== "function") return;
-    const win = globalThis as { innerWidth?: number; innerHeight?: number };
-    const vw = typeof win.innerWidth === "number" ? win.innerWidth : 1200;
-    const vh = typeof win.innerHeight === "number" ? win.innerHeight : 800;
-    // Rows end a few pixels inside the sidebar; the card clears its edge.
-    const beside = anchor.x + anchor.width + GAP + 6;
-    const left = beside + CARD_WIDTH <= vw - GAP ? beside : Math.max(GAP, anchor.x - GAP - CARD_WIDTH);
-    // Level with the row, moved up as far as it takes to stay in view.
-    const top = Math.max(GAP, Math.min(anchor.y, vh - node.offsetHeight - GAP));
-    const copy = node.cloneNode(true);
-    Object.assign(copy.style, {
-      position: "fixed",
-      left: `${left}px`,
-      top: `${top}px`,
-      zIndex: "2147483000",
-      pointerEvents: "none",
-    });
-    // Pointer-only, like the hidden original: screen readers skip both.
-    copy.setAttribute("aria-hidden", "true");
-    doc.body.appendChild(copy);
-    return () => copy.remove();
+
+    const buildCopy = (): CardNode => {
+      const vw = typeof globals.innerWidth === "number" ? globals.innerWidth : 1200;
+      const vh = typeof globals.innerHeight === "number" ? globals.innerHeight : 800;
+      // Rows end a few pixels inside the sidebar; the card clears its edge.
+      const beside = anchor.x + anchor.width + GAP + 6;
+      const left = beside + CARD_WIDTH <= vw - GAP ? beside : Math.max(GAP, anchor.x - GAP - CARD_WIDTH);
+      // Level with the row, moved up as far as it takes to stay in view.
+      const top = Math.max(GAP, Math.min(anchor.y, vh - node.offsetHeight - GAP));
+      const next = node.cloneNode(true);
+      Object.assign(next.style, {
+        position: "fixed",
+        left: `${left}px`,
+        top: `${top}px`,
+        zIndex: "2147483000",
+        pointerEvents: "none",
+      });
+      // Pointer-only, like the hidden original: screen readers skip both.
+      next.setAttribute("aria-hidden", "true");
+      return next;
+    };
+
+    let current = buildCopy();
+    doc.body.appendChild(current);
+
+    // Child components inside `children` (such as live elapsed timers or branch/diff badges) can
+    // re-render without re-rendering `RowCard` itself; keep the body clone in sync with mutations.
+    const Observer = globals.MutationObserver;
+    const observer = Observer
+      ? new Observer(() => {
+          const next = buildCopy();
+          if (typeof current.replaceWith === "function") {
+            current.replaceWith(next);
+          } else {
+            current.remove();
+            doc.body?.appendChild(next);
+          }
+          current = next;
+        })
+      : null;
+    observer?.observe(node, { subtree: true, childList: true, characterData: true, attributes: true });
+
+    return () => {
+      observer?.disconnect();
+      current.remove();
+    };
   });
   const frame = {
     width: CARD_WIDTH,

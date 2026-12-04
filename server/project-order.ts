@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { adoptLegacyFile, dataFile, legacyDataFiles } from "./core/data-dir.ts";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order";
+import { capNodeOrders, getProjectOrder, pruneNodeOrders, setNodeOrder, setProjectOrder } from "../shared/project-order";
 import { hiddenProjectKey, hiddenProjectSchema, type HiddenProject } from "../shared/project-rpc";
 
 /** Beside the daemon's own data, so a second daemon home keeps its own order. */
@@ -31,11 +31,11 @@ async function read(): Promise<Stored> {
   await migration;
   try {
     const value = JSON.parse(await readFile(FILE, "utf8")) as { order?: unknown; nodes?: unknown; hiddenProjects?: unknown };
-    const nodes: Record<string, string[]> = {};
+    const rawNodes: Record<string, string[]> = {};
     if (value.nodes && typeof value.nodes === "object") {
       for (const [group, list] of Object.entries(value.nodes)) {
         const keys = strings(list);
-        if (keys.length > 0) nodes[group] = keys;
+        if (keys.length > 0) rawNodes[group] = keys;
       }
     }
     const hidden = new Map<string, HiddenProject>();
@@ -43,7 +43,7 @@ async function read(): Promise<Stored> {
       const parsed = hiddenProjectSchema.safeParse(entry);
       if (parsed.success) hidden.set(hiddenProjectKey(parsed.data.hostId, parsed.data.projectId), parsed.data);
     }
-    return { order: strings(value.order), nodes, hiddenProjects: [...hidden.values()] };
+    return { order: strings(value.order), nodes: capNodeOrders(rawNodes), hiddenProjects: [...hidden.values()] };
   } catch {
     // No file yet, or a broken one: the default order.
     return { order: [], nodes: {}, hiddenProjects: [] };
@@ -61,11 +61,11 @@ async function write(stored: Stored) {
 
 // Changes run one at a time: each reads the file, changes one part, and writes it back.
 let queue: Promise<unknown> = Promise.resolve();
-function update(change: (stored: Stored) => void): Promise<Stored> {
+function update(change: (stored: Stored) => boolean | void): Promise<Stored> {
   const next = queue.then(async () => {
     const stored = await read();
-    change(stored);
-    await write(stored);
+    const changed = change(stored);
+    if (changed !== false) await write(stored);
     return stored;
   });
   queue = next.catch(() => {});
@@ -92,8 +92,23 @@ export function registerProjectOrder(server: PluginServerContext) {
   });
   server.handle(setNodeOrder, async ({ group, order }) => {
     await update((stored) => {
+      delete stored.nodes[group];
       if (order.length > 0) stored.nodes[group] = order;
-      else delete stored.nodes[group];
+      stored.nodes = capNodeOrders(stored.nodes);
+    });
+    return { ok: true as const };
+  });
+  server.handle(pruneNodeOrders, async ({ groups }) => {
+    if (groups.length === 0) return { ok: true as const };
+    await update((stored) => {
+      let removed = false;
+      for (const group of groups) {
+        if (group in stored.nodes) {
+          delete stored.nodes[group];
+          removed = true;
+        }
+      }
+      return removed;
     });
     return { ok: true as const };
   });
