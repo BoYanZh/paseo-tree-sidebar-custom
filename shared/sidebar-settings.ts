@@ -84,6 +84,7 @@ export const sidebarSettingsSchema = z.object({
   sortMode: z.enum(["last_prompt", "last_activity", "manual"]).default("last_prompt"),
   showHostHeaders: z.boolean().default(false),
   collapsedHostIds: z.array(z.string()).default([]),
+  hostOrder: z.array(z.string()).default([]),
   showPinnedSection: z.boolean().default(true),
   /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
   showGeneral: z.boolean().default(true),

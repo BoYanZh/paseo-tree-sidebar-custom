@@ -38,6 +38,7 @@ export const PinnedSection = memo(function PinnedSection({
   topPins,
   setTopPinned,
   isHostVisible,
+  hostId,
 }: {
   view: PluginSidebarViewProps;
   p: Palette;
@@ -53,6 +54,7 @@ export const PinnedSection = memo(function PinnedSection({
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
   isHostVisible(hostId: string): boolean;
+  hostId: string;
 }) {
   const show = settings.showPinnedSection;
   const wherePinnedWorkspace = useCallback(
@@ -60,6 +62,7 @@ export const PinnedSection = memo(function PinnedSection({
     [isHostVisible],
   );
   const pinnedRefs = useWorkspaces({
+    hosts: [hostId],
     where: show ? wherePinnedWorkspace : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
@@ -69,7 +72,7 @@ export const PinnedSection = memo(function PinnedSection({
     (a: PluginAgentSnapshot) => !a.background && isHostVisible(a.ref.hostId) && pinOrder.has(a.ref.key),
     [isHostVisible, pinOrder],
   );
-  const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
+  const pinnedAgents = [...useAgents({ hosts: [hostId], where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
   );
   const pinnedAgentKeys = new Set(pinnedAgents.map((ref) => ref.key));

@@ -33,24 +33,22 @@ import { ArchiveButton } from "../archive";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
-export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle }: {
+export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle, move }: {
   hostId: string;
   first: boolean;
   ctx: Ctx;
   expanded: boolean;
   disabled: boolean;
   onToggle(hostId: string): void;
+  move?: { canMoveUp: boolean; canMoveDown: boolean; onMove(hostId: string, direction: -1 | 1): void };
 }) {
-  const status = useHosts().find((h) => h.serverId === hostId)?.status;
-  const label = ctx.hostLabel(hostId) ?? hostId;
+  const { t } = useTranslation(sidebarText);
+  const host = useHosts().find((h) => h.serverId === hostId);
+  const status = host?.status;
+  const label = ctx.hostLabel(hostId) || host?.label || hostId;
   const { p, g } = ctx;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ expanded, disabled }}
-      disabled={disabled}
-      onPress={() => onToggle(hostId)}
+    <View
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -63,12 +61,27 @@ export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expande
         opacity: status === "online" ? 1 : 0.6,
       }}
     >
-      <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={13} color={p.muted} />
-      <Icon name="Server" size={12} color={p.muted} />
-      <Text numberOfLines={1} selectable={false} style={{ flex: 1, color: p.muted, fontSize: 11, fontWeight: "600", letterSpacing: 0.4 }}>
-        {label}
-      </Text>
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded, disabled }}
+        disabled={disabled}
+        onPress={() => onToggle(hostId)}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
+      >
+        <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={13} color={p.muted} />
+        <Icon name="Server" size={12} color={p.muted} />
+        <Text numberOfLines={1} selectable={false} style={{ flex: 1, color: p.muted, fontSize: 11, fontWeight: "600", letterSpacing: 0.4 }}>
+          {label}
+        </Text>
+      </Pressable>
+      {move ? (
+        <>
+          <MoveButton up disabled={!move.canMoveUp} onPress={() => move.onMove(hostId, -1)} p={p} label={t("moveHostUp", { host: label })} />
+          <MoveButton up={false} disabled={!move.canMoveDown} onPress={() => move.onMove(hostId, 1)} p={p} label={t("moveHostDown", { host: label })} />
+        </>
+      ) : null}
+    </View>
   );
 });
 

@@ -2,7 +2,7 @@
 
 A [Paseo](https://paseo.sh) sidebar for running many coding agents at once. Sub-agents sit under the agent that started them, even when they work in another git worktree or another project, so a multi-agent run reads as one tree.
 
-This local fork appears as **Tree Sidebar Custom**. Enable **Group by host** in its settings and press any host header to collapse or expand that machine's sessions. Each host remembers its own state. **Hidden projects** appears above the tree as soon as a project is hidden.
+This local fork appears as **Tree Sidebar Custom**. Sessions sit directly under their host. Click a host header to collapse or expand its sessions, or use **Reorder hosts** to change the machine order. Within each host, branches needing input appear first, followed by branches to review, running branches, and completed sessions. **Hidden projects** appears above the tree when a project is hidden.
 
 ![Paseo's default sidebar next to Tree Sidebar: five agents across four worktrees, nested under the agent that started them](assets/listing-01-before-after.jpg)
 

@@ -122,7 +122,13 @@ function withGroup(nodes: NodeOrders, group: string, order: readonly string[] | 
 }
 
 /** Pinned above the projects while reordering. */
-export function ReorderBar({ onDone, onReset, canReset, p }: { onDone(): void; onReset(): void; canReset: boolean; p: Palette }) {
+export function ReorderBar({ onDone, onReset, canReset, p, kind = "projects" }: {
+  onDone(): void;
+  onReset(): void;
+  canReset: boolean;
+  p: Palette;
+  kind?: "projects" | "hosts";
+}) {
   const { t } = useTranslation(sidebarText);
   return (
     <View
@@ -138,10 +144,19 @@ export function ReorderBar({ onDone, onReset, canReset, p }: { onDone(): void; o
     >
       <Icon name="ArrowUpDown" size={14} color={p.muted} />
       <Text numberOfLines={1} style={{ flex: 1, color: p.muted, fontSize: 13 }}>
-        {t("reordering")}
+        {t(kind === "hosts" ? "reorderingHosts" : "reordering")}
       </Text>
       {canReset ? <BarButton label={t("resetOrder")} onPress={onReset} p={p} /> : null}
       <BarButton label={t("done")} onPress={onDone} p={p} primary />
+    </View>
+  );
+}
+
+export function ReorderHostsButton({ onPress, p }: { onPress(): void; p: Palette }) {
+  const { t } = useTranslation(sidebarText);
+  return (
+    <View style={{ alignItems: "flex-end" }}>
+      <BarButton label={t("reorderHosts")} onPress={onPress} p={p} />
     </View>
   );
 }
@@ -169,12 +184,12 @@ function BarButton({ label, onPress, p, primary }: { label: string; onPress(): v
 }
 
 /** One place up or down, beside a project header while reordering. */
-export function MoveButton({ up, disabled, onPress, p }: { up: boolean; disabled: boolean; onPress(): void; p: Palette }) {
+export function MoveButton({ up, disabled, onPress, p, label }: { up: boolean; disabled: boolean; onPress(): void; p: Palette; label?: string }) {
   const { t } = useTranslation(sidebarText);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={up ? t("moveUp") : t("moveDown")}
+      accessibilityLabel={label ?? t(up ? "moveUp" : "moveDown")}
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={4}

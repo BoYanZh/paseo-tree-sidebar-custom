@@ -224,3 +224,18 @@ export function sectionByHost<T>(items: readonly T[], hostOf: (item: T) => strin
     .sort((x, y) => rankOf(x.item) - rankOf(y.item) || x.i - y.i)
     .map(({ item }) => item);
 }
+
+/** Known hosts in saved order; newly known hosts follow in their input order. */
+export function orderedHostIds(knownIds: readonly string[], savedIds: readonly string[]): string[] {
+  return applyOrder([...new Set(knownIds)], savedIds, (id) => id, "last");
+}
+
+/** Moves a shown host and keeps saved hosts that are currently disconnected after the shown ones. */
+export function moveKnownHost(
+  displayedIds: readonly string[],
+  savedIds: readonly string[],
+  hostId: string,
+  direction: -1 | 1,
+): string[] {
+  return move(displayedIds, savedIds, hostId, direction);
+}
