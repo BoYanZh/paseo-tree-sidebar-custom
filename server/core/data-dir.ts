@@ -5,9 +5,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 /** This plugin's folder under the Paseo home. */
-export const DATA_DIR_NAME = "tree-sidebar";
+export const DATA_DIR_NAME = "tree-sidebar-custom";
 /** Earlier names, newest first: the plugin was "atrium", and before that "nested-agents". */
-export const LEGACY_DIR_NAMES = ["atrium", "nested-agents"] as const;
+export const LEGACY_DIR_NAMES = ["tree-sidebar", "atrium", "nested-agents"] as const;
 
 /** Read when called, so a test (or a second daemon home) can set PASEO_HOME first. */
 export function paseoHome(): string {

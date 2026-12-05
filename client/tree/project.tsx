@@ -33,14 +33,24 @@ import { ArchiveButton } from "../archive";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
-export const HostHeader = memo(function HostHeader({ hostId, first, ctx }: { hostId: string; first: boolean; ctx: Ctx }) {
+export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle }: {
+  hostId: string;
+  first: boolean;
+  ctx: Ctx;
+  expanded: boolean;
+  disabled: boolean;
+  onToggle(hostId: string): void;
+}) {
   const status = useHosts().find((h) => h.serverId === hostId)?.status;
   const label = ctx.hostLabel(hostId) ?? hostId;
   const { p, g } = ctx;
   return (
-    <View
-      accessibilityRole="header"
+    <Pressable
+      accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ expanded, disabled }}
+      disabled={disabled}
+      onPress={() => onToggle(hostId)}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -49,14 +59,16 @@ export const HostHeader = memo(function HostHeader({ hostId, first, ctx }: { hos
         paddingRight: 8,
         marginTop: first ? 6 : g.projectBlockGap,
         marginBottom: 4,
+        minHeight: 28,
         opacity: status === "online" ? 1 : 0.6,
       }}
     >
+      <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={13} color={p.muted} />
       <Icon name="Server" size={12} color={p.muted} />
       <Text numberOfLines={1} selectable={false} style={{ flex: 1, color: p.muted, fontSize: 11, fontWeight: "600", letterSpacing: 0.4 }}>
         {label}
       </Text>
-    </View>
+    </Pressable>
   );
 });
 

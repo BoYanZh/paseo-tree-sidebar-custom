@@ -5,7 +5,7 @@
 // The list lives on this plugin's own daemon, whichever host the project is on: a project of any
 // host can be hidden, even while that host is offline. Each entry names the project's own host.
 import { useCallback, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAgents, useHosts, useProjects, useRpc, useTranslation, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
@@ -209,7 +209,7 @@ function HideProjectModalInner({
 }
 
 /**
- * At the bottom of the sidebar: how many projects are hidden, unfolding to each with "Show
+ * Above the sidebar tree: how many projects are hidden, unfolding to each with "Show
  * again". Hidden projects can be on any host; with more than one host, each row names its host.
  */
 export function HiddenProjects({ hidden, p }: { hidden: readonly HiddenProject[]; p: Palette }) {
@@ -241,16 +241,18 @@ export function HiddenProjects({ hidden, p }: { hidden: readonly HiddenProject[]
           {t("hiddenProjects", { n: hidden.length })}
         </Text>
       </Pressable>
-      {open
-        ? hidden.map((entry) => (
+      {open ? (
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 200 }}>
+          {hidden.map((entry) => (
             <HiddenProjectRow
               key={`${entry.hostId}\u0000${entry.projectId}`}
               entry={entry}
               host={hosts.length > 1 ? hosts.find((h) => h.serverId === entry.hostId)?.label || entry.hostId : null}
               p={p}
             />
-          ))
-        : null}
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   );
 }

@@ -5,7 +5,7 @@ import * as projectRpc from "../shared/project-rpc.ts";
 import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const ORDER_KEY = ["projectOrder", 2];
+const ORDER_KEY = ["tree-sidebar-custom", "projectOrder", 2];
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("useHideProject and the hidden list", () => {

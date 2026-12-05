@@ -28,13 +28,13 @@ export default function contribute(client: PluginClientContext) {
       : NestedSidebar;
   const removeSidebar = client.addSidebarView({
     id: "tree-sidebar",
-    title: "Tree Sidebar",
+    title: "Tree Sidebar Custom",
     description: sidebarText.message("viewDescription"),
     Component: Sidebar,
   });
   const removeSettings = client.addSettingsScreen({
     id: "tree-sidebar-settings",
-    title: "Tree Sidebar",
+    title: "Tree Sidebar Custom",
     icon: "SlidersHorizontal",
     Component: SidebarSettingsScreen,
   });

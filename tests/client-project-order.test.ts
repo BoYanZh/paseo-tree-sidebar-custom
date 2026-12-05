@@ -5,7 +5,7 @@ import * as orderRpc from "../shared/project-order.ts";
 import { createReact, loadClient, plain } from "./helpers/client-sandbox.ts";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const KEY = ["projectOrder", 2];
+const KEY = ["tree-sidebar-custom", "projectOrder", 2];
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const H1 = { hostId: "srv_a", projectId: "h1" };
 

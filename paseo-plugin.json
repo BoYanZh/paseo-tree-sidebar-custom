@@ -1,6 +1,6 @@
 {
-  "id": "tree-sidebar",
-  "name": "Tree Sidebar",
+  "id": "tree-sidebar-custom",
+  "name": "Tree Sidebar Custom",
   "description": "An agent tree sidebar for Paseo: sub-agents nest under the agent that started them, even across git worktrees and projects. One capsule per row, pins per level or to the top, and a General project for chats outside any project.",
   "translations": {
     "zh-CN": {

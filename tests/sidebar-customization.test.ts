@@ -7,8 +7,10 @@ import {
   DEFAULT_SIDEBAR_SETTINGS,
   DENSITY_PRESETS,
   computeGeometry,
+  isHostSectionExpanded,
   patchSidebarSetting,
   sidebarSettingsSchema,
+  toggleHostSection,
 } from "../shared/sidebar-settings.ts";
 import {
   EMPTY_COLLAPSE_STATE,
@@ -29,6 +31,20 @@ import {
 import type { ProjectTree, TreeNode } from "../shared/tree.ts";
 import { createSidebarStateStore } from "../server/sidebar-state.ts";
 import { palette, selectionColors, withAlpha } from "../client/look.ts";
+
+test("host sections remember independent folds by host ID", () => {
+  const initial = sidebarSettingsSchema.parse({ showHostHeaders: true });
+  assert.equal(isHostSectionExpanded(initial, "first"), true);
+  const firstClosed = patchSidebarSetting(initial, "collapsedHostIds", toggleHostSection(initial, "first"));
+  const bothClosed = patchSidebarSetting(firstClosed, "collapsedHostIds", toggleHostSection(firstClosed, "second"));
+  const reloaded = sidebarSettingsSchema.parse(JSON.parse(JSON.stringify(bothClosed)));
+  assert.equal(isHostSectionExpanded(reloaded, "first"), false);
+  assert.equal(isHostSectionExpanded(reloaded, "second"), false);
+  const firstReopened = patchSidebarSetting(reloaded, "collapsedHostIds", toggleHostSection(reloaded, "first"));
+  assert.equal(isHostSectionExpanded(firstReopened, "first"), true);
+  assert.equal(isHostSectionExpanded(firstReopened, "second"), false);
+  assert.equal(isHostSectionExpanded({ ...firstReopened, showHostHeaders: false }, "second"), true);
+});
 
 test("sidebar settings: spacing comes from the density preset, and geometry clamps depth", () => {
   const defaults = sidebarSettingsSchema.parse({});

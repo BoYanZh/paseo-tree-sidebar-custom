@@ -83,6 +83,7 @@ export const sidebarSettingsSchema = z.object({
   defaultCollapseSubagents: z.boolean().default(true),
   sortMode: z.enum(["last_prompt", "last_activity", "manual"]).default("last_prompt"),
   showHostHeaders: z.boolean().default(false),
+  collapsedHostIds: z.array(z.string()).default([]),
   showPinnedSection: z.boolean().default(true),
   /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
   showGeneral: z.boolean().default(true),
@@ -101,6 +102,17 @@ export const sidebarSettingsSchema = z.object({
 export type SidebarSettings = z.infer<typeof sidebarSettingsSchema>;
 
 export const DEFAULT_SIDEBAR_SETTINGS: SidebarSettings = sidebarSettingsSchema.parse({});
+
+export function isHostSectionExpanded(settings: SidebarSettings, hostId: string): boolean {
+  return !settings.showHostHeaders || !settings.collapsedHostIds.includes(hostId);
+}
+
+export function toggleHostSection(settings: SidebarSettings, hostId: string): string[] {
+  const { collapsedHostIds } = settings;
+  return collapsedHostIds.includes(hostId)
+    ? collapsedHostIds.filter((id) => id !== hostId)
+    : [...collapsedHostIds, hostId];
+}
 
 export const sidebarSettings = defineSettings({
   id: "sidebar",

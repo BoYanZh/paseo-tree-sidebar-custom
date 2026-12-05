@@ -11,6 +11,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order.ts";
 import { deleteProject, hiddenProjectKey, hideProject, removeProject, unhideProject } from "../shared/project-rpc.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
+import { DATA_DIR_NAME } from "../server/core/data-dir.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
 
 type Handler = (input: unknown, context?: unknown) => Promise<unknown>;
@@ -48,7 +49,7 @@ describe("project hide / unhide / remove", () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-project-hide-")));
     home = join(root, "home");
     mkdirSync(home);
-    store = join(home, "tree-sidebar", "project-order.json");
+    store = join(home, DATA_DIR_NAME, "project-order.json");
     // The store reads PASEO_HOME when it is first imported, so this must come before the import.
     process.env.PASEO_HOME = home;
     const pool = createLocalDaemonPool(async (): Promise<LocalDaemon> => ({
@@ -76,7 +77,7 @@ describe("project hide / unhide / remove", () => {
     daemonRemovedWorkspaces = [];
     clearOwnHostId();
     rmSync(join(home, "server-id"), { force: true });
-    rmSync(join(home, "tree-sidebar"), { recursive: true, force: true });
+    rmSync(join(home, DATA_DIR_NAME), { recursive: true, force: true });
   });
   after(() => {
     for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
@@ -169,7 +170,7 @@ describe("project hide / unhide / remove", () => {
   });
 
   test("a file from before hiding existed loads with no hidden projects; broken entries are dropped", async () => {
-    mkdirSync(join(home, "tree-sidebar"), { recursive: true });
+    mkdirSync(join(home, DATA_DIR_NAME), { recursive: true });
     writeFileSync(store, JSON.stringify({ order: ["a"], nodes: {} }));
     assert.deepEqual(await getOrder(), { order: ["a"], nodes: {}, hiddenProjects: [] });
     writeFileSync(store, JSON.stringify({ order: [], nodes: {}, hiddenProjects: [

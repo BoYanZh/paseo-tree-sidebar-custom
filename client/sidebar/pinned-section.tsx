@@ -37,6 +37,7 @@ export const PinnedSection = memo(function PinnedSection({
   renderTreeRow,
   topPins,
   setTopPinned,
+  isHostVisible,
 }: {
   view: PluginSidebarViewProps;
   p: Palette;
@@ -51,17 +52,22 @@ export const PinnedSection = memo(function PinnedSection({
   /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
+  isHostVisible(hostId: string): boolean;
 }) {
   const show = settings.showPinnedSection;
+  const wherePinnedWorkspace = useCallback(
+    (w: PluginWorkspaceSnapshot) => visiblePinned(w) && isHostVisible(w.ref.hostId),
+    [isHostVisible],
+  );
   const pinnedRefs = useWorkspaces({
-    where: show ? visiblePinned : NEVER,
+    where: show ? wherePinnedWorkspace : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
   // Agents pinned by this sidebar, newest pin first; a pin whose agent is gone shows nothing.
   const pinOrder = useMemo(() => new Map(topPins.map((key, i) => [key, i] as const)), [topPins]);
   const wherePinnedAgent = useCallback(
-    (a: PluginAgentSnapshot) => !a.background && pinOrder.has(a.ref.key),
-    [pinOrder],
+    (a: PluginAgentSnapshot) => !a.background && isHostVisible(a.ref.hostId) && pinOrder.has(a.ref.key),
+    [isHostVisible, pinOrder],
   );
   const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),

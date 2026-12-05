@@ -359,7 +359,7 @@ describe("workspace-layout background-work focus tracking, openPanel fallback, a
     const rawFocused = wl.readFocusedRunningTabKey(
       {
         focusedTabId: "tab_bg_1",
-        tabs: [{ id: "tab_bg_1", paneId: "pane_1", panelId: "tree-sidebar/background-work", params: { agentId: "ag_1" } }],
+        tabs: [{ id: "tab_bg_1", paneId: "pane_1", panelId: "tree-sidebar-custom/background-work", params: { agentId: "ag_1" } }],
       },
       "srv_a",
     );

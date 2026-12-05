@@ -9,7 +9,7 @@ import {
   type AgentRef,
   type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
-import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
+import type { PluginAgentSnapshot, PluginProjectSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { checkoutKey, worktreeKey } from "../shared/project-rpc";
 import {
   branchesBelow,
@@ -22,7 +22,7 @@ import {
   type ProjectTree,
   type TreeNode,
 } from "../shared/tree";
-import { computeGeometry } from "../shared/sidebar-settings";
+import { computeGeometry, isHostSectionExpanded, toggleHostSection } from "../shared/sidebar-settings";
 import { computeActivePath, latestActivityDay, parseTimestampMs, sortTreeNodesByMode } from "../shared/sidebar-logic";
 import {
   PROJECT_INDICATOR_SEP,
@@ -143,7 +143,7 @@ const visibleWorkspace = (w: PluginWorkspaceSnapshot) => !w.background && !w.arc
 
 // "closed" only means the agent's process is down (after a daemon restart, for instance); the
 // session is still there and Paseo's own sidebar keeps it. Archived agents never reach here.
-const visibleAgent = (a: PluginAgentSnapshot) => !a.background;
+const foregroundAgent = (a: PluginAgentSnapshot) => !a.background;
 
 export function NestedSidebar(
   view: PluginSidebarViewProps & { workspaceLayout?: WorkspaceLayoutGetter; openPanel?: OpenPluginPanel },
@@ -151,15 +151,26 @@ export function NestedSidebar(
   const workspaceLayout = useOptionalWorkspaceLayout(view.workspaceLayout);
   const openPanel = useOptionalOpenPanel(view.openPanel);
   // The free chat folder is a project like the others, drawn as "General" (see `isChatProject`).
-  const { settings } = useSidebarSettingsValues();
+  const { settings, saving: savingSettings, ready: settingsReady, patch } = useSidebarSettingsValues();
+  const hosts = useHosts();
+  const multiHost = hosts.length > 1;
+  const hostSections = multiHost && settings.showHostHeaders;
+  const isHostVisible = useCallback(
+    (hostId: string) => !multiHost || isHostSectionExpanded(settings, hostId),
+    [multiHost, settings],
+  );
+  const toggleHost = useCallback((hostId: string) => {
+    void patch("collapsedHostIds", toggleHostSection(settings, hostId));
+  }, [patch, settings]);
   const chatDir = useChatDir(settings.showGeneral);
   const pendingPermissions = usePendingPermissions();
   const hasPendingPermission = useCallback(
     (ref: AgentRef) => pendingPermissions.get(ref.hostId)?.has(ref.id) ?? false,
     [pendingPermissions],
   );
-  const inTree = visibleWorkspace;
-  // Agents only reach the tree through their workspace, so filtering workspaces is enough.
+  const inTree = useCallback((w: PluginWorkspaceSnapshot) => visibleWorkspace(w) && isHostVisible(w.ref.hostId), [isHostVisible]);
+  const visibleAgent = useCallback((a: PluginAgentSnapshot) => foregroundAgent(a) && isHostVisible(a.ref.hostId), [isHostVisible]);
+  const visibleProject = useCallback((project: PluginProjectSnapshot) => isHostVisible(project.ref.hostId), [isHostVisible]);
   // Ordered lists, then the same entities grouped by each relation the tree needs.
   const workspaceOrder = useWorkspaces({ where: inTree, orderBy: ["createdAt", "desc"] });
   const agentOrder = useAgents({ where: visibleAgent, orderBy: ["createdAt", "asc"] });
@@ -171,9 +182,9 @@ export function NestedSidebar(
   const byWorkspace = useAgents({ where: visibleAgent, groupBy: (a) => a.workspace.key });
   const byParent = useAgents({ where: visibleAgent, groupBy: (a) => a.parentAgent?.key ?? ROOT });
   // Every project, empty ones included: a project whose sessions are all archived keeps its block.
-  const projects = useProjects({ orderBy: ["displayName", "asc"] });
+  const projects = useProjects({ where: visibleProject, orderBy: ["displayName", "asc"] });
 
-  const byRoot = useProjects({ groupBy: (pr) => pr.rootPath });
+  const byRoot = useProjects({ where: visibleProject, groupBy: (pr) => pr.rootPath });
   const ownHost = useOwnHost();
   const agentsByCwd = useAgents({ where: visibleAgent, groupBy: (a) => a.cwd });
   const workspacesByDir = useWorkspaces({ where: inTree, groupBy: (w) => w.directory });
@@ -386,7 +397,7 @@ export function NestedSidebar(
   // One top-level query replaces a per-Node `useAgent(ref, a => a.backgroundWork.count)` subscription.
   const hasBackgroundWork = useCallback(
     (a: PluginAgentSnapshot) => visibleAgent(a) && a.backgroundWork.count > 0,
-    [],
+    [visibleAgent],
   );
   const bgWorkAgents = useAgents({
     where: settings.showRunningItems ? hasBackgroundWork : NEVER,
@@ -452,7 +463,7 @@ export function NestedSidebar(
   const olderScope = settings.olderSessions;
   const whereDated = useCallback(
     (a: PluginAgentSnapshot) => visibleAgent(a) && (olderScope === "all" || (chatDir !== null && a.cwd === chatDir)),
-    [olderScope, chatDir],
+    [visibleAgent, olderScope, chatDir],
   );
   const agentDays = useAgents({
     where: olderScope === "off" ? NEVER : whereDated,
@@ -484,9 +495,6 @@ export function NestedSidebar(
 
   // With one host every project is on it, so it goes unsaid. With more, host section headers
   // are shown only when enabled; menus and remove dialogs still name the host to disambiguate.
-  const hosts = useHosts();
-  const multiHost = hosts.length > 1;
-  const hostSections = multiHost && settings.showHostHeaders;
   const hostLabel = useCallback(
     (hostId: string) => (multiHost ? (hosts.find((h) => h.serverId === hostId)?.label || hostId) : null),
     [hosts, multiHost],
@@ -957,8 +965,8 @@ export function NestedSidebar(
     return keys;
   }, [allBlocks]);
   const onlineHostsSet = useMemo(
-    () => new Set(hosts.filter((h) => h.status === "online").map((h) => h.serverId)),
-    [hosts],
+    () => new Set(hosts.filter((h) => h.status === "online" && isHostVisible(h.serverId)).map((h) => h.serverId)),
+    [hosts, isHostVisible],
   );
   const pruneNodes = order.pruneNodes;
   useEffect(() => {
@@ -1383,10 +1391,27 @@ export function NestedSidebar(
     },
     [nodeByKey, pinnedCtx],
   );
+  const hostBlocks = useMemo(() => {
+    const sections = new Map<string, (typeof blocks)[number][]>();
+    for (const host of hosts) sections.set(host.serverId, []);
+    for (const block of blocks) {
+      const id = hostOf(block.projectKey);
+      if (id === null) continue;
+      const items = sections.get(id);
+      if (items) items.push(block);
+      else sections.set(id, [block]);
+    }
+    return [...sections];
+  }, [blocks, hosts, hostOf]);
 
   return (
     <View style={{ flex: 1 }}>
     <TerminalIndexWatcher inTree={terminalInTree} onChange={setWorkspaceTerminals} />
+    {!reordering ? (
+      <View style={{ paddingHorizontal: 8 }}>
+        <HiddenProjects hidden={order.hidden} p={p} />
+      </View>
+    ) : null}
     <View ref={frameRef} style={{ flex: 1 }} {...listResponder}>
     <DragStateContext.Provider value={dragState}>
     <ScrollView
@@ -1427,20 +1452,25 @@ export function NestedSidebar(
           renderTreeRow={renderPinnedTreeRow}
           topPins={collapse.state.topPins}
           setTopPinned={collapse.setTopPinned}
+          isHostVisible={isHostVisible}
         />
       ) : null}
-      {blocks.map((project, i) => {
-        const host = hostOf(project.projectKey);
-        const first = host !== null && (i === 0 || hostOf(blocks[i - 1].projectKey) !== host);
-        return (
-          <Fragment key={project.projectKey}>
-            {first ? <HostHeader hostId={host} first={i === 0} ctx={ctx} /> : null}
-            <ProjectBlock project={project} ctx={ctx} />
-          </Fragment>
-        );
-      })}
-      {reordering || !settings.showGeneral ? null : <GeneralPlaceholder chatDir={chatDir} view={view} p={p} g={g} />}
-      {reordering ? null : <HiddenProjects hidden={order.hidden} p={p} />}
+      {hostSections ? hostBlocks.map(([id, projects], i) => (
+        <Fragment key={id}>
+          <HostHeader
+            hostId={id}
+            first={i === 0}
+            ctx={ctx}
+            expanded={isHostVisible(id)}
+            disabled={reordering || savingSettings || !settingsReady}
+            onToggle={toggleHost}
+          />
+          {projects.map((project) => <ProjectBlock key={project.projectKey} project={project} ctx={ctx} />)}
+        </Fragment>
+      )) : blocks.map((project) => <ProjectBlock key={project.projectKey} project={project} ctx={ctx} />)}
+      {reordering || !settings.showGeneral || ownHost === null || !isHostVisible(ownHost)
+        ? null
+        : <GeneralPlaceholder chatDir={chatDir} view={view} p={p} g={g} />}
     </ScrollView>
     </DragStateContext.Provider>
     </View>

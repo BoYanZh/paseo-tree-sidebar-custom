@@ -114,7 +114,7 @@ export function useWorktrees(
   }, [enabled, externalCwds, byCwd, byDirectory]);
   const cwdsSet = useMemo(() => new Set(cwds), [cwds]);
   const cwdsKey = cwds.join("\n");
-  const queryKey = useMemo(() => ["tree-sidebar", "worktrees", ownHost, cwdsKey] as const, [ownHost, cwdsKey]);
+  const queryKey = useMemo(() => ["tree-sidebar-custom", "worktrees", ownHost, cwdsKey] as const, [ownHost, cwdsKey]);
   const last = useRef<{ host: string | null; map: ReadonlyMap<string, GitWorktree> }>({ host: null, map: NO_WORKTREES });
   const query = useQuery({
     queryKey,

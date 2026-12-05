@@ -26,7 +26,7 @@ import {
 import { extText } from "./ext-strings";
 import { markToggle } from "../tree/reveal";
 
-const STATE_KEY = ["tree-sidebar", "sidebarState", 1] as const;
+const STATE_KEY = ["tree-sidebar-custom", "sidebarState", 1] as const;
 
 export function useSidebarSettingsValues(): {
   settings: SidebarSettings;
