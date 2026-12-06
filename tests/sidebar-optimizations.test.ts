@@ -537,6 +537,31 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       }
     });
 
+    await t.test("folded rows keep the parent's own mark beside running subtasks with details hidden", () => {
+      const { RowCapsule } = loadClient("client/tree/row.tsx", [], { modules: {
+        "../../shared/sidebar-perf": sidebarPerf,
+        "../keyed-store": { useKeyed: (store: Any, key: string) => store.get(key) },
+        "@getpaseo/plugin/client": { useTranslation: () => ({ t: (key: string, { n }: { n: number }) => `${key}:${n}` }) },
+        "@getpaseo/plugin/client/ui": { Icon: "Icon" },
+      } });
+      const ws = { kind: "workspace" as const, key: wsKey, agentKey, children: [] };
+      for (const root of [node, ws]) {
+        const summaries = sidebarPerf.computeDescendantSummaries([{ projectKey: "project", roots: [root] }], new Map(), new Map([[agentKey, 2]]));
+        const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+          descendantSummary: summaries, settings: { ...settings, showRunningItems: false } };
+        const props = { node: root, depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
+        const tree = root.kind === "agent" ? AgentRow({ ...props, away: wsKey }) : WorkspaceRow(props);
+        const children = findAll(tree, el => el.type === "Row")[0]!.props.children(false);
+        assert.equal(findAll(children, el => el.type === "StatusMark")[0]?.props.bucket, "done");
+        const capsule = findAll(children, el => el.type === "RowCapsule")[0]!;
+        assert.equal(capsule.props.open, false);
+        const badge = RowCapsule(capsule.props);
+        assert.equal(findAll(badge, el => el.props.name === "GitFork").length, 1);
+        assert.equal(textOf(findAll(badge, el => el.props.accessibilityLabel === "runningSubtasks:2")[0]), "2");
+        assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
+      }
+    });
+
     await t.test("both chat row types keep a running mark in the same place on hover", () => {
       const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false };
       const sharedProps = { depth: 0, open: true, lane: null, runningBadge: null, ctx: statusCtx };

@@ -117,8 +117,10 @@ export interface Ctx {
    * own; absent otherwise. Keyed by `nodeKey`.
    */
   branchesBelow: KeyedStore<readonly BranchBelow[]>;
-  /** The drag group a project header moves in: its host's section, or all projects with one host. */
+  /** Project pins move together across hosts; unpinned peers share a host, urgency and prompt time. */
   projectsGroup(projectKey: string): string;
+  isProjectPinned(projectKey: string): boolean;
+  toggleProjectPin(projectKey: string): void;
   p: Palette;
   g: SidebarGeometry;
   settings: SidebarSettings;
@@ -143,8 +145,6 @@ export interface Ctx {
   activeArchiveWorkspaces: KeyedStore<boolean>;
   /** Workspace key → sole chat key, or null when multiple chats exist. Includes hidden chats. */
   soleArchiveChats: KeyedStore<string | null>;
-  /** The projected tree may omit branches moved into the global pinned section. */
-  displayDescendantSummary?: KeyedStore<NodeDescendantSummary>;
   /** Projects that contain at least one pending-permission agent (value true), computed once at top level. */
   projectPendingPermissions: KeyedStore<boolean>;
   /** Most urgent workspace indicator per project computed once at top level. */
@@ -193,7 +193,7 @@ export interface Ctx {
   reordering: boolean;
   /** Moves a project one place up (-1) or down (+1). */
   moveProject(key: string, delta: -1 | 1): void;
-  /** Each project's place among the projects it can move between (its host's section). */
+  /** Each project's place among its move/drag peers (all pins, or same-host automatic rank ties). */
   projectIndex: ReadonlyMap<string, { index: number; last: number }>;
   /** `dy`: how far the pointer moved since the press; `pageY`: where it is now on the page. */
   dragMove(target: DragTarget, dy: number, pageY: number): void;
@@ -212,9 +212,6 @@ export interface Ctx {
   rootGroup(projectKey: string): string;
   /** True while at least one row is selected or explicit multi-select mode is active. */
   selectionActive: boolean;
-  /** True for the copy of a pinned row (and its nested rows) drawn in the pinned section: it folds
-   *  on its own, is not dragged, and names its project. */
-  pinnedScope: boolean;
   /** Selected row keys (`true` when selected); toggling one row re-renders only that row. */
   selectedRows: KeyedStore<boolean>;
   /** Handles a row click with optional Ctrl/Cmd/Shift modifiers. Returns true if the row should open. */
@@ -244,8 +241,6 @@ export const IDLE_CONTINUES: readonly boolean[] = [false];
 
 
 export const EMPTY_MID_TRAIL: Trail = { continues: [], last: false };
-
-export const PINNED_GROUP = "pinned";
 
 export interface RunningBadge {
   readonly count: number;

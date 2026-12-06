@@ -234,13 +234,6 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 onValueChange={(v) => { void patch("showPinnedSection", v); }}
               />
               <SettingsSwitch
-                label={t("pinnedLeaveProject")}
-                hint={t("pinnedLeaveProjectHint")}
-                value={settings.pinnedLeaveProject}
-                disabled={disabled || !settings.showPinnedSection || settings.grouping !== "project"}
-                onValueChange={(v) => { void patch("pinnedLeaveProject", v); }}
-              />
-              <SettingsSwitch
                 label={t("showGeneral")}
                 hint={t("showGeneralHint")}
                 value={settings.showGeneral}
@@ -293,7 +286,7 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 <SettingsSwitch
                   key={id}
                   label={t(HOVER_ACTION_LABEL[id])}
-                  hint={id === "level-pin" ? t("hoverPinHint") : undefined}
+                  hint={id === "level-pin" ? t("hoverPinHint") : id === "shortcut" ? t("hoverShortcutHint") : undefined}
                   value={settings.hoverActions.includes(id)}
                   disabled={disabled}
                   onValueChange={(on) => {
@@ -332,6 +325,7 @@ const STICKY = { position: "sticky", top: 0 } as unknown as ViewStyle;
 
 const HOVER_ACTION_LABEL = {
   "level-pin": "hoverPin",
+  shortcut: "pin",
   rename: "hoverRename",
   "ai-retitle": "hoverAiRetitle",
   "copy-ref": "hoverCopyRef",

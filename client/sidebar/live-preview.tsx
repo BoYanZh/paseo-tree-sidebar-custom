@@ -4,10 +4,10 @@ import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
+import { HOVER_ACTIONS, computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Bucket, type Palette } from "../look";
 import { ProviderMark, StatusMark } from "../marks";
-import { HOVER_ICON } from "../tree/row";
+import { HOVER_ICON, PinMark } from "../tree/row";
 import { RowFacts, WorkspaceTrailing } from "../tree/row-details";
 import { chatText } from "../chat-strings";
 import { sidebarText } from "../sidebar-strings";
@@ -35,7 +35,7 @@ interface PreviewRow {
   readonly capsule?: Capsule;
   readonly badge?: boolean;
   readonly levelPin?: boolean;
-  readonly topPin?: boolean;
+  readonly shortcut?: boolean;
   readonly chip?: string;
   readonly detail?: string;
   readonly sample?: boolean;
@@ -49,12 +49,11 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
   const { t: td } = useTranslation(rowDisplayText);
   const projectSections = settings.grouping === "project";
   const g = computeGeometry(settings, projectSections);
-  const pinGeometry = computeGeometry(settings, false);
+  const shortcutGeometry = computeGeometry(settings, false);
   const folded = settings.defaultCollapseSubagents;
 
-  const pinned: PreviewRow[] = settings.showPinnedSection
-    ? [{ key: "pinned", depth: 0, label: t("previewPinned"), provider: "codex", topPin: true, chip: "api", status: "done" }]
-    : [];
+  // The shortcut points to a chat still visible in the tree. It never gets a copy of its children.
+  const bookmarkedChat: PreviewRow = { key: "deep", depth: 2, label: t("previewDeep"), provider: "codex", shortcut: true, status: "running" };
   const project: PreviewRow[] = [
     {
       key: "parent",
@@ -68,7 +67,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       capsule: { busy: 1, total: settings.showRunningItems ? 3 : 2, open: true },
     },
     { key: "active", depth: 1, label: t("previewActive"), provider: "claude", active: true, badge: true, levelPin: true, status: "done" },
-    { key: "deep", depth: 2, label: t("previewDeep"), provider: "codex", status: "running" },
+    bookmarkedChat,
     ...(settings.showRunningItems
       ? [{ key: "shell", depth: 2, label: "npm test", icon: "SquareTerminal", muted: true, detail: "2m" } satisfies PreviewRow]
       : []),
@@ -118,18 +117,16 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
     >
       <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600", marginBottom: 6 }}>{t("previewHeading")}</Text>
       <View testID="tree-sidebar-preview-sections" style={{ rowGap: g.sectionGap }}>
-        {pinned.length > 0 ? (
+        {settings.showPinnedSection ? (
           <View style={{ paddingBottom: g.sectionHeaderGap, borderBottomWidth: 1, borderBottomColor: p.guide }}>
             <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>{t("pinnedTag")}</Text>
-            {pinned.map((row) => (
-              <PreviewRowView key={row.key} row={row} settings={settings} g={pinGeometry} p={p} guides={false} />
-            ))}
+            <PreviewRowView row={{ ...bookmarkedChat, depth: 0 }} settings={settings} g={shortcutGeometry} p={p} guides={false} />
           </View>
         ) : null}
         {projectSections ? (
           <>
             <View>
-              <ProjectHeader label={t("previewProject")} host={t("previewHost")} g={g} p={p} />
+              <ProjectHeader label={t("previewProject")} host={t("previewHost")} pinned g={g} p={p} />
               {renderRows(project)}
             </View>
             {settings.showGeneral ? (
@@ -159,7 +156,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
   );
 }
 
-function ProjectHeader({ label, host, g, p }: { label: string; host: string; g: SidebarGeometry; p: Palette }) {
+function ProjectHeader({ label, host, pinned, g, p }: { label: string; host: string; pinned?: boolean; g: SidebarGeometry; p: Palette }) {
   return (
     <View
       style={{
@@ -176,6 +173,7 @@ function ProjectHeader({ label, host, g, p }: { label: string; host: string; g: 
       <Text numberOfLines={1} style={{ flex: 1, color: p.muted, fontSize: g.titleFontSize, fontWeight: "600" }}>
         {label}
       </Text>
+      {pinned ? <Icon name="Pin" size={12} color={p.accent} /> : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
         <Icon name="Server" size={12} color={p.muted} />
         <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: g.titleFontSize - 1 }}>{host}</Text>
@@ -235,13 +233,7 @@ function PreviewRowView({
   const trailing = row.provider && (layout !== "quiet" || (row.sample && settings.rowDisplay.trailing === "activity")) ? (
     <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
-  const pins =
-    row.topPin || row.levelPin ? (
-      <View style={{ flexDirection: "row", gap: 2, transform: [{ translateY: 1 }] }}>
-        {row.topPin ? <Icon name="Pin" size={11} color={p.accent} /> : null}
-        {row.levelPin ? <Icon name="Pin" size={11} color={p.muted} /> : null}
-      </View>
-    ) : null;
+  const pins = (row.shortcut || row.levelPin) && <PinMark shortcut={!!row.shortcut} level={!!row.levelPin} ctx={{ p, g }} />;
   const status = row.status && (!row.hovered || row.status === "running" || row.status === "needs_input")
     ? <StatusMark bucket={row.status} p={p} /> : null;
   return (
@@ -305,7 +297,7 @@ function WorktreeBadge({ mode, p }: { mode: SidebarSettings["worktreeBadgeMode"]
 }
 
 function HoverButtons({ settings, g, p }: { settings: SidebarSettings; g: SidebarGeometry; p: Palette }) {
-  const ids = settings.hoverActions;
+  const ids = HOVER_ACTIONS.filter((id) => settings.hoverActions.includes(id));
   if (ids.length === 0) return null;
   return (
     <View style={{ flexDirection: "row", gap: 2 }}>

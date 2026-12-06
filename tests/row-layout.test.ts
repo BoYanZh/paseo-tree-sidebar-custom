@@ -5,9 +5,6 @@ import * as hostAppearance from "../shared/host-appearance.ts";
 import * as hostFilter from "../shared/host-filter.ts";
 import * as sidebarSettings from "../shared/sidebar-settings.ts";
 import * as sidebarLogic from "../shared/sidebar-logic.ts";
-import { partitionPinnedRows } from "../client/sidebar-visibility.ts";
-import { sectionSessionRootsByStatus } from "../shared/host-sessions.ts";
-import type { TreeNode } from "../shared/tree.ts";
 import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
 
 const { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, sidebarSettingsSchema } = sidebarSettings;
@@ -59,9 +56,12 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     ...DEFAULT_SIDEBAR_SETTINGS,
     hostAppearance: { mac: { icon: "laptop", color: "teal" } },
   };
-  let menu: readonly { id: string }[] = [];
+  let menu: readonly { id: string; label: string; icon?: string; onPress(): void }[] = [];
+  const pins = new Set<string>();
   const ctx = {
     p: { ...p, dark: true }, g: computeGeometry(settings), settings,
+    isProjectPinned: (key: string) => pins.has(key),
+    toggleProjectPin: (key: string) => pins.has(key) ? pins.delete(key) : pins.add(key),
     isChatProject: () => false,
     hostLabel: (hostId: string) => new Map([["mac", "Mac"], ["devbox", "Devbox"]]).get(hostId) ?? hostId,
     projectIndex: new Map(), view: { active: {} }, guard: (fn: unknown) => fn,
@@ -71,7 +71,8 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     ["mac", "Mac", "Laptop", hostAppearance.hostColorForeground("teal", "dark")],
     ["devbox", "Devbox", "Server", p.muted],
   ]) {
-    const row = runtime.mount(ProjectRow, { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, hasPendingPermission: false, ctx });
+    const props = { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, hasPendingPermission: false, ctx };
+    const row = runtime.mount(ProjectRow, props);
     const header = findAll(row.tree(), (el) => typeof el.props.onPointerEnter === "function" && el.props.style?.marginBottom === 0)[0];
     assert.ok(header, "a collapsed project does not add empty header-to-body spacing");
     const area = named(row.tree(), "ContextMenuArea")[0];
@@ -89,29 +90,68 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     assert.equal(named(row.tree(), "StatusMark")[0]?.props.bucket, "running");
     area.props.onContextMenu(0, 0);
     assert.ok(menu.some((item) => item.id === "hide"));
+    assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Pin"), false);
+    const pin = menu.find((item) => item.id === "pin-project")!;
+    assert.equal(pin.label, "pinProject");
+    assert.equal(pin.icon, "Pin");
+    pin.onPress();
+    row.update(props);
+    assert.ok(pins.has(props.reference.key));
+    assert.equal(named(row.tree(), "Icon").find((el) => el.props.name === "Pin")?.props.color, p.accent);
+    named(row.tree(), "ContextMenuArea")[0].props.onContextMenu(0, 0);
+    const unpin = menu.find((item) => item.id === "pin-project")!;
+    assert.equal(unpin.label, "unpinProject");
+    assert.equal(unpin.icon, "PinOff");
+    unpin.onPress();
+    row.update(props);
+    assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Pin"), false);
   }
 });
 
-test("Pin to top extracts nested chats from their status section with no duplicate branches", () => {
-  const agent = (key: string, children: readonly TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
-  const unpinned = agent("other-chat", [agent("nested", [agent("work-below-nested")])]);
-  const carrier: TreeNode = { kind: "workspace", key: "host:workspace", agentKey: "first-chat", children: [agent("own-child"), agent("also-pinned")] };
-  const main = [{ projectKey: "repo", roots: [carrier, unpinned] }];
-  const agentPins = new Set(["first-chat", "also-pinned", "nested"]);
-  const workspacePins = new Set([carrier.key]);
-  const result = partitionPinnedRows(main, agentPins, workspacePins, true);
-  assert.deepEqual([...result.pinned.keys()].sort(), ["also-pinned", "host:workspace", "nested"]);
-  assert.deepEqual(result.pinned.get(carrier.key)?.children.map((node) => node.key), ["own-child"]);
-  assert.deepEqual(result.pinned.get("nested")?.children.map((node) => node.key), ["work-below-nested"]);
-  const remaining = result.blocks[0].roots.map((node) => ({ node }));
-  assert.deepEqual(sectionSessionRootsByStatus(remaining, new Map()), [["done", [{ node: agent("other-chat") }]]]);
-
-  const unpinnedAgain = partitionPinnedRows(main, new Set(), new Set(), true);
-  assert.equal(unpinnedAgain.blocks, main);
-  assert.equal(unpinnedAgain.pinned.size, 0);
-  const projectCopies = partitionPinnedRows(main, agentPins, workspacePins, false);
-  assert.equal(projectCopies.blocks, main);
-  assert.deepEqual(projectCopies.pinned, result.pinned);
+test("a nested chat shortcut opens that chat; removing it leaves the workspace's own shortcut alone", () => {
+  const workspace = { key: "host:ws", hostId: "host", id: "ws" };
+  const parent = { key: "host:parent", hostId: "host", id: "parent" };
+  const child = { key: "host:child", hostId: "host", id: "child" };
+  const opened: unknown[] = [];
+  const removed: string[] = [];
+  let menu: { id: string; icon: string; onPress(): void }[] = [];
+  const runtime = createReact();
+  const { PinnedAgentRow, PinnedRow } = loadClient("client/sidebar/pinned-section.tsx", ["PinnedAgentRow", "PinnedRow"], {
+    react: runtime.react,
+    modules: {
+      ...modules,
+      "@getpaseo/plugin/client": {
+        ...translations,
+        useAgent: (ref: typeof child, pick: Function) => pick({ ref, workspace, title: ref.id }),
+        useWorkspace: (_ref: unknown, pick: Function) => pick({ name: "ws", pinnedAt: "2026-12-05", labels: [] }),
+        usePaseo: () => ({ workspaces: { ref: () => ({ setPinned: () => { removed.push(workspace.key); } }) } }),
+      },
+      "../look": { selectionColors: () => ({ borderColor: "transparent" }) },
+      "../tree/hover-card": { useRowCard: () => ({ open() {}, close() {} }) },
+      "../retitle": { useRetitleAvailable: () => () => false },
+      "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
+    },
+  });
+  const shortcut = PinnedAgentRow({ agentRef: child, resolveRootAgent: () => parent, p, g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS),
+    settings: DEFAULT_SIDEBAR_SETTINGS, hasPendingPermission: () => false,
+    view: { active: {}, layout: { compact: false }, navigation: { openAgent: (ref: unknown) => opened.push(ref) } },
+    setTopPinned: (keys: string[], pinned: boolean) => { assert.equal(pinned, false); removed.push(...keys); },
+    onOpenContextMenu: (_label: string, _x: number, _y: number, items: typeof menu) => { menu = items; },
+  });
+  const row = runtime.mount(PinnedRow, shortcut.props);
+  const link = named(row.tree(), "Pressable")[0];
+  link.props.onPress();
+  assert.deepEqual(opened, [child]);
+  link.props.onPointerEnter();
+  const button = named(row.tree(), "HoverButton")[0];
+  assert.equal(button.props.icon, "BookmarkMinus");
+  button.props.onPress();
+  assert.deepEqual(removed.splice(0), [child.key]);
+  row.tree().props.onContextMenu(0, 0);
+  const remove = menu.find((item) => item.id === "unpin")!;
+  remove.onPress();
+  assert.deepEqual(removed, [child.key]);
+  assert.equal(remove.icon, "BookmarkMinus");
 });
 
 test("Pinned renders one named section with the newest pins first across hosts", () => {

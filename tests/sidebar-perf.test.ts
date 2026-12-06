@@ -80,6 +80,7 @@ describe("computeDescendantSummaries", () => {
     // Leaf has no descendants
     assert.deepEqual(summaries.get("ws-nested"), {
       totalCount: 0,
+      providerRunningCount: 0,
       runningCount: 0,
       hasActiveDescendants: false,
       hasPendingPermission: false,
@@ -91,6 +92,7 @@ describe("computeDescendantSummaries", () => {
     // ag-child-1 sees ws-nested's agent (needs_input + pendingPermission)
     assert.deepEqual(summaries.get("ag-child-1"), {
       totalCount: 1,
+      providerRunningCount: 0,
       runningCount: 0,
       hasActiveDescendants: false,
       hasPendingPermission: true,
@@ -103,6 +105,7 @@ describe("computeDescendantSummaries", () => {
     // and ag-child-2 (failed); does NOT double-count its own ag-root!
     assert.deepEqual(summaries.get("ws-1"), {
       totalCount: 3,
+      providerRunningCount: 0,
       runningCount: 1,
       hasActiveDescendants: true,
       hasPendingPermission: true,
@@ -137,6 +140,7 @@ describe("computeDescendantSummaries", () => {
     const summaries = computeDescendantSummaries(blocks, status);
     assert.deepEqual(summaries.get("ws-1"), {
       totalCount: 1,
+      providerRunningCount: 0,
       runningCount: 0,
       hasActiveDescendants: true,
       hasPendingPermission: false,

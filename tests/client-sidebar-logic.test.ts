@@ -260,8 +260,8 @@ describe("reorderSection: one host's section at a time", () => {
 
 describe("the other-host hide notices are gone", () => {
   test("hideOtherHost and hideHostUnknown appear nowhere in the shipped code or strings", () => {
-    const files = [...readdirSync(".", { recursive: true, encoding: "utf8" })]
-      .filter((f) => /^(client|server|shared)\//.test(f) && /\.(ts|tsx)$/.test(f))
+    const files = ["client", "server", "shared"].flatMap((dir) =>
+      readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`))
       .concat(["index.client.tsx", "index.server.ts"]);
     assert.ok(files.length > 50);
     for (const file of files) assert.doesNotMatch(readFileSync(file, "utf8"), /hideOtherHost|hideHostUnknown/, file);

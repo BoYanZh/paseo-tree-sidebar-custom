@@ -1,4 +1,4 @@
-// One node of the tree with the rows under it, and its copy in the pinned section.
+// One node of the tree with the rows under it.
 import { memo, useCallback, useMemo, useState } from "react";
 import { type TreeNode } from "../../shared/tree";
 import { visibleChildrenForNode } from "../../shared/sidebar-logic";
@@ -6,11 +6,9 @@ import { capEntries, entryTrails, isWaitingEntry, runningOpenByDefault } from ".
 import { useKeyed } from "../keyed-store";
 import {
   type Trail,
-  EMPTY_LAST_TRAIL,
   TrailContext,
   DragTargetContext,
   type Ctx,
-  PINNED_GROUP,
   type RunningBadge,
 } from "./context";
 import { DragItem } from "./row";
@@ -54,7 +52,7 @@ export const Node = memo(function Node({
   const [showAllRunning, setShowAllRunning] = useState(false);
   // A row with nested sessions folds its running work with them. A row without folds it on its
   // own: open by default while something works, folded when it only waits (a heartbeat).
-  const runningKeys = runningFoldKeys(node.key, ctx.pinnedScope);
+  const runningKeys = runningFoldKeys(node.key);
   const runningDefault = runningOpenByDefault(running);
   const runningOpen = runningDefault ? !ctx.isGroupOpen(runningKeys.closed) : ctx.isGroupOpen(runningKeys.opened);
   const toggleRunning = useCallback(
@@ -123,18 +121,3 @@ export const Node = memo(function Node({
     </DragItem>
   );
 });
-
-/** A pinned row from the tree, with the rows under it, in the pinned section (see `pinnedCtx`). */
-export function PinnedTreeRow({ node, ctx }: { node: TreeNode; ctx: Ctx }) {
-  return (
-    <Node
-      node={node}
-      group={PINNED_GROUP}
-      depth={0}
-      place={null}
-      trailContinues={EMPTY_LAST_TRAIL.continues}
-      trailLast
-      ctx={ctx}
-    />
-  );
-}

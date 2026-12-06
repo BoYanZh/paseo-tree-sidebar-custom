@@ -70,7 +70,7 @@ export const SIDEBAR_LIMITS = {
 } as const;
 
 /** Hover buttons a row can show, in the order they appear; `hoverActions` picks which. */
-export const HOVER_ACTIONS = ["level-pin", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
+export const HOVER_ACTIONS = ["level-pin", "shortcut", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
 export type HoverAction = (typeof HOVER_ACTIONS)[number];
 const isHoverAction = (value: unknown): value is HoverAction => (HOVER_ACTIONS as readonly unknown[]).includes(value);
 
@@ -94,11 +94,10 @@ const sidebarSettingsValues = z.object({
   hostFilters: z.array(z.string()).default([]),
   hostOrder: z.array(z.string()).default([]),
   hostAppearance: z.record(z.string(), hostAppearanceEntrySchema).default({}),
+  /** Visibility of the flat Shortcuts section; keep the persisted key for existing installations. */
   showPinnedSection: z.boolean().default(true),
   /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
   showGeneral: z.boolean().default(true),
-  /** In Project grouping, show pinned chats only in the pinned section rather than also under their project. */
-  pinnedLeaveProject: z.boolean().default(true),
   showRunningItems: z.boolean().default(true),
   maxRunningRows: z.number().int().min(SIDEBAR_LIMITS.maxRunningRows.min).max(SIDEBAR_LIMITS.maxRunningRows.max).default(4),
   olderSessions: z.enum(["general", "all", "off"]).default("general"),

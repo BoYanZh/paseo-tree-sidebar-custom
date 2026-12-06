@@ -3,9 +3,10 @@ import { test } from "node:test";
 import { orderHostSessionRoots, orderProjectBlocks, pickHostNewWorkspaceProject, projectSessionRanks, sectionSessionRootsByStatus, sessionTreeParents, sortSessionRootsByPriority } from "../shared/host-sessions.ts";
 import type { SidebarGrouping } from "../shared/sidebar-settings.ts";
 import { sortSessionTreeByActivity, type NodeMeta } from "../shared/sidebar-logic.ts";
-import type { AgentStatusEntry } from "../shared/sidebar-perf.ts";
+import { computeDescendantSummaries, type AgentStatusEntry } from "../shared/sidebar-perf.ts";
 import { buildTree, type TreeNode } from "../shared/tree.ts";
 import { resolveHostFilter } from "../shared/host-filter.ts";
+import { projectOrderKey } from "../shared/project-order.ts";
 
 function delegatedSessions(grouping: SidebarGrouping, hidden: string | null = null, parentPresent = true, hostFilters: string[] = []) {
   const filter = resolveHostFilter(hostFilters, ["devbox", "mac"]);
@@ -45,10 +46,30 @@ test("Status and Project nest Mac work under its devbox parent without changing 
     assert.deepEqual(remote.roots, []);
     assert.deepEqual(remote.pointers?.map((p) => p.agents), [["remote-child"]]);
     const status = new Map<string, AgentStatusEntry>([["remote-child", { bucket: "needs_input", activeTurn: false }]]);
-    assert.equal(sectionSessionRootsByStatus([{ node: root }], status)[0][0], "done");
+    assert.equal(sectionSessionRootsByStatus([{ node: root }], status, computeDescendantSummaries(blocks, status))[0][0], "done");
     const ranks = projectSessionRanks(blocks, status, new Map(), new Map());
     assert.ok(ranks.get("repo-1")!.priority < ranks.get("repo-2")!.priority);
   }
+});
+
+test("a failed delegated chat does not promote its working parent's project", () => {
+  const blocks = delegatedSessions("project");
+  const projects = [
+    { projectKey: "done", roots: [{ kind: "agent", key: "done-chat", ownsWorkspace: true, children: [] }] },
+    ...blocks,
+    { projectKey: "review", roots: [{ kind: "agent", key: "review-chat", ownsWorkspace: true, children: [] }] },
+  ] satisfies Parameters<typeof projectSessionRanks>[0];
+  const status = new Map<string, AgentStatusEntry>([
+    ["parent", { bucket: "running", activeTurn: true }],
+    ["remote-child", { bucket: "done", activeTurn: false }],
+    ["review-chat", { bucket: "attention", activeTurn: false }],
+  ]);
+  const ordered = () => orderProjectBlocks(projects, projectSessionRanks(projects, status, new Map(), new Map()))
+    .map((project) => project.projectKey);
+  const expected = ["review", "repo-1", "done", "repo-2", "repo-3"];
+  assert.deepEqual(ordered(), expected);
+  status.set("remote-child", { bucket: "failed", activeTurn: false });
+  assert.deepEqual(ordered(), expected);
 });
 
 test("Host keeps Mac work in the Mac group and preserves same-host nesting", () => {
@@ -98,12 +119,13 @@ test("hosts order sessions by input, review, working and done while keeping ties
     makeNode("parent", [makeNode("permission")]), makeNode("failed"),
     activeWs, makeNode("permission"),
   ].map((node) => ({ node }));
-  const grouped = sectionSessionRootsByStatus(rows, status);
+  const summaries = computeDescendantSummaries([{ projectKey: "p", roots: rows.map(r => r.node) }], status);
+  const grouped = sectionSessionRootsByStatus(rows, status, summaries);
   assert.deepEqual(grouped.map(([label, group]) => [label, group.map(({ node }) => node.key)]), [
     ["needsInput", ["ws-waiting", "permission"]], ["review", ["read-me", "failed"]],
     ["running", ["working"]], ["done", ["ws-empty", "done", "parent"]],
   ]);
-  assert.deepEqual(sortSessionRootsByPriority(rows, status), grouped.flatMap(([, group]) => group));
+  assert.deepEqual(sortSessionRootsByPriority(rows, status, summaries), grouped.flatMap(([, group]) => group));
   const parent = grouped[3][1][2];
   assert.equal(parent, rows[4]);
   assert.equal(parent.node.children[0].key, "permission");
@@ -121,7 +143,7 @@ test("Status sorts each section by the chat's own timestamp, newest first", () =
   ]);
   const meta = new Map<string, NodeMeta>(Object.entries({ older: 200, child: 999, carrier: 999, newer: 201, "runner-old": 301, "runner-new": 302, "review-old": 401, "review-new": 402 })
     .map(([key, lastActivityMs]) => [key, { lastActivityMs, lastPromptMs: 0, createdMs: 0 }]));
-  assert.deepEqual(sectionSessionRootsByStatus(rows, status, meta).map(([id, group]) => [id, group.map(({ node }) => node.key)]), [
+  assert.deepEqual(sectionSessionRootsByStatus(rows, status, new Map(), meta).map(([id, group]) => [id, group.map(({ node }) => node.key)]), [
     ["review", ["review-new", "review-old"]],
     ["running", ["runner-new", "runner-old"]],
     ["done", ["newer", "carrier", "unknown"]],
@@ -156,14 +178,14 @@ test("orderHostSessionRoots breaks same-priority ties across projects by sortMod
   const levelPinOrder = new Map<string, number>([["ws-pinned-done", 0]]);
 
   // Priority strictly wins (waiting > running > done); within done, level pin beats newer prompt, and newer proj-b beats older proj-a.
-  const byPrompt = orderHostSessionRoots(rows, { status, sortMode: "last_prompt", nodeMeta, levelPinOrder });
+  const byPrompt = orderHostSessionRoots(rows, { summaries: new Map(), status, sortMode: "last_prompt", nodeMeta, levelPinOrder });
   assert.deepEqual(
     byPrompt.map((r) => r.node.key),
     ["ws-waiting", "ws-running", "ws-pinned-done", "ws-new-done", "ws-old-done"],
   );
 
   // Manual mode keeps input order within the same priority tier while still enforcing priority.
-  const manual = orderHostSessionRoots(rows, { status, sortMode: "manual", nodeMeta, levelPinOrder: new Map() });
+  const manual = orderHostSessionRoots(rows, { summaries: new Map(), status, sortMode: "manual", nodeMeta, levelPinOrder: new Map() });
   assert.deepEqual(
     manual.map((r) => r.node.key),
     ["ws-waiting", "ws-running", "ws-old-done", "ws-new-done", "ws-pinned-done"],
@@ -193,6 +215,46 @@ test("projects rerank across hosts by their most urgent descendant, with stable 
   status.set("child", { bucket: "done", activeTurn: false });
   assert.deepEqual(ordered(), ["a:failed", "b:review", "a:running", "a:empty", "b:parent"]);
   assert.deepEqual(projects[4].roots, [pinnedBranch]);
+});
+
+test("whole project pins beat urgency across hosts and keep pin order as chats change", () => {
+  const mac = { projectKey: "mac:repo", roots: [] };
+  const linux = { projectKey: "linux:repo", roots: [] };
+  const pending = { projectKey: "linux:other", roots: [] };
+  const done = { projectKey: "mac:other", roots: [] };
+  const baseline = [done, linux, pending, mac];
+  const pins = new Map([[mac.projectKey, 0], [linux.projectKey, 1]]);
+  const ranks = new Map([
+    [linux.projectKey, { priority: 0, lastPromptMs: 500 }],
+    [pending.projectKey, { priority: 0, lastPromptMs: 600 }],
+  ]);
+  const ordered = () => orderProjectBlocks(baseline, ranks, (key) => pins.get(key));
+  assert.deepEqual(ordered(), [mac, linux, pending, done]);
+  ranks.set(mac.projectKey, { priority: 2, lastPromptMs: 700 });
+  ranks.set(done.projectKey, { priority: 0, lastPromptMs: 800 });
+  assert.deepEqual(ordered(), [mac, linux, done, pending]);
+  pins.delete(mac.projectKey);
+  assert.deepEqual(ordered(), [linux, done, pending, mac]);
+});
+
+test("project pins survive recreated refs and do not pin a matching root on another host", () => {
+  const savedPins = [projectOrderKey("mac", "/repo"), projectOrderKey("devbox", "/other")];
+  const pinOrder = new Map(savedPins.map((key, index) => [key, index]));
+  const keysByRef = new Map([
+    ["mac:new-id", projectOrderKey("mac", "/repo")],
+    ["devbox:other-id", projectOrderKey("devbox", "/other")],
+    ["devbox:same-root", projectOrderKey("devbox", "/repo")],
+  ]);
+  const rootOf = (key: string) => keysByRef.get(key) ?? key;
+  const pinIndex = (key: string) => pinOrder.get(rootOf(key));
+  const blocks = [...keysByRef.keys()].reverse().map((projectKey) => ({ projectKey }));
+  const ranks = new Map([["devbox:same-root", { priority: 0, lastPromptMs: 900 }]]);
+  const ordered = () => orderProjectBlocks(blocks, ranks, pinIndex).map(({ projectKey }) => projectKey);
+  assert.deepEqual(ordered(), ["mac:new-id", "devbox:other-id", "devbox:same-root"]);
+  pinOrder.set(savedPins[0], 1);
+  pinOrder.set(savedPins[1], 0);
+  assert.deepEqual(ordered(), ["devbox:other-id", "mac:new-id", "devbox:same-root"]);
+  assert.deepEqual(orderProjectBlocks(blocks.filter(({ projectKey }) => projectKey !== "devbox:other-id"), ranks, pinIndex).map(({ projectKey }) => projectKey), ["mac:new-id", "devbox:same-root"]);
 });
 
 test("equally urgent projects keep their order as both chats stream, and move on the next user input", () => {

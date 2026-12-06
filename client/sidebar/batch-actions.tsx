@@ -100,7 +100,7 @@ export interface BatchController {
   readonly workspaceItems: readonly SelectedRowDescriptor[];
   /** Selected workspaces whose host has a title plugin to answer AI rename. */
   readonly retitleItems: readonly SelectedRowDescriptor[];
-  /** Selected rows that can be pinned: agents (pinned on the agent) and empty workspaces. */
+  /** Selected chats or empty workspaces that can be added to or removed from Shortcuts. */
   readonly pinItems: readonly SelectedRowDescriptor[];
   readonly pinTarget: boolean;
   openArchive(): void;
@@ -240,11 +240,11 @@ export function useBatchController(options: {
     return [
       ...retitle,
       {
-        id: "batch-pin",
+        id: "batch-shortcut",
         label: pinTarget
           ? te("batchPin", { n: pinItems.length })
           : te("batchUnpin", { n: pinItems.length }),
-        icon: pinTarget ? "Pin" : "PinOff",
+        icon: pinTarget ? "Bookmark" : "BookmarkMinus",
         disabled: !hasPinnable || busy,
         disabledReason: !hasPinnable ? te("batchNoWorkspaces") : undefined,
         onPress: runPin,
@@ -396,8 +396,8 @@ export function BatchActionBar({
           />
         ) : null}
         <BarActionButton
-          icon={controller.pinTarget ? "Pin" : "PinOff"}
-          label={controller.pinTarget ? te("batchPinShort") : te("batchUnpinShort")}
+          icon={controller.pinTarget ? "Bookmark" : "BookmarkMinus"}
+          label={controller.pinTarget ? te("pin") : te("unpin")}
           disabled={!hasPinnable || controller.busy}
           onPress={controller.runPin}
           p={p}

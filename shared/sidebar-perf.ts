@@ -32,6 +32,8 @@ export interface NodeDescendantSummary {
   readonly totalCount: number;
   /** Number of descendant agents currently in the `"running"` bucket. */
   readonly runningCount: number;
+  /** Running provider subtasks belonging to this chat or any nested chat. Never includes background work. */
+  readonly providerRunningCount: number;
   /** True if any descendant agent has an active turn (`running` or `initializing`). */
   readonly hasActiveDescendants: boolean;
   /** True if any descendant agent currently has a pending permission request. */
@@ -61,11 +63,14 @@ function rankToBucket(rank: number): SidebarBucket {
 export function computeDescendantSummaries(
   blocks: readonly ProjectTree[],
   agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+  providerCounts?: ReadonlyMap<string, number>,
 ): ReadonlyMap<string, NodeDescendantSummary> {
   const summaries = new Map<string, NodeDescendantSummary>();
 
   const visit = (node: TreeNode): NodeDescendantSummary => {
     let totalCount = 0;
+    const agent = node.kind === "agent" ? node.key : node.agentKey;
+    let providerRunningCount = agent ? providerCounts?.get(agent) ?? 0 : 0;
     let runningCount = 0;
     let needsCount = 0;
     let failedCount = 0;
@@ -77,6 +82,7 @@ export function computeDescendantSummaries(
       const childSummary = visit(child);
       totalCount += 1 + childSummary.totalCount;
       runningCount += childSummary.runningCount;
+      providerRunningCount += childSummary.providerRunningCount;
       needsCount += childSummary.needsCount;
       failedCount += childSummary.failedCount;
       if (childSummary.hasActiveDescendants) hasActiveDescendants = true;
@@ -88,7 +94,7 @@ export function computeDescendantSummaries(
       if (childAgentKey) {
         const status = agentStatus.get(childAgentKey);
         if (status) {
-          if (status.bucket === "running") runningCount += 1;
+          if (status.bucket === "running" && !status.pendingPermission) runningCount += 1;
           else if (status.bucket === "needs_input") needsCount += 1;
           else if (status.bucket === "failed") failedCount += 1;
           if (status.activeTurn) hasActiveDescendants = true;
@@ -101,6 +107,7 @@ export function computeDescendantSummaries(
 
     const summary: NodeDescendantSummary = {
       totalCount,
+      providerRunningCount,
       runningCount,
       hasActiveDescendants,
       hasPendingPermission,
@@ -206,10 +213,15 @@ export function computeProjectUrgency(
   return result;
 }
 
+export function runningSubtasks(summary: NodeDescendantSummary | undefined): number {
+  return summary ? summary.runningCount + summary.providerRunningCount : 0;
+}
+
 export function sameDescendantSummary(a: NodeDescendantSummary, b: NodeDescendantSummary): boolean {
   return (
     a.totalCount === b.totalCount &&
     a.runningCount === b.runningCount &&
+    a.providerRunningCount === b.providerRunningCount &&
     a.needsCount === b.needsCount &&
     a.failedCount === b.failedCount &&
     a.hasActiveDescendants === b.hasActiveDescendants &&

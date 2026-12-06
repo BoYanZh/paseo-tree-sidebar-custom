@@ -4,7 +4,7 @@ import { Platform, Pressable, Text, View, type GestureResponderEvent } from "rea
 import { useTranslation, type AgentRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { StatusMark } from "../marks";
-import { stopBackgroundWork, useAgentSubagents, useBackgroundWork, useSeedSubagents } from "../running-items";
+import { stopBackgroundWork, useAgentSubagents, useBackgroundWork } from "../running-items";
 import {
   entryDetail,
   entryIcon,
@@ -31,9 +31,9 @@ import { type Ctx } from "./context";
 import { CardLine, CardTitle } from "./hover-card";
 import { Row } from "./row";
 
-/** Saved fold state of a row's running work, apart from the row's; the pinned copy keeps its own. */
-export function runningFoldKeys(nodeKey: string, pinned: boolean) {
-  const base = `${pinned ? "pin:" : ""}run:${nodeKey}`;
+/** Saved fold state of a row's running work, independent of the row's fold. */
+export function runningFoldKeys(nodeKey: string) {
+  const base = `run:${nodeKey}`;
   return { opened: `${base}:open`, closed: `${base}:closed` };
 }
 
@@ -44,8 +44,7 @@ export function useRunning(ref: AgentRef | null, ctx: Ctx): RunningEntry[] {
   const enabled = ctx.settings.showRunningItems;
   const count = ref && ctx.backgroundWorkAgentKeys.has(ref.key) ? 1 : 0;
   const background = useBackgroundWork(ref, count, enabled);
-  useSeedSubagents(ref, ctx.subagents, enabled);
-  const subagents = useAgentSubagents(ctx.subagents, ref);
+  const subagents = useAgentSubagents(ctx.subagents, enabled ? ref : null);
   return useMemo(
     () => (enabled && ref ? runningEntries(subagents, background) : NO_RUNNING),
     [enabled, ref, subagents, background],

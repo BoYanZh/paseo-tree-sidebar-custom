@@ -9,6 +9,7 @@ import { type TreeNode } from "../../shared/tree";
 import { HOVER_ACTIONS, type HoverAction } from "../../shared/sidebar-settings";
 import { selectionColors } from "../look";
 import { useKeyed } from "../keyed-store";
+import { runningSubtasks } from "../../shared/sidebar-perf";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
 import { extText } from "../sidebar/ext-strings";
 import { type SelectionModifiers } from "../../shared/sidebar-selection";
@@ -36,13 +37,6 @@ export function ForeignProjectChip({ projectKey, ctx }: { projectKey: string; ct
       <ProjectName reference={reference} />
     </Text>
   );
-}
-
-/** The project a pinned leaf row names; undefined elsewhere. */
-export function pinnedProject(node: TreeNode, depth: number, ctx: Ctx): string | undefined {
-  if (!ctx.pinnedScope || depth > 0 || node.children.length > 0) return undefined;
-  const workspace = node.kind === "workspace" ? node.key : ctx.agentWorkspace.get(node.key);
-  return workspace ? ctx.workspaceProject.get(workspace) : undefined;
 }
 
 /**
@@ -111,8 +105,8 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
   const color = ctx.p.guide;
   const { g } = ctx;
   const own = g.clampedDepth(continues.length);
-  // Only Project grouping has a rail above its root rows; pinned copies never do.
-  const projectRail = ctx.settings.grouping === "project" && !ctx.pinnedScope;
+  // Only Project grouping has a rail above its root rows.
+  const projectRail = ctx.settings.grouping === "project";
   if (continues.length === 0 && !projectRail) return null;
   const x = (column: number) => g.connectorX(column) - 0.5;
   // The elbow reaches to just short of the row's leading slot.
@@ -330,11 +324,20 @@ export function RowCapsule({
   ctx: Ctx;
 }) {
   const { t } = useTranslation(extText);
-  const summary = useKeyed(ctx.displayDescendantSummary ?? ctx.descendantSummary, node.key);
+  const summary = useKeyed(ctx.descendantSummary, node.key);
   const nested = summary?.totalCount ?? 0;
   const total = nested + (running?.count ?? 0);
-  if (total === 0) return null;
+  const delegated = runningSubtasks(summary);
   const { p } = ctx;
+  const subtaskLabel = t("runningSubtasks", { n: delegated });
+  const subtaskMark = delegated > 0 ? (
+    <View accessible accessibilityLabel={subtaskLabel} style={{ flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "center" }}>
+      <Icon name="GitFork" size={12} color={p.running} />
+      <Text style={{ fontSize: 11, color: p.running, fontWeight: "600" }}>{delegated}</Text>
+    </View>
+  ) : null;
+  // The signal survives hiding running-item rows, without drawing a fold button that can open nothing.
+  if (total === 0) return subtaskMark;
   const busy = (summary?.runningCount ?? 0) + (running?.active ?? 0);
   const needs = summary?.needsCount ?? 0;
   const failed = (summary?.failedCount ?? 0) + (running?.failedCount ?? 0);
@@ -343,9 +346,11 @@ export function RowCapsule({
   const tone = shown ? null : needs > 0 ? "needs" : failed > 0 ? "failed" : null;
   const bg = tone === "needs" ? p.warningTint : tone === "failed" ? p.dangerTint : p.hover;
   const muted = tone === "needs" ? p.warning : tone === "failed" ? p.danger : p.muted;
-  const lead = needs > 0 ? { n: needs, color: p.warning } : busy > 0 ? { n: busy, color: p.running } : null;
+  const lead = needs > 0 ? { n: needs, color: p.warning } : busy > 0 && delegated === 0 ? { n: busy, color: p.running } : null;
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   return (
+    <>
+    {subtaskMark}
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs })}
@@ -377,11 +382,13 @@ export function RowCapsule({
       <Text style={{ ...num, color: lead ? p.muted : muted, fontWeight: lead ? "500" : "600" }}>{total}</Text>
       <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={muted} />
     </Pressable>
+    </>
   );
 }
 
 export const HOVER_ICON: Record<HoverAction, string> = {
   "level-pin": "Pin",
+  shortcut: "Bookmark",
   rename: "Pencil",
   "ai-retitle": "Sparkles",
   "copy-ref": "Copy",
@@ -392,29 +399,25 @@ export const HOVER_ICON: Record<HoverAction, string> = {
 /**
  * The row's hover buttons: the actions of its own menu that the settings turn on, so a button does
  * exactly what the menu item does and is left out where the menu leaves it out or disables it.
- * A pinned row's pin mark moves into the group as its first button, which unpins the row; the
- * "Pin" button shows only on rows not pinned yet.
+ * Existing pins and bookmarks always become removal buttons, even when hover actions are off.
  */
-export function HoverActions({ items, unpin, ctx }: { items: readonly ContextMenuItem[]; unpin?: () => void; ctx: Ctx }) {
-  const { t } = useTranslation(extText);
+export function HoverActions({ items, ctx }: { items: readonly ContextMenuItem[]; ctx: Ctx }) {
   const enabled = new Set<string>(ctx.settings.hoverActions);
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
     <>
-      {unpin ? (
-        <HoverButton icon="Pin" hoverIcon="PinOff" color={ctx.p.accent} label={t("unpin")} onPress={ctx.guard(unpin)} ctx={ctx} />
-      ) : null}
       {HOVER_ACTIONS.map((id) => {
         const item = byId.get(id);
-        if (!item || item.disabled) return null;
-        // A level pin always shows, as the row's mark that unpins it; the pin button only when chosen.
-        const levelPinned = id === "level-pin" && item.icon === "PinOff";
-        if (!enabled.has(id) && !levelPinned) return null;
+        if (!item || item.disabled || !item.icon) return null;
+        const levelPinned = item.id === "level-pin" && item.icon === "PinOff";
+        const bookmarked = item.id === "shortcut" && item.icon === "BookmarkMinus";
+        if (!enabled.has(item.id) && !levelPinned && !bookmarked) return null;
         return (
           <HoverButton
-            key={id}
+            key={item.id}
             icon={HOVER_ICON[id]}
-            hoverIcon={levelPinned ? "PinOff" : undefined}
+            hoverIcon={levelPinned || bookmarked ? item.icon : undefined}
+            color={levelPinned ? ctx.p.accent : undefined}
             label={item.label}
             onPress={ctx.guard(item.onPress)}
             ctx={ctx}
@@ -450,7 +453,7 @@ export function HoverButton({
   color?: string;
   label: string;
   onPress(): void;
-  ctx: Ctx;
+  ctx: Pick<Ctx, "p" | "g">;
 }) {
   const [hovered, setHovered] = useState(false);
   const { p } = ctx;
@@ -489,16 +492,13 @@ export function opticalOffset(icon: string): number {
   return icon === "Pin" || icon === "PinOff" ? 1 : 0;
 }
 
-/**
- * A pinned row's pins beside its title: accent for the pinned section, muted for its own level.
- * On hover they move into the hover buttons, where they unpin.
- */
-export function PinMark({ global, level, ctx }: { global: boolean; level: boolean; ctx: Ctx }) {
-  if (!global && !level) return null;
+/** The pin orders siblings; the bookmark denotes a separate shortcut. Color isn't the only cue. */
+export function PinMark({ shortcut, level, ctx }: { shortcut: boolean; level: boolean; ctx: Pick<Ctx, "p" | "g"> }) {
+  if (!shortcut && !level) return null;
   return (
     <View style={{ height: ctx.g.titleLine, flexDirection: "row", alignItems: "center", gap: 2 }}>
-      {global ? <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.accent} /></View> : null}
-      {level ? <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.muted} /></View> : null}
+      {level ? <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.accent} /></View> : null}
+      {shortcut ? <Icon name="Bookmark" size={11} color={ctx.p.muted} /> : null}
     </View>
   );
 }

@@ -82,8 +82,7 @@ Optional, in the same PR or a follow-up:
 ## Compatibility
 
 Additive. Tree Sidebar (formerly Atrium) already probes for `agents.ref(id).providerSubagents.list` and seeds its
-sidebar from it when present (`client/running-items.ts`, `useSeedSubagents`); without it, Tree Sidebar
-falls back to live events only.
+sidebar from it when present (`client/running-items.ts`, `useSyncProviderLists`). Without it, the plugin lists through its own daemon; other hosts rely on live events.
 
 ## Tests to add upstream
 

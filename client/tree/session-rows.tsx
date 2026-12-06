@@ -32,7 +32,6 @@ import {
   ForeignProjectChip,
   ProjectName,
   SUB_LINE,
-  pinnedProject,
   readSelectionModifiers,
   Row,
   RowCapsule,
@@ -44,6 +43,22 @@ import {
 } from "./row";
 
 const EMPTY_LABELS: readonly string[] = [];
+
+/** A level pin reorders siblings. A shortcut is a separate link and never changes tree order. */
+function chatPinActions(
+  nodeKey: string, shortcut: boolean, toggleShortcut: () => void,
+  ctx: Ctx, te: (key: "pinLevel" | "unpinLevel" | "pin" | "unpin") => string,
+): ContextMenuItem[] {
+  return [
+    { ...levelPinItem(nodeKey, ctx, te), separatorBefore: true },
+    {
+      id: "shortcut",
+      label: shortcut ? te("unpin") : te("pin"),
+      icon: shortcut ? "BookmarkMinus" : "Bookmark",
+      onPress: toggleShortcut,
+    },
+  ];
+}
 
 /** Counts of a workspace's open terminals and scripts; each opens the first of its kind. */
 export function TerminalChips({ workspaceKey, height, ctx }: { workspaceKey: string; height?: number; ctx: Ctx }) {
@@ -272,14 +287,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         icon: rowSelected ? "Square" : "CheckSquare",
         onPress: () => ctx.toggleSelectRow(node.key, true),
       },
-      {
-        id: "pin",
-        label: rowPinned ? te("unpin") : te("pin"),
-        icon: rowPinned ? "PinOff" : "Pin",
-        separatorBefore: true,
-        onPress: togglePin,
-      },
-      levelPinItem(node.key, ctx, te),
+      ...chatPinActions(node.key, rowPinned, togglePin, ctx, te),
     ];
     const unread = ctx.unreadUnder(node.key);
     if (unread.length > 0) {
@@ -361,7 +369,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
 
   const detailLines = (
     <>
-      <CardProject projectKey={pinnedProject(node, depth, ctx)} ctx={ctx} />
       <CardBranch worktree={worktree} badge={badge} fallback={ws.branch} p={p} />
       <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
       {ws.additions !== null && ws.deletions !== null ? <CardDiff additions={ws.additions} deletions={ws.deletions} p={p} /> : null}
@@ -419,10 +426,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             {label}
           </Text>
         );
-        const pins = actions ? null : <PinMark global={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const pins = actions ? null : <PinMark shortcut={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const status = (
           <>
-            {actions ? <HoverActions items={buildMenuItems()} unpin={rowPinned ? togglePin : undefined} ctx={ctx} /> : null}
+            {actions ? <HoverActions items={buildMenuItems()} ctx={ctx} /> : null}
             {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
@@ -630,14 +637,7 @@ export const AgentRow = memo(function AgentRow({
         icon: rowSelected ? "Square" : "CheckSquare",
         onPress: () => ctx.toggleSelectRow(node.key, true),
       },
-      {
-        id: "pin",
-        label: pinned ? te("unpin") : te("pin"),
-        icon: pinned ? "PinOff" : "Pin",
-        separatorBefore: true,
-        onPress: togglePin,
-      },
-      levelPinItem(node.key, ctx, te),
+      ...chatPinActions(node.key, pinned, togglePin, ctx, te),
     ];
     const unread = ctx.unreadUnder(node.key);
     if (unread.length > 0) {
@@ -712,7 +712,7 @@ export const AgentRow = memo(function AgentRow({
   const bucket = agentBucket(agent, ctx.hasPendingPermission(reference));
   const detailLines = (
     <>
-      <CardProject projectKey={pinnedProject(node, depth, ctx) ?? node.foreignProject} ctx={ctx} />
+      <CardProject projectKey={node.foreignProject} ctx={ctx} />
       <CardBranch worktree={worktree} badge={badge} fallback={ownWs?.branch} p={p} />
       <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
       {ownDiff ? <CardDiff additions={ownDiff.additions} deletions={ownDiff.deletions} p={p} /> : null}
@@ -761,10 +761,10 @@ export const AgentRow = memo(function AgentRow({
             {agent.label}
           </Text>
         );
-        const pins = actions ? null : <PinMark global={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const pins = actions ? null : <PinMark shortcut={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const status = (
           <>
-            {actions ? <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} /> : null}
+            {actions ? <HoverActions items={buildMenuItems()} ctx={ctx} /> : null}
             {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
@@ -773,7 +773,7 @@ export const AgentRow = memo(function AgentRow({
         const iconBadge = layout !== "quiet" && worktree && badge && showIconBadge
           ? <WorktreeMark info={worktree} spec={badge} p={p} /> : null;
         const fullBadge = worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null;
-        const project = pinnedProject(node, depth, ctx) ?? node.foreignProject;
+        const project = node.foreignProject;
         const facts = layout === "quiet" ? null : agentWorkspaceFacts && agentWsRef ? (
           <WorkspaceRowDetails
             settings={settings} p={p}

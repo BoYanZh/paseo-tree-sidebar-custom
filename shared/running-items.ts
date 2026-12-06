@@ -40,6 +40,21 @@ export type SubagentIndex = ReadonlyMap<string, ReadonlyMap<string, ProviderSuba
 
 const kept = (status: ProviderSubagentStatus) => status === "running" || status === "failed";
 
+/** Translate host-local provider parents into the SDK's host-qualified chat keys. */
+export function runningProviderCounts(
+  refs: ReadonlyMap<string, { hostId: string; id: string }>, byHost: ReadonlyMap<string, SubagentIndex>,
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const [key, ref] of refs) {
+    const items = byHost.get(ref.hostId)?.get(ref.id);
+    if (!items) continue;
+    let count = 0;
+    for (const sub of items.values()) if (sub.status === "running") count++;
+    if (count) counts.set(key, count);
+  }
+  return counts;
+}
+
 function withParent(
   index: SubagentIndex,
   parentAgentId: string,
@@ -96,8 +111,8 @@ export interface SeedSubagentOptions {
    * False for already-read sessions on initial load so acknowledged failures from past days stay gone.
    */
   readonly includeFailed?: boolean;
-  /** ISO timestamp taken before the list request, so updates newer than the request win. */
-  readonly requestedAt?: string;
+  /** IDs touched by live events after the list request started. The current value (even absence) wins. */
+  readonly changedDuringList?: ReadonlySet<string>;
 }
 
 /** Seeds a parent's sub-agents from a full list (when the host can list them). */
@@ -108,19 +123,18 @@ export function seedSubagents(
   options: SeedSubagentOptions = {},
 ): SubagentIndex {
   const includeFailed = options.includeFailed ?? true;
-  const requestedAt = options.requestedAt;
+  const changed = options.changedDuringList;
   return withParent(index, parentAgentId, (current) => {
     const next = new Map<string, ProviderSubagent>();
     for (const sub of list) {
-      if (sub.parentAgentId !== parentAgentId || !kept(sub.status)) continue;
+      if (changed?.has(sub.id) || sub.parentAgentId !== parentAgentId || !kept(sub.status)) continue;
       const existing = current.get(sub.id);
       if (sub.status === "failed" && !includeFailed && !existing) continue;
       next.set(sub.id, existing && existing.updatedAt > sub.updatedAt ? existing : sub);
     }
-    if (requestedAt) {
-      for (const [id, existing] of current) {
-        if (!next.has(id) && existing.updatedAt > requestedAt) next.set(id, existing);
-      }
+    for (const id of changed ?? []) {
+      const live = current.get(id);
+      if (live) next.set(id, live);
     }
     if (next.size === current.size && [...next].every(([id, sub]) => current.get(id) === sub)) return current;
     return next;

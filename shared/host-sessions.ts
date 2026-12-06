@@ -1,4 +1,4 @@
-import type { AgentStatusEntry, SidebarBucket } from "./sidebar-perf";
+import { runningSubtasks, type AgentStatusEntry, type NodeDescendantSummary, type SidebarBucket } from "./sidebar-perf";
 import { sessionActivityMs, sortTreeNodesByMode, type NodeMeta } from "./sidebar-logic";
 import type { SidebarGrouping, SidebarSortMode } from "./sidebar-settings";
 import { hoistLevelPins, type ProjectTree, type TreeNode } from "./tree";
@@ -14,10 +14,20 @@ const SESSION_PRIORITY = {
   done: 3,
 } satisfies Record<SidebarBucket, number>;
 
-function chatPriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEntry>): number {
+function chatBucket(node: TreeNode, status: ReadonlyMap<string, AgentStatusEntry>): SidebarBucket {
   const agent = node.kind === "agent" ? node.key : node.agentKey;
   const own = agent ? status.get(agent) : undefined;
-  return own ? SESSION_PRIORITY[own.pendingPermission ? "needs_input" : own.bucket] : SESSION_PRIORITY.done;
+  return own?.pendingPermission ? "needs_input" : (own?.bucket ?? "done");
+}
+
+type Summaries = ReadonlyMap<string, NodeDescendantSummary>;
+
+/** Section/host priority of an intact tree, not the status mark of its root chat. */
+function treePriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEntry>, summaries: Summaries): number {
+  const own = chatBucket(node, status);
+  // A finished, unread turn is not a request for input. Keep showing the work it delegated.
+  if ((own === "done" || own === "attention") && runningSubtasks(summaries.get(node.key)) > 0) return SESSION_PRIORITY.running;
+  return SESSION_PRIORITY[own];
 }
 
 interface ProjectSessionRank {
@@ -36,27 +46,32 @@ export function projectSessionRanks(
   for (const block of blocks) {
     let priority = SESSION_PRIORITY.done;
     let lastPromptMs = 0;
-    const visit = (node: TreeNode): void => {
+    const visit = (node: TreeNode, isRoot: boolean): void => {
       if (node.kind === "agent" || node.agentKey !== null) {
-        priority = Math.min(priority, chatPriority(node, status));
+        const bucket = chatBucket(node, status);
+        // Nested failures are shown on the child and capsule, not promoted to project urgency.
+        if (isRoot || bucket !== "failed") priority = Math.min(priority, SESSION_PRIORITY[bucket]);
         // The SDK exposes last user input on the workspace, not on individual chats.
         const ws = node.kind === "workspace" ? node.key : agentWorkspace.get(node.key);
         if (ws) lastPromptMs = Math.max(lastPromptMs, nodeMeta.get(ws)?.lastPromptMs ?? 0);
       }
-      for (const child of node.children) visit(child);
+      for (const child of node.children) visit(child, false);
     };
-    for (const root of block.roots) visit(root);
+    for (const root of block.roots) visit(root, true);
     ranks.set(block.projectKey, { priority, lastPromptMs });
   }
   return ranks;
 }
 
-/** Rank projects across hosts; exact ties retain the baseline order. */
+/** Pinned blocks keep their saved order across hosts; other projects use chat rank, then baseline order. */
 export function orderProjectBlocks<T extends { projectKey: string }>(
-  blocks: readonly T[], ranks: ReadonlyMap<string, ProjectSessionRank>,
+  blocks: readonly T[], ranks: ReadonlyMap<string, ProjectSessionRank>, pinIndex?: (projectKey: string) => number | undefined,
 ): T[] {
   const rank = (key: string) => ranks.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
   return [...blocks].sort((a, b) => {
+    const aPin = pinIndex?.(a.projectKey);
+    const bPin = pinIndex?.(b.projectKey);
+    if (aPin !== undefined || bPin !== undefined) return (aPin ?? Infinity) - (bPin ?? Infinity);
     const left = rank(a.projectKey);
     const right = rank(b.projectKey);
     return left.priority - right.priority || right.lastPromptMs - left.lastPromptMs;
@@ -84,22 +99,21 @@ export function sessionTreeParents(
   return links;
 }
 
-/** Rank each row by its own chat. Equal ranks keep their order. */
+/** Rank intact session trees; equal ranks keep their order. */
 export function sortSessionRootsByPriority<T extends { node: TreeNode }>(
-  rows: readonly T[],
-  status: ReadonlyMap<string, AgentStatusEntry>,
+  rows: readonly T[], status: ReadonlyMap<string, AgentStatusEntry>, summaries: Summaries,
 ): T[] {
-  return rows.map((row) => ({ row, rank: chatPriority(row.node, status) }))
+  return rows.map((row) => ({ row, rank: treePriority(row.node, status, summaries) }))
     .sort((a, b) => a.rank - b.rank)
     .map(({ row }) => row);
 }
 
 /** Keep trees intact, but order the roots in each section by the timestamp shown on that chat. */
 export function sectionSessionRootsByStatus<T extends { node: TreeNode }>(
-  rows: readonly T[], status: ReadonlyMap<string, AgentStatusEntry>, nodeMeta?: ReadonlyMap<string, NodeMeta>,
+  rows: readonly T[], status: ReadonlyMap<string, AgentStatusEntry>, summaries: Summaries, nodeMeta?: ReadonlyMap<string, NodeMeta>,
 ): (readonly [SessionSection, readonly T[]])[] {
   const groups = SESSION_SECTIONS.map(() => [] as T[]);
-  for (const row of rows) groups[chatPriority(row.node, status)].push(row);
+  for (const row of rows) groups[treePriority(row.node, status, summaries)].push(row);
   if (nodeMeta) {
     for (const group of groups) group.sort((a, b) => sessionActivityMs(b.node, nodeMeta) - sessionActivityMs(a.node, nodeMeta));
   }
@@ -131,9 +145,9 @@ export function orderSessionRoots<T extends { node: TreeNode }>(rows: readonly T
 /** Orders roots of one host by attention priority, with sort mode and pins breaking ties. */
 export function orderHostSessionRoots<T extends { node: TreeNode }>(
   rows: readonly T[],
-  options: SessionOrder & { status: ReadonlyMap<string, AgentStatusEntry> },
+  options: SessionOrder & { status: ReadonlyMap<string, AgentStatusEntry>; summaries: Summaries },
 ): T[] {
-  return sortSessionRootsByPriority(orderSessionRoots(rows, options), options.status);
+  return sortSessionRootsByPriority(orderSessionRoots(rows, options), options.status, options.summaries);
 }
 
 /** Picks the project that a host header's "New workspace" button opens: active project on that host (if non-chat), else first non-chat project, else first project. */

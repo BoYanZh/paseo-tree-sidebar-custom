@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
+import { computeDescendantSummaries, runningSubtasks } from "../shared/sidebar-perf.ts";
+import { sectionSessionRootsByStatus, orderHostSessionRoots } from "../shared/host-sessions.ts";
+import type { TreeNode } from "../shared/tree.ts";
+import type { ProviderSubagents } from "../client/running-items.ts";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { listProviderSubagents } from "../shared/agent-rpc.ts";
 import {
@@ -200,7 +200,7 @@ test("seedSubagents guards against resurrecting acknowledged failures and older 
       sub("seen-fail", { status: "failed", updatedAt: "2026-12-04T00:00:02Z" }),
       sub("finished-offline", { status: "completed", updatedAt: "2026-12-04T00:00:04Z" }),
     ],
-    { includeFailed: false, requestedAt: "2026-12-04T00:00:05Z" },
+    { includeFailed: false, changedDuringList: new Set(["born-during-fetch"]) },
   );
   assert.deepEqual([...resynced.get("p")!.keys()].sort(), ["born-during-fetch", "seen-fail"]);
 });
@@ -228,32 +228,22 @@ test("trails continue lines to later siblings and to what follows the list", () 
   assert.deepEqual(entryTrails([{ depth: 0 }], true), [{ continues: [], last: false }]);
 });
 
-test("the sub-agent subscription runs per online host, bumps syncEpoch on snapshot, ignores timeline rows and releases on cleanup", async () => {
+test("sidebar host events promote an idle folded tree and remove its priority when a provider stops", async () => {
   type Observer = { snapshot: () => void; update: (message: unknown) => void };
   const observers = new Map<string, Observer>();
   const released: string[] = [];
-  const slots: unknown[] = [];
-  let slotIdx = 0;
-  let cleanup: (() => void) | undefined;
-  const react = {
-    useState: (initial: unknown) => {
-      const idx = slotIdx++;
-      if (!(idx in slots)) slots[idx] = typeof initial === "function" ? (initial as () => unknown)() : initial;
-      return [
-        slots[idx],
-        (update: unknown) => {
-          slots[idx] = typeof update === "function" ? (update as (v: unknown) => unknown)(slots[idx]) : update;
-        },
-      ];
-    },
-    useEffect: (effect: () => (() => void) | void) => { cleanup = effect() ?? undefined; },
-    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useMemo: <T,>(fn: () => T) => fn(),
-    useRef: <T,>(value: T) => ({ current: value }),
-    useSyncExternalStore: () => undefined,
+  const { react, mount } = createReact();
+  const effects: (() => void)[] = [];
+  const cleanups: (() => void)[] = [];
+  const useEffect = (effect: () => (() => void) | void, deps: readonly unknown[]) => {
+    const prev = react.useRef<readonly unknown[] | undefined>(undefined);
+    if (prev.current && deps.every((v, i) => Object.is(v, prev.current![i]))) return;
+    prev.current = deps;
+    effects.push(() => { const cleanup = effect(); if (cleanup) cleanups.push(cleanup); });
   };
+  const hosts = [{ serverId: "one", status: "online" }, { serverId: "off", status: "offline" }];
   const plugin = {
-    useHosts: () => [{ serverId: "one", status: "online" }, { serverId: "off", status: "offline" }],
+    useHosts: () => hosts,
     useRpc: () => async () => ({ done: false, subagents: {} }),
     getPaseoClient: (id: string) => ({
       observeEvents: (events: string[], { signal }: { signal: AbortSignal }) => {
@@ -266,38 +256,104 @@ test("the sub-agent subscription runs per online host, bumps syncEpoch on snapsh
       },
     }),
   };
-  const source = readFileSync(join(process.cwd(), "client/running-items.ts"), "utf8");
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const shared = await import("../shared/running-items.ts");
-  const agentRpc = await import("../shared/agent-rpc.ts");
-  const moduleExports: { useProviderSubagents?: (enabled: boolean) => { byHost: ReadonlyMap<string, SubagentIndex>; syncEpoch: number } } = {};
-  const require = (name: string) =>
-    name === "react"
-      ? react
-      : name === "../shared/running-items"
-        ? shared
-        : name === "../shared/agent-rpc"
-          ? agentRpc
-          : plugin;
-  runInNewContext(js, { exports: moduleExports, require, AbortController, Map, Set, JSON, Object, Date });
-  slotIdx = 0;
-  moduleExports.useProviderSubagents!(true);
+  const { useProviderSubagents } = loadClient<typeof import("../client/running-items.ts")>("client/running-items.ts", [], {
+    react: { ...react, useEffect }, globals: { AbortController }, modules: {
+      "../shared/running-items": shared, "@getpaseo/plugin/client": plugin,
+    },
+  });
+  const mounted = mount(() => useProviderSubagents("one"), null);
+  const flush = () => { while (effects.length) effects.shift()!(); };
+  flush();
   assert.deepEqual([...observers.keys()], ["one"]);
   const one = observers.get("one")!;
-  assert.equal(slots[1], 0);
   one.snapshot();
-  assert.equal(slots[1], 1, "snapshot increments syncEpoch for own-host seeding");
-  one.update({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: sub("a") } });
-  const before = slots[0] as ReadonlyMap<string, SubagentIndex>;
-  one.update({ type: "agent.provider_subagents.update", payload: { kind: "timeline" } });
-  one.update({ type: "agent.background_work.update", payload: {} });
-  assert.equal(slots[0], before);
-  assert.deepEqual([...(slots[0] as ReadonlyMap<string, SubagentIndex>).get("one")!.get("p")!.keys()], ["a"]);
-  cleanup!();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(released, ["one"]);
-  one.update({ type: "agent.provider_subagents.update", payload: { kind: "upsert", subagent: sub("late") } });
-  assert.deepEqual([...(slots[0] as ReadonlyMap<string, SubagentIndex>).get("one")!.get("p")!.keys()], ["a"]);
+  const store = (): ProviderSubagents => mounted.tree();
+  assert.equal(store().epochs.get("one"), 1);
+  const send = (payload: unknown) => one.update({ type: "agent.provider_subagents.update", payload });
+  const leaf = (key: string): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children: [] });
+  const root: TreeNode = { kind: "workspace", key: "ws", agentKey: "parent", children: [leaf("nested")] };
+  const roots = [leaf("other-host"), root];
+  const refs = new Map([["other-host", { hostId: "off", id: "p" }], ["nested", { hostId: "one", id: "p" }]]);
+  const rows = roots.map(node => ({ node }));
+  const status = new Map(); // No parent has an active turn; no child row is mounted.
+  const assertRunning = (n: number, providerCount = n) => {
+    const counts = shared.runningProviderCounts(refs, store().byHost);
+    const summaries = computeDescendantSummaries([{ projectKey: "project", roots }], status, counts);
+    assert.equal(runningSubtasks(summaries.get("ws")), n);
+    assert.equal(runningSubtasks(summaries.get("nested")), providerCount);
+    assert.equal(runningSubtasks(summaries.get("other-host")), 0);
+    assert.deepEqual(sectionSessionRootsByStatus(rows, status, summaries), n ? [["running", [rows[1]]], ["done", [rows[0]]]] : [["done", rows]]);
+    assert.deepEqual(orderHostSessionRoots(rows, { status, summaries, sortMode: "manual", nodeMeta: new Map(), levelPinOrder: new Map() }), n ? [rows[1], rows[0]] : rows);
+  };
+  for (const first of ["chat", "provider"]) {
+    status.set("nested", { bucket: "running", activeTurn: true });
+    send({ kind: "upsert", subagent: sub("a") });
+    assertRunning(2, 1);
+    const stopChat = () => status.delete("nested");
+    const stopProvider = () => send({ kind: "remove", parentAgentId: "p", subagentId: "a" });
+    if (first === "chat") { stopChat(); assertRunning(1, 1); stopProvider(); }
+    else { stopProvider(); assertRunning(1, 0); stopChat(); }
+    assertRunning(0);
+  }
+  send({ kind: "upsert", subagent: sub("a") });
+  assertRunning(1);
+  // An unrelated host connecting must not tear down this stream or lose its active provider job.
+  hosts[1].status = "online";
+  mounted.update(null);
+  flush();
+  assert.equal(observers.get("one"), one);
+  assertRunning(1);
+  const before = store().byHost;
+  send({ kind: "timeline" });
+  one.update({ type: "agent.background_work.update", payload: { kind: "heartbeat" } });
+  assert.equal(store().byHost, before);
+  for (const ending of ["failed", "completed", "canceled", "remove"] as const) {
+    send({ kind: "upsert", subagent: sub("a") });
+    assertRunning(1);
+    // A list that started before this live stop also includes a job the sidebar has never seen.
+    const late = store().load("one", async () => ({ p: [sub("a"), sub("unseen")] }), new Set());
+    send({ kind: "remove", parentAgentId: "p", subagentId: "unseen" });
+    send(ending === "remove" ? { kind: "remove", parentAgentId: "p", subagentId: "a" } : { kind: "upsert", subagent: sub("a", { status: ending }) });
+    await late;
+    assertRunning(0);
+  }
+  for (const cleanup of cleanups) cleanup();
+  assert.deepEqual(released, ["one", "off"]);
+  send({ kind: "upsert", subagent: sub("late") });
+  assertRunning(0);
+});
+
+test("initial discovery reaches idle parents after the first 200 without mounting their rows", async () => {
+  const ids = Array.from({ length: 205 }, (_, i) => `p${i}`);
+  const refs = new Map(ids.map(id => [id, { kind: "agent" as const, id, key: id, hostId: "one" }]));
+  const last = ids.at(-1)!;
+  const batches: string[][] = [];
+  const effects: (() => void)[] = [];
+  const { react, mount } = createReact();
+  const { useSyncProviderLists } = loadClient<typeof import("../client/running-items.ts")>("client/running-items.ts", [], {
+    react: { ...react, useEffect: (fn: () => void) => effects.push(fn) }, modules: {
+      "@getpaseo/plugin/client": { useRpc: () => async ({ parentAgentIds }: { parentAgentIds: string[] }) => {
+        batches.push([...parentAgentIds]);
+        return { done: true, subagents: parentAgentIds.includes(last) ? { [last]: [sub("active", { parentAgentId: last })] } : {} };
+      } },
+    },
+  });
+  let index: SubagentIndex = new Map();
+  const sink: ProviderSubagents = {
+    epochs: new Map([["one", 1]]), byHost: new Map(), forAgent: () => undefined,
+    subscribe: () => () => {}, acknowledge() {}, dismiss() {},
+    async load(_host, fetch, includeFailedFor) {
+      for (const [parent, list] of Object.entries(await fetch()))
+        index = seedSubagents(index, parent, list, { includeFailed: includeFailedFor.has(parent) });
+    },
+  };
+  mount(() => useSyncProviderLists("one", sink, refs, new Map()), null);
+  for (const effect of effects) effect();
+  await new Promise<void>(resolve => setImmediate(resolve)); // drain the chain of asynchronous batches
+  assert.deepEqual(batches.flat(), ids);
+  assert.ok(batches.every(batch => batch.length <= 32));
+  assert.equal(index.get(last)?.get("active")?.status, "running");
 });
 
 test("heartbeats and other background kinds wait; shells, monitors and sub-agents work", () => {

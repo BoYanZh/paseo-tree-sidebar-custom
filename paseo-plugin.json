@@ -1,10 +1,10 @@
 {
   "id": "tree-sidebar-custom",
   "name": "Tree Sidebar Custom",
-  "description": "An agent tree sidebar for Paseo: sub-agents nest under the agent that started them, even across git worktrees and projects. One capsule per row, pins per level or to the top, and a General project for chats outside any project.",
+  "description": "An agent tree sidebar for Paseo: sub-agents nest under the agent that started them, even across git worktrees and projects. One capsule per row shows activity below it. Pin projects or sibling chats, or bookmark a chat without moving it.",
   "translations": {
     "zh-CN": {
-      "description": "Paseo 的 agent 树状侧栏：子代理嵌套在启动它的代理之下，跨 git worktree、跨项目也一样。每行一个计数胶囊，可在当前层级或顶部置顶，不属于任何项目的聊天放在“通用”里。"
+      "description": "Paseo 的 agent 树状侧栏：子代理嵌套在启动它的代理之下，跨 git worktree、跨项目也一样。每行的计数显示下级活动；可以置顶项目或同级聊天，也可以把聊天加入快捷入口而不移动原位置。"
     }
   },
   "icon": "assets/icon.png",

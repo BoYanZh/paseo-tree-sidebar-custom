@@ -17,6 +17,7 @@ import {
   setSidebarState,
   toggleNodeOpenState,
   toggleProjectCollapsed,
+  toggleProjectPin as toggleProjectPinIn,
   type SidebarCollapseState,
   isGroupOpen as isGroupOpenIn,
   toggleGroupOpen,
@@ -24,6 +25,7 @@ import {
   setTopPins,
 } from "../../shared/sidebar-state";
 import { extText } from "./ext-strings";
+import { replaceProjectOrderSlots } from "../sidebar-visibility";
 import { markToggle } from "../tree/reveal";
 
 const STATE_KEY = ["tree-sidebar-custom", "sidebarState", 1] as const;
@@ -74,6 +76,9 @@ export interface SidebarCollapseController {
   isProjectOpen(projectStableKey: string): boolean;
   isNodeOpen(nodeKey: string, hasChildren: boolean): boolean;
   toggleProject(projectStableKey: string): void;
+  toggleProjectPin(projectStableKey: string): void;
+  /** Reorders visible project pins only; filtered or hidden pins keep their saved slots. */
+  reorderProjectPins(projectStableKeys: readonly string[]): void;
   toggleNode(nodeKey: string, hasChildren: boolean): void;
   setNodeOpen(nodeKey: string, open: boolean): void;
   isGroupOpen(key: string): boolean;
@@ -152,6 +157,12 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
     markToggle();
     commit((prev) => toggleGroupOpen(prev, key));
   }, [commit]);
+  const toggleProjectPin = useCallback((key: string) => commit((prev) => toggleProjectPinIn(prev, key)), [commit]);
+  const reorderProjectPins = useCallback((keys: readonly string[]) => commit((prev) => {
+    const pins = prev.projectPins ?? [];
+    const peers = [...new Set(keys)].filter((key) => pins.includes(key));
+    return { ...prev, projectPins: replaceProjectOrderSlots(pins, peers) };
+  }), [commit]);
   const toggleLevelPin = useCallback((key: string) => commit((prev) => toggleLevelPinIn(prev, key)), [commit]);
   const setTopPinned = useCallback(
     (agentKeys: readonly string[], pinned: boolean) => commit((prev) => setTopPins(prev, agentKeys, pinned)),
@@ -159,7 +170,7 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   );
 
   return useMemo(
-    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned }),
-    [current, isProjectOpen, isNodeOpen, toggleProject, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned],
+    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned }),
+    [current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned],
   );
 }

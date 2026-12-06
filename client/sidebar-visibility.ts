@@ -2,45 +2,6 @@
 // React or react-native, so tests import it directly.
 import { legacyRoot } from "../shared/project-order";
 import { hiddenProjectKey, type HiddenProject } from "../shared/project-rpc";
-import type { ProjectTree, TreeNode } from "../shared/tree";
-
-/** Split explicitly pinned branches out of the main tree. Pinning both a parent and a child
- *  gives each its own top-level pinned row, without repeating the child's branch. */
-export function partitionPinnedRows(
-  blocks: readonly ProjectTree[],
-  agentPins: ReadonlySet<string>,
-  workspacePins: ReadonlySet<string>,
-  move: boolean,
-): { blocks: readonly (ProjectTree & { readonly movedOut?: number })[]; pinned: ReadonlyMap<string, TreeNode> } {
-  const pinned = new Map<string, TreeNode>();
-  if (agentPins.size === 0 && workspacePins.size === 0) return { blocks, pinned };
-
-  const withoutPins = (nodes: readonly TreeNode[]): readonly TreeNode[] => {
-    const rest: TreeNode[] = [];
-    let changed = false;
-    for (const node of nodes) {
-      const children = node.children.length > 0 ? withoutPins(node.children) : node.children;
-      const row = children === node.children ? node : { ...node, children };
-      const agent = node.kind === "workspace" ? node.agentKey : node.key;
-      if ((agent !== null && agentPins.has(agent)) || (node.kind === "workspace" && workspacePins.has(node.key))) {
-        pinned.set(node.key, row);
-        changed = true;
-      } else {
-        rest.push(row);
-        changed ||= row !== node;
-      }
-    }
-    return changed ? rest : nodes;
-  };
-  const remaining = blocks.map((block) => {
-    const roots = withoutPins(block.roots);
-    const idle = block.idle && withoutPins(block.idle);
-    if (roots === block.roots && idle === block.idle) return block;
-    const movedOut = block.roots.length - roots.length + (block.idle?.length ?? 0) - (idle?.length ?? 0);
-    return { ...block, roots, ...(idle ? { idle } : {}), movedOut };
-  });
-  return { blocks: move ? remaining : blocks, pinned };
-}
 
 /** Host-scoped keys of the hidden projects: ids alone can repeat across hosts. */
 export function hiddenKeySet(hidden: readonly HiddenProject[]): ReadonlySet<string> {

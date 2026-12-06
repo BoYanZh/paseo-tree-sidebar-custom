@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import ts from "typescript";
 import { orderHostSessionRoots, sectionSessionRootsByStatus } from "../shared/host-sessions.ts";
-import type { AgentStatusEntry } from "../shared/sidebar-perf.ts";
+import { computeDescendantSummaries, type AgentStatusEntry } from "../shared/sidebar-perf.ts";
 import { buildTree } from "../shared/tree.ts";
 
 // Node cannot parse React Native's Flow sources. Compile the actual module and stub its UI-only imports.
@@ -39,6 +39,22 @@ test("a finished sub-agent is not unread; its failures and questions still show"
   assert.equal(agentBucket({ ...finished, status: "running", parentAgent: "agent:parent" }), "running");
 });
 
+test("a finished unread root stays in Running until the last subtask stops, but input and errors take priority", () => {
+  const [block] = buildTree({ workspaces: ["ws"], agents: ["root"], workspaceProject: new Map([["ws", "proj"]]),
+    workspaceParentAgent: new Map(), agentWorkspace: new Map([["root", "ws"]]), agentParent: new Map() });
+  const rows = block.roots.map(node => ({ node }));
+  const own = agentBucket({ status: "idle", requiresAttention: true, attentionReason: "finished", parentAgent: null });
+  const status = new Map<string, AgentStatusEntry>([["root", { bucket: own, activeTurn: false }]]);
+  const group = (active: number) => sectionSessionRootsByStatus(rows, status,
+    computeDescendantSummaries([block], status, new Map([["root", active]])))[0][0];
+  assert.equal(group(2), "running");
+  assert.equal(group(0), "review");
+  status.set("root", { bucket: own, activeTurn: false, pendingPermission: true });
+  assert.equal(group(2), "needsInput");
+  status.set("root", { bucket: "failed", activeTurn: false });
+  assert.equal(group(2), "review");
+});
+
 test("Status keeps sibling chats in different sections when only one is working", () => {
   const [block] = buildTree({
     workspaces: ["workspace"],
@@ -54,12 +70,13 @@ test("Status keeps sibling chats in different sections when only one is working"
     ["working-chat", { bucket: "running", activeTurn: true }],
   ]);
   const rows = [{ node: workspace }, { node: chat }];
+  const summaries = () => computeDescendantSummaries([block], status);
 
-  assert.deepEqual(sectionSessionRootsByStatus(rows, status), [["running", [rows[1]]], ["done", [rows[0]]]]);
+  assert.deepEqual(sectionSessionRootsByStatus(rows, status, summaries()), [["running", [rows[1]]], ["done", [rows[0]]]]);
   assert.deepEqual(orderHostSessionRoots(rows, {
-    status, sortMode: "manual", nodeMeta: new Map(), levelPinOrder: new Map(),
+    summaries: summaries(), status, sortMode: "manual", nodeMeta: new Map(), levelPinOrder: new Map(),
   }), [rows[1], rows[0]]);
 
   status.set("working-chat", { bucket: "done", activeTurn: false });
-  assert.deepEqual(sectionSessionRootsByStatus(rows, status), [["done", rows]]);
+  assert.deepEqual(sectionSessionRootsByStatus(rows, status, summaries()), [["done", rows]]);
 });

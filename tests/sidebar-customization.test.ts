@@ -124,7 +124,7 @@ test("collapse state: project/node defaults, toggling, and file persistence", as
   try {
     const store = createSidebarStateStore(join(dir, "sidebar-state.json"));
     assert.deepEqual(await store.read(), EMPTY_COLLAPSE_STATE);
-    const saved = { collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"], topPins: ["a2"], agentPinsMigrated: true };
+    const saved = { projectPins: [JSON.stringify(["h", "/pinned"])], collapsedProjects: ["h:/repo"], expandedNodes: ["w1"], collapsedNodes: ["w2"], levelPins: ["a1"], topPins: ["a2"], agentPinsMigrated: true };
     await store.write(saved);
     assert.deepEqual(await store.read(), saved);
     // A client that loaded the state before the pin move cannot clear its mark.

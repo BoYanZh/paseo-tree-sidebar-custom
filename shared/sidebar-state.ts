@@ -4,6 +4,8 @@ import { defineRpc } from "@getpaseo/plugin";
 export const MAX_SAVED_NODE_OVERRIDES = 500;
 
 export const SidebarCollapseStateSchema = z.object({
+  /** Stable host + root keys of pinned project blocks, in the user's chosen order. */
+  projectPins: z.array(z.string()).default([]),
   /** Stable project order keys (host + root) that the user explicitly collapsed. */
   collapsedProjects: z.array(z.string()).default([]),
   /** Tree node keys (workspace/agent ref keys) explicitly opened by the user. */
@@ -21,6 +23,7 @@ export const SidebarCollapseStateSchema = z.object({
 export type SidebarCollapseState = z.infer<typeof SidebarCollapseStateSchema>;
 
 export const EMPTY_COLLAPSE_STATE: SidebarCollapseState = {
+  projectPins: [],
   collapsedProjects: [],
   expandedNodes: [],
   collapsedNodes: [],
@@ -59,6 +62,7 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
   // A key cannot be both expanded and collapsed; collapsed list is filtered against expanded.
   const collapsedNodes = state.collapsedNodes.filter((k) => !expanded.has(k));
   return {
+    projectPins: dedupeCap(state.projectPins ?? [], MAX_SAVED_NODE_OVERRIDES),
     collapsedProjects: dedupeCap(state.collapsedProjects, MAX_SAVED_NODE_OVERRIDES),
     expandedNodes: dedupeCap(state.expandedNodes, MAX_SAVED_NODE_OVERRIDES),
     collapsedNodes: dedupeCap(collapsedNodes, MAX_SAVED_NODE_OVERRIDES),
@@ -66,6 +70,13 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
     topPins: dedupeCap(state.topPins ?? [], MAX_SAVED_NODE_OVERRIDES),
     agentPinsMigrated: state.agentPinsMigrated ?? false,
   };
+}
+
+/** Pins a complete project after existing pins, or restores its automatic ranking. */
+export function toggleProjectPin(state: SidebarCollapseState, projectStableKey: string): SidebarCollapseState {
+  const pins = state.projectPins ?? [];
+  const projectPins = pins.includes(projectStableKey) ? pins.filter((k) => k !== projectStableKey) : [...pins, projectStableKey];
+  return normalizeCollapseState({ ...state, projectPins });
 }
 
 /** Pins a row within its level, or unpins it; a new pin goes after the existing ones. */

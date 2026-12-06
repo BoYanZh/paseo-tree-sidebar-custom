@@ -20,6 +20,7 @@ import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
+import { HoverButton } from "../tree/row";
 import { WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
 import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 
@@ -36,7 +37,6 @@ export const PinnedSection = memo(function PinnedSection({
   resolveRootAgent,
   hasPendingPermission,
   onOpenContextMenu,
-  renderTreeRow,
   topPins,
   setTopPinned,
 }: {
@@ -48,9 +48,6 @@ export const PinnedSection = memo(function PinnedSection({
   resolveRootAgent(workspaceKey: string): AgentRef | null;
   hasPendingPermission(ref: AgentRef): boolean;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
-  /** The tree's own row for this key, with the rows under it; null when the tree does not draw it
-   *  (a hidden project, a session outside the tree), which falls back to a plain pinned row. */
-  renderTreeRow?(nodeKey: string): ReactNode | null;
   /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
@@ -94,7 +91,6 @@ export const PinnedSection = memo(function PinnedSection({
       {pinnedAgents.map((ref) => (
         <PinnedAgentRow
           key={ref.key}
-          renderTreeRow={renderTreeRow}
           agentRef={ref}
           resolveRootAgent={resolveRootAgent}
           view={view}
@@ -106,7 +102,7 @@ export const PinnedSection = memo(function PinnedSection({
           setTopPinned={setTopPinned}
         />
       ))}
-      {legacy.map((ref) => renderTreeRow?.(ref.key) ?? (
+      {legacy.map((ref) => (
         <PinnedRow
           key={ref.key}
           reference={ref}
@@ -143,19 +139,15 @@ type PinnedRowProps = {
 function PinnedAgentRow({
   agentRef,
   resolveRootAgent,
-  renderTreeRow,
   ...rest
 }: Omit<PinnedRowProps, "reference" | "rootRef" | "agentPinned"> & {
   agentRef: AgentRef;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
-  renderTreeRow?(nodeKey: string): ReactNode | null;
 }) {
   const workspace = useAgent(agentRef, (a) => a.workspace);
   if (!workspace) return null;
   // The agent whose row carries its workspace reads as that row does: workspace title first.
   const carrier = resolveRootAgent(workspace.key)?.key === agentRef.key;
-  const treeRow = renderTreeRow?.(carrier ? workspace.key : agentRef.key);
-  if (treeRow) return <>{treeRow}</>;
   return <PinnedRow reference={workspace} rootRef={agentRef} agentPinned={carrier ? "carrier" : "agent"} {...rest} />;
 }
 
@@ -211,7 +203,7 @@ const PinnedRow = memo(function PinnedRow({
   const active = rootRef
     ? activeAgent
       ? activeAgent === rootRef.key
-      : inWorkspace
+      : agentPinned !== "agent" && inWorkspace
     : inWorkspace && !activeAgent;
   const bucket = rootAgent?.bucket ?? "done";
   const sel = selectionColors(p, settings.selectionStyle);
@@ -237,7 +229,7 @@ const PinnedRow = memo(function PinnedRow({
   const unpin = () => {
     const work: Promise<unknown>[] = [];
     if (agentPinned && rootRef) setTopPinned([rootRef.key], false);
-    if (!agentPinned || ws.pinned) work.push(paseo.workspaces.ref(reference).setPinned(false));
+    if (!agentPinned || (agentPinned === "carrier" && ws.pinned)) work.push(paseo.workspaces.ref(reference).setPinned(false));
     Promise.all(work).catch(() => toast.error(te("pinFailed")));
   };
 
@@ -246,7 +238,7 @@ const PinnedRow = memo(function PinnedRow({
       {
         id: "unpin",
         label: te("unpin"),
-        icon: "PinOff",
+        icon: "BookmarkMinus",
         onPress: unpin,
       },
     ];
@@ -360,7 +352,9 @@ const PinnedRow = memo(function PinnedRow({
               </Text>
             </View>
             {layout === "single" ? facts : null}
-            <Icon name="Pin" size={11} color={p.muted} />
+            {hovered && !view.layout.compact ? (
+              <HoverButton icon="BookmarkMinus" label={te("unpin")} onPress={unpin} ctx={{ p, g }} />
+            ) : <Icon name="Bookmark" size={11} color={p.muted} />}
             <StatusMark bucket={bucket} p={p} />
             <WorkspaceTrailing settings={settings} p={p} diff={diff} activityAt={rootAgent?.activityAt ?? ws.activityAt} />
           </View>

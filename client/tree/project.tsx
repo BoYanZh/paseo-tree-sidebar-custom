@@ -183,7 +183,7 @@ function projectHeaderHeight(ctx: Ctx): number {
 }
 
 /** A project: its header, then its rows on the indented rail; an empty project offers a new chat. */
-export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { project: ProjectTree & { readonly movedOut?: number }; ctx: Ctx }) {
+export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { project: ProjectTree; ctx: Ctx }) {
   const ref = ctx.projectRefs.get(project.projectKey);
   // While reordering only the headers show, so the whole list fits and moves read clearly.
   const open = !ctx.reordering && ctx.isProjectOpen(project.projectKey);
@@ -192,8 +192,7 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   const { t } = useTranslation(sidebarText);
   const pointers = !ctx.reordering && open ? (project.pointers ?? NO_POINTERS) : NO_POINTERS;
   const chat = ctx.isChatProject(project.projectKey);
-  // Rows moved to the pinned section still belong here: the project is not empty for them.
-  const empty = project.roots.length === 0 && (project.pointers?.length ?? 0) === 0 && !project.movedOut;
+  const empty = project.roots.length === 0 && (project.pointers?.length ?? 0) === 0;
   const { roots: visibleRoots, inactive } = projectSessionRows(project, {
     open,
     chat,
@@ -570,6 +569,7 @@ export const ProjectRow = memo(function ProjectRow({
   const [hovered, setHovered] = useState(false);
   const hide = useHideProject(reference);
   const removal = useDeleteProject(reference);
+  const pinned = ctx.isProjectPinned(reference.key);
   const { index, last } = ctx.projectIndex.get(reference.key) ?? { index: 0, last: 0 };
   const dragTarget = useContext(DragTargetContext);
   const dragSource = useDragSource(dragTarget, ctx);
@@ -598,6 +598,12 @@ export const ProjectRow = memo(function ProjectRow({
       label: open ? te("collapse") : te("expand"),
       icon: open ? "ChevronUp" : "ChevronDown",
       onPress: () => ctx.toggleProject(reference.key),
+    },
+    {
+      id: "pin-project",
+      label: te(pinned ? "unpinProject" : "pinProject"),
+      icon: pinned ? "PinOff" : "Pin",
+      onPress: () => ctx.toggleProjectPin(reference.key),
     },
     ...markReadItem(ctx.unreadInProject(reference.key), ctx, t),
     {
@@ -708,6 +714,7 @@ export const ProjectRow = memo(function ProjectRow({
         >
           {displayName}
         </Text>
+        {pinned ? <Icon name="Pin" size={12} color={p.accent} /> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
           <Icon name={HOST_ICON_LUCIDE[hostAppearance.icon]} size={12} color={hostColor} />
           <Text
