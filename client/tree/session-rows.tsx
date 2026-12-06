@@ -20,7 +20,7 @@ import {
   isAgentTurnActive,
 } from "../marks";
 import { ArchiveModal, WorkspaceArchiveModal, useArchive, type ArchiveTarget } from "../archive";
-import { RenameModal, renameFallback, useAgentRename, useCarrierRename } from "../rename";
+import { RenameModal, renameFallback, useAgentRename, useCanRenameAgent, useCarrierRename, useWorkspaceRename } from "../rename";
 import { runAiRetitle } from "../retitle";
 import { sidebarText } from "../sidebar-strings";
 import { useKeyed } from "../keyed-store";
@@ -184,6 +184,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const explicitWorkspaceTarget = rootAgent && !lastChat ? workspaceTarget : null;
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const rename = useCarrierRename(reference ?? null, rootAgent ?? null, ws?.title ?? null);
+  const renameWorkspace = useWorkspaceRename(ws ? reference ?? null : null, ws?.title ?? null);
+  const canRenameRoot = useCanRenameAgent(rootAgent ?? null);
+  const renameLabel = t(canRenameRoot ? "renameChatAndWorkspace" : "renameWorkspace");
   const beginRename = rename.begin;
   const togglePin = () => {
     if (!reference) return;
@@ -259,6 +262,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const renameModal = (
     <RenameModal
       state={rename}
+      title={renameLabel}
       fallback={renameFallback(ws.branch, ws.directory)}
       p={p}
       onAiRetitle={canRetitle ? triggerAiRetitle : undefined}
@@ -301,11 +305,20 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     items.push(
       {
         id: "rename",
-        label: t("rename"),
+        label: renameLabel,
         icon: "Pencil",
         onPress: beginRename,
       },
     );
+    // On remote/empty rows the existing action already changes only the workspace.
+    if (canRenameRoot) {
+      items.push({
+        id: "rename-workspace",
+        label: t("renameWorkspace"),
+        icon: "Pencil",
+        onPress: renameWorkspace.begin,
+      });
+    }
 
     if (canRetitle) {
       items.push({
@@ -381,6 +394,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     {modal}
     {workspaceArchiveModal}
     {renameModal}
+    <RenameModal
+      state={renameWorkspace}
+      title={t("renameWorkspace")}
+      fallback={renameFallback(ws.branch, ws.directory)}
+      p={p}
+    />
     <Row
       depth={depth}
       active={active}
@@ -413,7 +432,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing && !renameWorkspace.editing;
         const title = (
           <Text
             numberOfLines={1}
@@ -536,6 +555,8 @@ export const AgentRow = memo(function AgentRow({
   // An AgentRow can be the last chat without being the displayed workspace owner.
   const archiveWorkspaceFacts = !!ownWorkspace || lastChat;
   const agentWorkspaceFacts = useWorkspace(agentWsRef ?? "", (w) => ({
+    title: w.title,
+    directory: w.directory,
     label: archiveWorkspaceFacts ? w.title ?? w.name : null,
     kind: archiveWorkspaceFacts ? w.kind : null,
     indicator: archiveWorkspaceFacts ? w.indicator : null,
@@ -545,6 +566,7 @@ export const AgentRow = memo(function AgentRow({
     additions: archiveWorkspaceFacts ? w.diffStat?.additions ?? null : null,
     deletions: archiveWorkspaceFacts ? w.diffStat?.deletions ?? null : null,
   }));
+  const renameWorkspace = useWorkspaceRename(agentWorkspaceFacts ? agentWsRef : null, agentWorkspaceFacts?.title ?? null);
   const ownWs = ownWorkspace ? agentWorkspaceFacts : null;
   const ownDiff =
     ownWs && ownWs.additions !== null && ownWs.deletions !== null
@@ -650,12 +672,20 @@ export const AgentRow = memo(function AgentRow({
     }
     items.push({
       id: "rename",
-      label: t("rename"),
+      label: t("renameChat"),
       icon: "Pencil",
       disabled: !rename.available,
       disabledReason: rename.available ? undefined : t("renameOtherHost"),
       onPress: rename.begin,
     });
+    if (renameWorkspace.available) {
+      items.push({
+        id: "rename-workspace",
+        label: t("renameWorkspace"),
+        icon: "Pencil",
+        onPress: renameWorkspace.begin,
+      });
+    }
     if (summary && summary.totalCount > 0) {
       items.push({
         id: "toggle-children",
@@ -724,7 +754,15 @@ export const AgentRow = memo(function AgentRow({
     <>
     {modal}
     {workspaceArchiveModal}
-    <RenameModal state={rename} p={p} />
+    <RenameModal state={rename} title={t("renameChat")} p={p} />
+    {agentWorkspaceFacts ? (
+      <RenameModal
+        state={renameWorkspace}
+        title={t("renameWorkspace")}
+        fallback={renameFallback(agentWorkspaceFacts.branch, agentWorkspaceFacts.directory)}
+        p={p}
+      />
+    ) : null}
     <Row
       depth={depth}
       active={active}
@@ -755,7 +793,7 @@ export const AgentRow = memo(function AgentRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing && !renameWorkspace.editing;
         const title = (
           <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
             {agent.label}

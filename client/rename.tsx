@@ -58,6 +58,16 @@ export function useAgentRename(ref: AgentRef | null, current: string | null): Re
   return useRenameWith(local ? commit : null, current, false);
 }
 
+/** Changes only the workspace display title, routed to its host by the SDK. */
+export function useWorkspaceRename(workspace: WorkspaceRef | null, current: string | null): RenameState {
+  const paseo = usePaseo();
+  const commit = useCallback(
+    (next: string | null) => paseo.workspaces.ref(workspace!).setTitle(next),
+    [paseo, workspace],
+  );
+  return useRenameWith(workspace ? commit : null, current, true);
+}
+
 /**
  * A workspace row's name: the workspace's Paseo title, which every client shows. When the row
  * stands for the workspace's first agent, the agent's name is set too, so the sidebar (which reads
@@ -151,6 +161,7 @@ export function RenameButton({ onPress, p }: { onPress(): void; p: Palette }) {
 /** Rendered beside the row, like the archive dialog, so its presses never reach the row. */
 export function RenameModal(props: {
   state: RenameState;
+  title?: string;
   /** What Paseo names the workspace without a title (its branch, else its folder): the
    *  placeholder, and what an empty name falls back to. Absent for an agent, whose name is required. */
   fallback?: RenameFallback;
@@ -164,11 +175,13 @@ export function RenameModal(props: {
 
 function RenameModalInner({
   state,
+  title,
   fallback,
   p,
   onAiRetitle,
 }: {
   state: RenameState;
+  title?: string;
   fallback?: RenameFallback;
   p: Palette;
   onAiRetitle?: () => void;
@@ -177,7 +190,7 @@ function RenameModalInner({
   const { t: te } = useTranslation(extText);
   return (
     <Modal
-      title={t("displayName")}
+      title={title ?? t("displayName")}
       icon={<Icon name="Pencil" size={16} color={p.foreground} />}
       open={state.editing}
       onOpenChange={(open) => {

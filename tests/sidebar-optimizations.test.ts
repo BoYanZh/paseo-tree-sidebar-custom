@@ -214,6 +214,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
 
   test("AgentRow keeps workspace facts and a stable title height, without changing worktree actions", async (t) => {
     const descriptors = new Map<string, Any>();
+    const workspaceRenames: Array<{ ref: Any; current: string | null }> = [];
     let capturedEffects: Array<() => void> = [];
     const baseReact = createReact();
     const customReact = {
@@ -235,6 +236,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       lastActivityAt: "2026-12-05T00:30:00Z",
     };
     const wsSnap = {
+      title: "Workspace title",
       name: "Shared workspace",
       directory: "/repo-wt-1",
       kind: "worktree",
@@ -270,8 +272,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../rename": {
           RenameModal: "RenameModal",
           renameFallback: () => ({ kind: "folder", name: "repo" }),
-          useAgentRename: () => ({ available: true, editing: false, begin() {} }),
+          useAgentRename: (ref: Any) => ({ available: ref?.hostId === "h1", editing: false, begin() {} }),
+          useCanRenameAgent: (ref: Any) => ref?.hostId === "h1",
           useCarrierRename: () => ({ available: true, editing: false, begin() {} }),
+          useWorkspaceRename: (ref: Any, current: string | null) => ({
+            available: !!ref, editing: false, begin: () => workspaceRenames.push({ ref, current }),
+          }),
         },
         "../keyed-store": {
           useKeyed: (store: Any, key: string) => store.get(key),
@@ -411,6 +417,74 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       } finally {
         agentSnap.parentAgent = previousParent;
       }
+    });
+
+    await t.test("workspace rename is separate on carrier, nested, and shared-workspace chats in every grouping", () => {
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      for (const grouping of ["project", "status", "host"]) {
+        const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+          ...ctx, retitleAvailable: () => false, settings: { ...settings, grouping },
+        } };
+        for (const [result, primaryLabel] of [
+          [WorkspaceRow({ ...props, node: workspace }), "renameChatAndWorkspace"],
+          [AgentRow({ ...props, node, away: wsKey }), "renameChat"],
+          [AgentRow({ ...props, node: { ...node, ownsWorkspace: false }, away: null }), "renameChat"],
+        ]) {
+          const row = findAll(result, (el) => el.type === "Row")[0]!;
+          for (const openMenu of [() => row.props.onContextMenu(12, 34), () => row.props.onLongPress()]) {
+            openMenu();
+            const { items } = menus.at(-1)!;
+            assert.equal(items.find((i: Any) => i.id === "rename").label, primaryLabel);
+            const action = items.find((i: Any) => i.id === "rename-workspace");
+            assert.equal(action.label, "renameWorkspace");
+            assert.ok(!action.disabled);
+            action.onPress();
+            assert.equal(workspaceRenames.at(-1)?.ref, ctx.workspaceRefs.get(wsKey));
+            assert.equal(workspaceRenames.at(-1)?.current, wsSnap.title);
+            const modal = findAll(result, (el) => el.type === "RenameModal" && el.props.title === "renameWorkspace")[0]!;
+            assert.equal(modal.props.state.begin, action.onPress);
+            assert.equal(modal.props.onAiRetitle, undefined);
+          }
+        }
+      }
+    });
+
+    await t.test("empty and remote carrier rows offer only one workspace rename", () => {
+      for (const remote of [false, true]) {
+        const reference = { ...ctx.agentRefs.get(agentKey), hostId: "remote-host" };
+        const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+          ...ctx, retitleAvailable: () => false,
+          agentRefs: remote ? new Map([[agentKey, reference]]) : ctx.agentRefs,
+        } };
+        const result = WorkspaceRow({ ...props, node: { kind: "workspace", key: wsKey, agentKey: remote ? agentKey : null, children: [] } });
+        findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+        const renames = menus.at(-1)!.items.filter((i: Any) => i.id.startsWith("rename"));
+        assert.equal(renames.length, 1);
+        assert.equal(renames[0].label, "renameWorkspace");
+      }
+    });
+
+    await t.test("remote chats can rename their workspace even when chat rename is unavailable", () => {
+      const reference = { ...ctx.agentRefs.get(agentKey), hostId: "remote-host" };
+      const workspaceRef = { ...ctx.workspaceRefs.get(wsKey), hostId: "remote-host" };
+      const result = AgentRow({ node, depth: 0, open: true, away: null, lane: null, runningBadge: null, ctx: {
+        ...ctx, agentRefs: new Map([[agentKey, reference]]), workspaceRefs: new Map([[wsKey, workspaceRef]]),
+      } });
+      findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+      const { items } = menus.at(-1)!;
+      assert.equal(items.find((i: Any) => i.id === "rename").disabled, true);
+      const action = items.find((i: Any) => i.id === "rename-workspace");
+      assert.ok(action && !action.disabled);
+      action.onPress();
+      assert.equal(workspaceRenames.at(-1)?.ref, workspaceRef);
+    });
+
+    await t.test("a chat with no workspace does not offer workspace rename", () => {
+      const result = AgentRow({ node, depth: 0, open: true, away: null, lane: null, runningBadge: null, ctx: {
+        ...ctx, agentWorkspace: new Map(),
+      } });
+      findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+      assert.equal(menus.at(-1)!.items.some((i: Any) => i.id === "rename-workspace"), false);
     });
 
     await t.test("a running sibling blocks workspace archive but not chat archive", () => {
