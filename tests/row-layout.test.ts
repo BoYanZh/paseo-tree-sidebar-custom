@@ -227,6 +227,66 @@ test("Minimal layout still shows the explicitly enabled timestamp", () => {
   assert.equal(typeName(trailing), "Activity");
 });
 
+// The sandbox returns JSX descriptors, so render the child as React would to
+// catch exceptions before they reach Paseo's sidebar error boundary.
+function renderActivity(intl: object | undefined, locale = "en", minutes = 5) {
+  const now = Date.UTC(2026, 11, 5, 12);
+  const { rowDisplayText } = loadClient("client/sidebar/row-display-strings.ts", [], {
+    modules: { "@getpaseo/plugin/client": { defineTranslations: (value: unknown) => value } },
+  });
+  const { WorkspaceTrailing } = loadClient("client/tree/row-details.tsx", [], {
+    globals: { Intl: intl, Date: class extends Date { static now() { return now; } } },
+    modules: {
+      ...modules,
+      "@getpaseo/plugin/client": {
+        ...modules["@getpaseo/plugin/client"],
+        useTranslation: () => ({ locale, t: (key: string, { n }: { n?: number } = {}) => {
+          const messages = rowDisplayText.resources[locale];
+          const message = key.split(".").reduce((entry, part) => entry?.[part], messages);
+          return (message ?? key).replaceAll("{{n}}", String(n));
+        } }),
+      },
+    },
+  });
+  const activity = WorkspaceTrailing({
+    settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: new Date(now - minutes * 60_000).toISOString(),
+  });
+  return activity.type(activity.props);
+}
+
+test("activity preserves native short formatting without Intl.RelativeTimeFormat", () => {
+  const row = renderActivity({ NumberFormat: class { format() { return "5 min"; } } });
+  assert.equal(textOf(row), "5 min");
+  assert.equal(row.props.accessibilityLabel, "Last activity: 5 minutes ago");
+});
+
+test("activity preserves native relative formatting when Intl unit formatting throws", () => {
+  const row = renderActivity({
+    RelativeTimeFormat: class { format() { return "five minutes ago"; } },
+    NumberFormat: class { constructor() { throw new RangeError("Unit formatting not supported"); } },
+  });
+  assert.equal(textOf(row), "5m");
+  assert.equal(row.props.accessibilityLabel, "Last activity: five minutes ago");
+});
+
+test("activity fallbacks use the client's language", () => {
+  const row = renderActivity({}, "zh-CN");
+  assert.equal(textOf(row), "5分钟");
+  assert.equal(row.props.accessibilityLabel, "最后活动: 5 分钟前");
+});
+
+test("activity fallbacks handle singular, plural, and just now", () => {
+  for (const [minutes, short, spoken] of [
+    [0, "now", "now"],
+    [60, "1h", "1 hour ago"],
+    [2 * 1440, "2d", "2 days ago"],
+  ] as const) {
+    const row = renderActivity(undefined, "en", minutes);
+    assert.equal(textOf(row), short);
+    assert.equal(row.props.accessibilityLabel, `Last activity: ${spoken}`);
+  }
+});
+
 test("the trailing slot displays diff stats or activity, not both", () => {
   const props = { p, activityAt: "2026-12-05T12:00:00Z", diff: { additions: 575358, deletions: 1 } };
   const diff = WorkspaceTrailing({ ...props, settings: { ...DEFAULT_SIDEBAR_SETTINGS, rowDisplay: { ...rowDisplay.DEFAULT_ROW_DISPLAY, trailing: "diff" } } });

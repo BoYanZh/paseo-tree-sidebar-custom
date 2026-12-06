@@ -160,13 +160,39 @@ function subscribeClock(listener: () => void) {
 }
 const readClock = () => minute;
 
+// Some mobile runtimes expose only part of Intl. One unsupported format
+// should not break the other label or cause the whole sidebar to fail.
+function tryActivityFormat(format: () => string | undefined): string | undefined {
+  try {
+    return format();
+  } catch {
+    return undefined;
+  }
+}
+
 function Activity({ timestamp, p }: { timestamp: string; p: Palette }) {
   const { locale, t } = useTranslation(rowDisplayText);
   const now = useSyncExternalStore(subscribeClock, readClock, readClock);
   const age = activityAge(timestamp, now * 60_000);
   if (!age) return null;
-  const accessibleAge = age.value === 0 ? t("now") : new Intl.RelativeTimeFormat(locale, { style: "long" }).format(age.value, age.unit);
-  const label = age.value === 0 ? accessibleAge : new Intl.NumberFormat(locale, { style: "unit", unit: age.unit, unitDisplay: "narrow" }).format(-age.value);
+  let accessibleAge: string;
+  let label: string;
+  if (age.value === 0) {
+    label = accessibleAge = t("now");
+  } else {
+    const { value, unit } = age;
+    const n = -value;
+    accessibleAge = tryActivityFormat(() => {
+      if (typeof Intl !== "undefined" && typeof Intl.RelativeTimeFormat === "function") {
+        return new Intl.RelativeTimeFormat(locale, { style: "long" }).format(value, unit);
+      }
+    }) ?? t(`activityAge.${n === 1 ? "one" : "many"}.${unit}`, { n });
+    label = tryActivityFormat(() => {
+      if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+        return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(n);
+      }
+    }) ?? t(`activityAge.short.${unit}`, { n });
+  }
   return (
     <Text accessible accessibilityLabel={`${t("activity")}: ${accessibleAge}`} numberOfLines={1}
       style={{ color: p.muted, fontSize: 11, lineHeight: 15, flexShrink: 0, fontVariant: ["tabular-nums"] }}>

@@ -28,6 +28,11 @@ const en = {
     diff: "Diff stats",
     activity: "Last activity",
     now: "now",
+    activityAge: {
+      short: { minute: "{{n}}m", hour: "{{n}}h", day: "{{n}}d" },
+      one: { minute: "{{n}} minute ago", hour: "{{n}} hour ago", day: "{{n}} day ago" },
+      many: { minute: "{{n}} minutes ago", hour: "{{n}} hours ago", day: "{{n}} days ago" },
+    },
     layout: "Row layout",
     iconAndText: "Icon and text",
     icon: "Icon only",
@@ -72,6 +77,11 @@ const zhCN = {
     diff: "改动统计",
     activity: "最后活动",
     now: "刚刚",
+    activityAge: {
+      short: { minute: "{{n}}分钟", hour: "{{n}}小时", day: "{{n}}天" },
+      one: { minute: "{{n}} 分钟前", hour: "{{n}} 小时前", day: "{{n}} 天前" },
+      many: { minute: "{{n}} 分钟前", hour: "{{n}} 小时前", day: "{{n}} 天前" },
+    },
     layout: "行布局",
     iconAndText: "图标和文字",
     icon: "仅图标",
