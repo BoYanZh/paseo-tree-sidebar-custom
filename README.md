@@ -2,11 +2,22 @@
 
 A fork of [NightWatcher314/paseo-tree-sidebar](https://github.com/NightWatcher314/paseo-tree-sidebar) for [Paseo](https://paseo.sh). Sub-agents sit under the agent that started them, even when they work in another git worktree or another project, so a multi-agent run reads as one tree.
 
-In the Workspaces heading, open **Display preferences → Grouping** to switch between **Status**, **Project**, and **Host**. Status is the default: each top-level chat is grouped by its own state, then ordered by its last activity, newest first. Recent activity in another chat in the same workspace does not change that row’s time or status. Nested chats stay under their parent, with their own indicators. Project groups rank by the most urgent chat in each project tree, then by the latest user input in its chat workspaces (including pinned and folded chats). Streaming output does not reorder project headers. Exact ties keep the previous project order. Within a project, sibling chats sort by their own last activity, newest first, with level pins first. A child chat's activity does not move its parent row. Project headers show the name of the project's host. The configurable session sort order does not apply to Project grouping. Projects with no workspaces are hidden in Project grouping unless **Show empty projects** is enabled in the plugin settings. Host groups can be collapsed, reordered, and given their own icon and color. **Hidden projects** appears above the tree when a project is hidden.
+## Grouping views
 
-In Status and Project, a sub-agent on another machine nests under its parent and shows the machine it runs on. In Host, it stays in its own machine's group and names the host that delegated it.
+Open **Workspaces → Display preferences → Grouping** to switch between three views:
 
-![Paseo's default sidebar next to Tree Sidebar: five agents across four worktrees, nested under the agent that started them](assets/listing-01-before-after.jpg)
+- **Status (default):** Top-level chats are grouped by their own status and sorted by their own last activity, newest first. Activity in another chat in the same workspace doesn't change a row's time or status. Sub-agents stay under their parent with their own status indicator and, when they run elsewhere, a badge naming their host.
+- **Host:** Chats are grouped by the machine they run on. A sub-agent delegated from another machine shows a **Delegated by** badge naming the parent’s host. Collapse or reorder host groups, or give each one its own icon and color. **Filter by host** works in every grouping, including on pinned chats.
+- **Project:** Chats are grouped by project, with the host name on each project header. Cross-host sub-agents stay under their parent and show their own host. Projects rank by their most urgent chat and then by the last user input across their chat workspaces, including pinned and folded chats. Streaming does not reorder project headers, and ties keep the previous order. Within a project, sibling chats sort by their own last activity, with level pins first. Activity in a child chat doesn't move its parent, and the configurable session sort order doesn't apply here. Projects without workspaces are hidden unless **Show empty projects** is enabled. Manually hidden projects are listed under **Hidden projects** above the tree.
+
+<details>
+<summary>Original upstream screenshot: nesting across worktrees</summary>
+
+![Upstream comparison: Paseo's default sidebar and Tree Sidebar showing five agents across four worktrees](assets/listing-01-before-after.jpg)
+
+This older screenshot illustrates nesting across worktrees, not the fork’s current grouping views.
+
+</details>
 
 ## What it does
 
