@@ -32,31 +32,33 @@ function treePriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEnt
 
 interface ProjectSessionRank {
   readonly priority: number;
-  readonly lastActivityMs: number;
+  readonly lastPromptMs: number;
 }
 
-export const DEFAULT_PROJECT_SESSION_RANK: ProjectSessionRank = { priority: SESSION_PRIORITY.done, lastActivityMs: 0 };
+export const DEFAULT_PROJECT_SESSION_RANK: ProjectSessionRank = { priority: SESSION_PRIORITY.done, lastPromptMs: 0 };
 
-/** Rank the project's full chat tree by urgency, then the newest timestamp shown on a chat row. */
+/** Rank the full tree, including folded and pinned chats. Output must not move projects. */
 export function projectSessionRanks(
   blocks: readonly ProjectTree[], status: ReadonlyMap<string, AgentStatusEntry>,
-  nodeMeta: ReadonlyMap<string, NodeMeta>,
+  nodeMeta: ReadonlyMap<string, NodeMeta>, agentWorkspace: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, ProjectSessionRank> {
   const ranks = new Map<string, ProjectSessionRank>();
   for (const block of blocks) {
     let priority = SESSION_PRIORITY.done;
-    let lastActivityMs = 0;
+    let lastPromptMs = 0;
     const visit = (node: TreeNode, isRoot: boolean): void => {
       if (node.kind === "agent" || node.agentKey !== null) {
         const bucket = chatBucket(node, status);
         // Nested failures are shown on the child and capsule, not promoted to project urgency.
         if (isRoot || bucket !== "failed") priority = Math.min(priority, SESSION_PRIORITY[bucket]);
-        lastActivityMs = Math.max(lastActivityMs, sessionActivityMs(node, nodeMeta));
+        // The SDK exposes last user input on the workspace, not on individual chats.
+        const ws = node.kind === "workspace" ? node.key : agentWorkspace.get(node.key);
+        if (ws) lastPromptMs = Math.max(lastPromptMs, nodeMeta.get(ws)?.lastPromptMs ?? 0);
       }
       for (const child of node.children) visit(child, false);
     };
     for (const root of block.roots) visit(root, true);
-    ranks.set(block.projectKey, { priority, lastActivityMs });
+    ranks.set(block.projectKey, { priority, lastPromptMs });
   }
   return ranks;
 }
@@ -72,7 +74,7 @@ export function orderProjectBlocks<T extends { projectKey: string }>(
     if (aPin !== undefined || bPin !== undefined) return (aPin ?? Infinity) - (bPin ?? Infinity);
     const left = rank(a.projectKey);
     const right = rank(b.projectKey);
-    return left.priority - right.priority || right.lastActivityMs - left.lastActivityMs;
+    return left.priority - right.priority || right.lastPromptMs - left.lastPromptMs;
   });
 }
 

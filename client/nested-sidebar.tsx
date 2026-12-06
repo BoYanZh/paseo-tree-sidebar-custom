@@ -607,7 +607,7 @@ export function NestedSidebar(
     // Hidden from this sidebar (project.hide): by host and id, since ids can repeat across hosts.
     // With General turned off its folder's project is left out, like a hidden project.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys).filter((b) => settings.showGeneral || !isChatProject(b.projectKey));
-    // Start with the saved project order, which breaks exact activity-time and urgency ties.
+    // Start with the saved project order, which breaks exact prompt-time and urgency ties.
     const baseline = unsavedLast(applyOrder(shown, savedOrder, (b) => rootOf(b.projectKey), "last"), (b) => rootOf(b.projectKey), chatOrderKeys, savedOrder);
     const ordered = baseline.map((b) => {
       const manual = !projectSections && settings.sortMode === "manual";
@@ -677,8 +677,8 @@ export function NestedSidebar(
   const isProjectPinned = useCallback((key: string) => projectPinIndex(key) !== undefined, [projectPinIndex]);
   const toggleProjectPin = useCallback((key: string) => collapse.toggleProjectPin(rootOf(key)), [collapse.toggleProjectPin, rootOf]);
   const projectRanks = useMemo(
-    () => projectSections ? projectSessionRanks(blocks, agentStatus, nodeMeta) : null,
-    [projectSections, blocks, agentStatus, nodeMeta],
+    () => projectSections ? projectSessionRanks(blocks, agentStatus, nodeMeta, agentWorkspace) : null,
+    [projectSections, blocks, agentStatus, nodeMeta, agentWorkspace],
   );
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
@@ -688,8 +688,8 @@ export function NestedSidebar(
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
     if (isProjectPinned(key)) return PROJECTS;
-    const { priority, lastActivityMs } = projectRanks?.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
-    return projectsGroup(hostOf(key), priority, lastActivityMs);
+    const { priority, lastPromptMs } = projectRanks?.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
+    return projectsGroup(hostOf(key), priority, lastPromptMs);
   }, [isProjectPinned, hostOf, projectRanks]);
   const projectIndex = useMemo(() => computeProjectIndex(projectBlocks, projectsGroupOf), [projectBlocks, projectsGroupOf]);
   const saveProjectPeers = useCallback((group: string, keys: readonly string[]) => {
