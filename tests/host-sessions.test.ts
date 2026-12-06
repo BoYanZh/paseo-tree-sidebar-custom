@@ -47,7 +47,7 @@ test("Status and Project nest Mac work under its devbox parent without changing 
     assert.deepEqual(remote.pointers?.map((p) => p.agents), [["remote-child"]]);
     const status = new Map<string, AgentStatusEntry>([["remote-child", { bucket: "needs_input", activeTurn: false }]]);
     assert.equal(sectionSessionRootsByStatus([{ node: root }], status, computeDescendantSummaries(blocks, status))[0][0], "done");
-    const ranks = projectSessionRanks(blocks, status, new Map(), new Map());
+    const ranks = projectSessionRanks(blocks, status, new Map());
     assert.ok(ranks.get("repo-1")!.priority < ranks.get("repo-2")!.priority);
   }
 });
@@ -64,7 +64,7 @@ test("a failed delegated chat does not promote its working parent's project", ()
     ["remote-child", { bucket: "done", activeTurn: false }],
     ["review-chat", { bucket: "attention", activeTurn: false }],
   ]);
-  const ordered = () => orderProjectBlocks(projects, projectSessionRanks(projects, status, new Map(), new Map()))
+  const ordered = () => orderProjectBlocks(projects, projectSessionRanks(projects, status, new Map()))
     .map((project) => project.projectKey);
   const expected = ["review", "repo-1", "done", "repo-2", "repo-3"];
   assert.deepEqual(ordered(), expected);
@@ -210,7 +210,7 @@ test("projects rerank across hosts by their most urgent descendant, with stable 
   ]);
   // Pinning the urgent branch can remove it from the project body, but not from its priority.
   const visibleProjects = projects.map((project) => project.projectKey === "b:parent" ? { ...project, roots: [] } : project);
-  const ordered = () => orderProjectBlocks(visibleProjects, projectSessionRanks(projects, status, new Map(), new Map())).map((p) => p.projectKey);
+  const ordered = () => orderProjectBlocks(visibleProjects, projectSessionRanks(projects, status, new Map())).map((p) => p.projectKey);
   assert.deepEqual(ordered(), ["b:parent", "a:failed", "b:review", "a:running", "a:empty"]);
   status.set("child", { bucket: "done", activeTurn: false });
   assert.deepEqual(ordered(), ["a:failed", "b:review", "a:running", "a:empty", "b:parent"]);
@@ -225,13 +225,13 @@ test("whole project pins beat urgency across hosts and keep pin order as chats c
   const baseline = [done, linux, pending, mac];
   const pins = new Map([[mac.projectKey, 0], [linux.projectKey, 1]]);
   const ranks = new Map([
-    [linux.projectKey, { priority: 0, lastPromptMs: 500 }],
-    [pending.projectKey, { priority: 0, lastPromptMs: 600 }],
+    [linux.projectKey, { priority: 0, lastActivityMs: 500 }],
+    [pending.projectKey, { priority: 0, lastActivityMs: 600 }],
   ]);
   const ordered = () => orderProjectBlocks(baseline, ranks, (key) => pins.get(key));
   assert.deepEqual(ordered(), [mac, linux, pending, done]);
-  ranks.set(mac.projectKey, { priority: 2, lastPromptMs: 700 });
-  ranks.set(done.projectKey, { priority: 0, lastPromptMs: 800 });
+  ranks.set(mac.projectKey, { priority: 2, lastActivityMs: 700 });
+  ranks.set(done.projectKey, { priority: 0, lastActivityMs: 800 });
   assert.deepEqual(ordered(), [mac, linux, done, pending]);
   pins.delete(mac.projectKey);
   assert.deepEqual(ordered(), [linux, done, pending, mac]);
@@ -248,7 +248,7 @@ test("project pins survive recreated refs and do not pin a matching root on anot
   const rootOf = (key: string) => keysByRef.get(key) ?? key;
   const pinIndex = (key: string) => pinOrder.get(rootOf(key));
   const blocks = [...keysByRef.keys()].reverse().map((projectKey) => ({ projectKey }));
-  const ranks = new Map([["devbox:same-root", { priority: 0, lastPromptMs: 900 }]]);
+  const ranks = new Map([["devbox:same-root", { priority: 0, lastActivityMs: 900 }]]);
   const ordered = () => orderProjectBlocks(blocks, ranks, pinIndex).map(({ projectKey }) => projectKey);
   assert.deepEqual(ordered(), ["mac:new-id", "devbox:other-id", "devbox:same-root"]);
   pinOrder.set(savedPins[0], 1);
@@ -257,29 +257,33 @@ test("project pins survive recreated refs and do not pin a matching root on anot
   assert.deepEqual(orderProjectBlocks(blocks.filter(({ projectKey }) => projectKey !== "devbox:other-id"), ranks, pinIndex).map(({ projectKey }) => projectKey), ["mac:new-id", "devbox:same-root"]);
 });
 
-test("equally urgent projects keep their order as both chats stream, and move on the next user input", () => {
-  const workspace = (key: string, agentKey: string): TreeNode => ({ kind: "workspace", key, agentKey, children: [] });
-  const projects = [
-    { projectKey: "a", roots: [workspace("a-ws", "a-chat")] },
-    { projectKey: "b", roots: [workspace("b-ws", "b-chat")] },
+test("Done projects follow row activity (8m, 11m, 5h), even with missing or contradictory workspace input times", () => {
+  const now = Date.UTC(2026, 11, 6, 12);
+  const ago = (minutes: number) => now - minutes * 60_000;
+  const eightMinutesAgo = ago(8) - 30_000; // Mid-minute so a 1 ms change does not alter the label.
+  const samples = [
+    { key: "5h", activity: ago(300), prompt: ago(301) },
+    { key: "8m", activity: eightMinutesAgo, prompt: 0 },
+    { key: "11m", activity: ago(11), prompt: ago(600) },
   ];
-  const status = new Map<string, AgentStatusEntry>(["a-chat", "b-chat"].map((key) => [key, { bucket: "running", activeTurn: true }]));
-  const ordered = (aActivity: number, bActivity: number, aPrompt = 100) => {
-    const meta = new Map<string, NodeMeta>([
-      ["a-ws", { lastPromptMs: aPrompt, lastActivityMs: 0, createdMs: 10 }],
-      ["b-ws", { lastPromptMs: 101, lastActivityMs: 0, createdMs: 20 }],
-      ["a-chat", { lastPromptMs: 0, lastActivityMs: aActivity, createdMs: 10 }],
-      ["b-chat", { lastPromptMs: 0, lastActivityMs: bActivity, createdMs: 20 }],
-    ]);
-    return orderProjectBlocks(projects, projectSessionRanks(projects, status, meta, new Map())).map((p) => p.projectKey);
-  };
-  for (const [aActivity, bActivity] of [[200, 199], [200, 201], [202, 201]]) {
-    assert.deepEqual(ordered(aActivity, bActivity), ["b", "a"]);
+  const projects = samples.map(({ key }) => ({ projectKey: key, roots: [
+    { kind: "workspace" as const, key: `ws-${key}`, agentKey: key, children: [] },
+  ] }));
+  const status = new Map<string, AgentStatusEntry>();
+  const meta = new Map<string, NodeMeta>();
+  for (const { key, activity, prompt } of samples) {
+    status.set(key, { bucket: "done", activeTurn: false });
+    meta.set(key, { lastActivityMs: activity, lastPromptMs: 0, createdMs: 0 });
+    meta.set(`ws-${key}`, { lastActivityMs: prompt, lastPromptMs: prompt, createdMs: 0 });
   }
-  assert.deepEqual(ordered(202, 203, 202), ["a", "b"]);
+  const ordered = () => orderProjectBlocks(projects, projectSessionRanks(projects, status, meta)).map(p => p.projectKey);
+  assert.deepEqual(ordered(), ["8m", "11m", "5h"]);
+  // Within the same displayed minute, a new activity timestamp wins down to the millisecond.
+  meta.set("11m", { ...meta.get("11m")!, lastActivityMs: eightMinutesAgo + 1 });
+  assert.deepEqual(ordered(), ["11m", "8m", "5h"]);
 });
 
-test("Project rank uses the latest input across chat workspaces, including pinned nested chats, with stable ties", () => {
+test("Project rank includes folded descendants, ignores empty workspaces, and keeps exact activity ties stable", () => {
   const agent = (key: string, children: readonly TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
   const emptyWorkspace: TreeNode = { kind: "workspace", key: "empty-workspace", agentKey: null, children: [] };
   const projects = [
@@ -289,13 +293,12 @@ test("Project rank uses the latest input across chat workspaces, including pinne
     { projectKey: "urgent", roots: [agent("urgent-chat")] },
   ];
   const status = new Map<string, AgentStatusEntry>([["urgent-chat", { bucket: "needs_input", activeTurn: false }]]);
-  const workspacePrompts = { "old-chat": 200, parent: 100, "recent-child": 201, "same-time-chat": 201, "urgent-chat": 99 };
-  const agentWorkspace = new Map(Object.keys(workspacePrompts).map((key) => [key, `${key}-ws`]));
-  const meta = new Map<string, NodeMeta>(Object.entries(workspacePrompts)
-    .map(([key, lastPromptMs]) => [`${key}-ws`, { lastActivityMs: 0, lastPromptMs, createdMs: 0 }]));
-  meta.set("empty-workspace", { lastActivityMs: 0, lastPromptMs: 999, createdMs: 0 });
+  const activity = { "old-chat": 200, parent: 100, "recent-child": 201, "same-time-chat": 201, "urgent-chat": 99 };
+  const meta = new Map<string, NodeMeta>(Object.entries(activity)
+    .map(([key, lastActivityMs]) => [key, { lastActivityMs, lastPromptMs: 0, createdMs: 0 }]));
+  meta.set("empty-workspace", { lastActivityMs: 999, lastPromptMs: 999, createdMs: 0 });
   const visible = projects.map((project) => project.projectKey === "recent" ? { ...project, roots: [] } : project);
-  assert.deepEqual(orderProjectBlocks(visible, projectSessionRanks(projects, status, meta, agentWorkspace)).map((p) => p.projectKey), ["urgent", "recent", "same-time", "old"]);
+  assert.deepEqual(orderProjectBlocks(visible, projectSessionRanks(projects, status, meta)).map((p) => p.projectKey), ["urgent", "recent", "same-time", "old"]);
 });
 
 test("Project sorts sibling chats by the time on their own rows, including workspace carriers", () => {
