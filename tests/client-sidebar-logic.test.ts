@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 import { hiddenProjectKey } from "../shared/project-rpc.ts";
-import { displayedOrder, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
+import { displayedOrder, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
 import { loadClient, plain } from "./helpers/client-sandbox.ts";
 import { latestActivityDay } from "../shared/sidebar-logic.ts";
@@ -12,6 +12,24 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 import * as naming from "../client/workspace-naming.ts";
 const source = (file: string) => readFileSync(file, "utf8");
 const keep = (next: string[], previous: string[], hidden: string[]) => plain(keepHiddenSlots(next, previous, new Set(hidden)));
+
+test("empty project filter follows workspace ownership even when no rows are in the project block", () => {
+  // A workspace can live under another project or be displayed only in the pinned section.
+  const blocks = ["empty", "pinned", "nested", "idle", "general"].map((projectKey) => ({ projectKey, roots: [] }));
+  const workspaceProject = new Map([["ws1", "pinned"], ["ws2", "nested"], ["ws3", "idle"]]);
+  const shown = () => filterEmptyProjectBlocks(blocks, workspaceProject, (key) => key === "general").map((b) => b.projectKey);
+  assert.deepEqual(shown(), ["pinned", "nested", "idle", "general"]);
+  workspaceProject.delete("ws1");
+  assert.deepEqual(shown(), ["nested", "idle", "general"]);
+  workspaceProject.set("new-workspace", "empty");
+  assert.deepEqual(shown(), ["empty", "nested", "idle", "general"]);
+});
+
+test("manual project moves only change their priority/host peers' saved slots", () => {
+  const baseline = ["peer-a", "hidden", "other-priority", "other-host", "peer-b"];
+  assert.deepEqual(replaceProjectOrderSlots(baseline, ["peer-b", "peer-a"]), ["peer-b", "hidden", "other-priority", "other-host", "peer-a"]);
+  assert.deepEqual(baseline, ["peer-a", "hidden", "other-priority", "other-host", "peer-b"]);
+});
 
 describe("keepHiddenSlots: reordering the shown projects keeps hidden ones in place", () => {
   test("[a,H,b,c] with b moved first becomes [b,H,a,c]", () => {

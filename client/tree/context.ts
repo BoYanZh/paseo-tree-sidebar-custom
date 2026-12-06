@@ -48,8 +48,8 @@ export const TrailContext = createContext<Trail>(EMPTY_LAST_TRAIL);
 /** The group projects are dragged in; sessions are dragged among their parent's children. */
 export const PROJECTS = "__projects__";
 
-/** The drag group of the projects in one host's section; all projects share one with a single host. */
-export const projectsGroup = (hostId: string | null) => (hostId === null ? PROJECTS : `${PROJECTS}\u0000${hostId}`);
+/** Project headers can be reordered only among their host's peers in the same priority tier. */
+export const projectsGroup = (hostId: string | null, priority: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority])}`;
 
 export const isProjectsGroup = (group: string) => group === PROJECTS || group.startsWith(`${PROJECTS}\u0000`);
 
@@ -183,7 +183,6 @@ export interface Ctx {
   canDragSessions: boolean;
   /** True while project headers show up/down buttons instead of their rows. */
   reordering: boolean;
-  startReorder(): void;
   /** Moves a project one place up (-1) or down (+1). */
   moveProject(key: string, delta: -1 | 1): void;
   /** Each project's place among the projects it can move between (its host's section). */

@@ -211,7 +211,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     worktrees: ["c1", "c2"],
   };
 
-  test("AgentRow owning a worktree exposes clean-up-worktree, descriptor risks, hover needs_input, and consistent pin order", () => {
+  test("AgentRow keeps workspace facts and a stable title height, without changing worktree actions", async (t) => {
     const descriptors = new Map<string, Any>();
     let capturedEffects: Array<() => void> = [];
     const baseReact = createReact();
@@ -236,16 +236,18 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       kind: "worktree",
       indicator: "idle",
       branch: "feat/sub",
+      projectDisplayName: "repo",
+      labels: [],
       diffStat: { additions: 12, deletions: 4 },
     };
 
-    const { AgentRow } = loadClient<Any>("client/tree/session-rows.tsx", [], {
+    const { AgentRow, WorkspaceRow } = loadClient<Any>("client/tree/session-rows.tsx", [], {
       react: customReact,
       modules: {
         "../../shared/project-rpc": projectRpc,
         "@getpaseo/plugin/client": {
           useAgent: (_ref: unknown, sel: (a: Any) => Any) => sel(agentSnap),
-          useWorkspace: (_ref: unknown, sel: (w: Any) => Any) => sel(wsSnap),
+          useWorkspace: (ref: unknown, sel: (w: Any) => Any) => typeof ref === "object" && ref ? sel(wsSnap) : null,
           usePaseo: () => ({}),
           useTranslation: () => ({ t: (k: string) => k }),
         },
@@ -274,16 +276,15 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           WorktreeBar: "WorktreeBar",
           WorktreeBranchText: "WorktreeBranchText",
           WorktreeMark: "WorktreeMark",
-          agentBucket: (_a: Any, pending: boolean) => (pending ? "needs_input" : "done"),
+          agentBucket: (a: Any, pending: boolean) => pending ? "needs_input" : a.status === "running" ? "running" : "done",
           isAgentTurnActive: (s: string) => s === "running",
-          mostUrgent: (...bs: string[]) => (bs.includes("needs_input") ? "needs_input" : "done"),
-          workspaceIndicator: () => "done",
         },
         "../look": {
           worktreeBadge: (info: Any) => (info ? { label: info.branch, folder: "wt-1", detached: false, tone: "linked" } : null),
           worktreeColor: () => "c1",
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
+        "./row-details": { CrossHostBadge: "CrossHostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceRowTrailing: "WorkspaceRowTrailing" },
         "./row": {
           ForeignProjectChip: "ForeignProjectChip",
           PinnedProjectChip: () => null,
@@ -367,6 +368,66 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       (el) => typeName(el) === "PinMark" || typeName(el) === "WorktreeMark",
     ).map(typeName);
     assert.deepEqual(typesAtRest, ["PinMark", "WorktreeMark"]);
+
+    await t.test("a same-workspace agent in Project grouping still shows branch, project and host", () => {
+      const sharedCtx = {
+        ...ctx,
+        settings: { ...settings, grouping: "project", rowLayout: "two-line" },
+        worktrees: storeOf([]),
+      };
+      const sharedRow = AgentRow({ node: { ...node, ownsWorkspace: false }, depth: 0, open: true, away: wsKey, lane: null, runningBadge: null, ctx: sharedCtx });
+      const row = findAll(sharedRow, (el) => el.type === "Row")[0]!;
+      const facts = findAll(row.props.children(false), (el) => el.type === "WorkspaceRowDetails")[0];
+      assert.equal(facts?.props.fields.branch, "feat/sub");
+      assert.equal(facts?.props.fields.project, "repo");
+      assert.equal(facts?.props.fields.reference.hostId, "h1");
+      assert.equal(facts?.props.includeRuntime, false);
+      assert.equal(facts?.props.extra, null);
+    });
+
+    await t.test("a nested remote agent passes its execution and parent hosts to the badge without duplicating the Host detail", () => {
+      const previousParent = agentSnap.parentAgent;
+      Object.assign(agentSnap, { parentAgent: { key: '["devbox","parent"]', hostId: "devbox" } });
+      try {
+        const remoteRow = AgentRow({ node, depth: 1, open: true, away: wsKey, lane: null, runningBadge: null, ctx });
+        const row = findAll(remoteRow, (el) => el.type === "Row")[0];
+        const content = row.props.children(false);
+        const badge = findAll(content, (el) => el.type === "CrossHostBadge")[0];
+        assert.equal(badge?.props.hostId, "h1");
+        assert.equal(badge?.props.parentHostId, "devbox");
+        assert.equal(findAll(content, (el) => el.type === "WorkspaceRowDetails")[0]?.props.hideHost, true);
+      } finally {
+        agentSnap.parentAgent = previousParent;
+      }
+    });
+
+    await t.test("the carrier chat's status mark ignores other running chats in the workspace", () => {
+      const ws = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false };
+      const bucket = () => {
+        const result = WorkspaceRow({ node: ws, depth: 0, open: true, lane: null, runningBadge: null, ctx: statusCtx });
+        const row = findAll(result, (el) => el.type === "Row")[0]!;
+        return findAll(row.props.children(false), (el) => el.type === "StatusMark")[0]?.props.bucket;
+      };
+      Object.assign(wsSnap, { name: "Shared workspace", directory: "/repo-wt-1", indicator: "running" });
+      try {
+        assert.equal(bucket(), "done");
+        agentSnap.status = "running";
+        assert.equal(bucket(), "running");
+      } finally {
+        agentSnap.status = "idle";
+        wsSnap.indicator = "idle";
+      }
+    });
+
+    await t.test("status and hover controls occupy the same title-line height", () => {
+      const titleHeight = (hovered: boolean) => {
+        const titleLine = findAll(rowEl.props.children(hovered), (el) => el.type === "View" && Array.isArray(el.props.children) && el.props.children.some((child: Any) => child?.type === "Text" && textOf(child) === agentSnap.title))[0];
+        return titleLine?.props.style.height;
+      };
+      assert.equal(titleHeight(false), ctx.g.titleLine);
+      assert.equal(titleHeight(true), ctx.g.titleLine);
+    });
   });
 
   test("4. ContextMenuHost renders details header on compact layouts and omits it on desktop popovers", () => {

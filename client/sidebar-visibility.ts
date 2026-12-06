@@ -25,6 +25,16 @@ export function visibleProjectBlocks<B extends { projectKey: string }>(
   });
 }
 
+/** Use workspace ownership, not rendered roots: pins, nesting and folds can move the rows. */
+export function filterEmptyProjectBlocks<B extends { projectKey: string }>(
+  blocks: readonly B[],
+  workspaceProject: ReadonlyMap<string, string>,
+  isChatProject: (key: string) => boolean,
+): B[] {
+  const occupied = new Set(workspaceProject.values());
+  return blocks.filter(({ projectKey }) => occupied.has(projectKey) || isChatProject(projectKey));
+}
+
 /**
  * Keeps hidden projects where they were in the saved order. Reordering only sees the shown
  * projects, so the order built from them (move / placeAt) would push every hidden one to the end.
@@ -55,6 +65,13 @@ export function keepHiddenSlots(next: readonly string[], previous: readonly stri
     }
   }
   return out;
+}
+
+/** Reorder only the given peers, leaving hidden projects, other hosts and other priorities in place. */
+export function replaceProjectOrderSlots(baseline: readonly string[], peers: readonly string[]): string[] {
+  const keys = new Set(peers);
+  let i = 0;
+  return baseline.map((key) => keys.has(key) ? peers[i++] : key);
 }
 
 /** The host an order key names (`projectOrderKey`); null for a key saved before hosts were told apart. */

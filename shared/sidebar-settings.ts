@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { defineSettings } from "@getpaseo/plugin";
+import { hostAppearanceEntrySchema } from "./host-appearance";
+import { rowDisplaySchema } from "./row-display";
 
 export type DensityPreset = "compact" | "standard" | "relaxed";
-/** "two-line": a row's branch, diff and project details move under its title. */
+/** Layout controls where the selected row details appear; quiet keeps them in the hover card. */
 export type RowLayout = "quiet" | "single" | "two-line";
 export type WorktreeBadgeMode = "full" | "icon" | "hidden";
 export type SelectionStyle = "accent-bar" | "accent-fill" | "neutral";
 export type SidebarSortMode = "last_prompt" | "last_activity" | "manual";
+export const SIDEBAR_GROUPINGS = ["status", "project", "host"] as const;
+export type SidebarGrouping = (typeof SIDEBAR_GROUPINGS)[number];
 /** Where quiet top-level sessions fold into an "Older" group: General only, every project, or nowhere. */
 export type OlderSessionsScope = "general" | "all" | "off";
 
@@ -70,21 +74,24 @@ export const HOVER_ACTIONS = ["level-pin", "rename", "ai-retitle", "copy-ref", "
 export type HoverAction = (typeof HOVER_ACTIONS)[number];
 const isHoverAction = (value: unknown): value is HoverAction => (HOVER_ACTIONS as readonly unknown[]).includes(value);
 
-export const sidebarSettingsSchema = z.object({
+const sidebarSettingsValues = z.object({
   // "custom" (before 0.10.0, with its own spacing values) reads as compact; those values are ignored.
   densityPreset: z
     .preprocess((value) => (value === "custom" ? "compact" : value), z.enum(["compact", "standard", "relaxed"]))
     .default("compact"),
-  rowLayout: z.enum(["quiet", "single", "two-line"]).default("quiet"),
+  rowLayout: z.enum(["quiet", "single", "two-line"]).default("two-line"),
+  rowDisplay: rowDisplaySchema.prefault({}),
   worktreeBadgeMode: z.enum(["full", "icon", "hidden"]).default("full"),
   selectionStyle: z.enum(["accent-bar", "accent-fill", "neutral"]).default("accent-bar"),
   boldActiveTitle: z.boolean().default(true),
   keepActiveVisibleWhenCollapsed: z.boolean().default(true),
   defaultCollapseSubagents: z.boolean().default(true),
   sortMode: z.enum(["last_prompt", "last_activity", "manual"]).default("last_prompt"),
-  showHostHeaders: z.boolean().default(false),
+  grouping: z.enum(SIDEBAR_GROUPINGS).default("status"),
+  showEmptyProjects: z.boolean().default(false),
   collapsedHostIds: z.array(z.string()).default([]),
   hostOrder: z.array(z.string()).default([]),
+  hostAppearance: z.record(z.string(), hostAppearanceEntrySchema).default({}),
   showPinnedSection: z.boolean().default(true),
   /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
   showGeneral: z.boolean().default(true),
@@ -100,12 +107,21 @@ export const sidebarSettingsSchema = z.object({
     .default(["level-pin", "rename", "archive"]),
 });
 
+// Before rowDisplay existed, quiet was the default and many saved documents still carry it.
+// Start those layouts with visible details once; a new explicit choice of quiet remains quiet.
+export const sidebarSettingsSchema = z.preprocess((value) => {
+  if (typeof value === "object" && value !== null && "rowLayout" in value && value.rowLayout === "quiet" && !("rowDisplay" in value)) {
+    return { ...value, rowLayout: "two-line" };
+  }
+  return value;
+}, sidebarSettingsValues);
+
 export type SidebarSettings = z.infer<typeof sidebarSettingsSchema>;
 
 export const DEFAULT_SIDEBAR_SETTINGS: SidebarSettings = sidebarSettingsSchema.parse({});
 
-export function isHostSectionExpanded(settings: SidebarSettings, hostId: string): boolean {
-  return !settings.showHostHeaders || !settings.collapsedHostIds.includes(hostId);
+export function isHostSectionExpanded(grouping: SidebarGrouping, collapsedHostIds: readonly string[], hostId: string): boolean {
+  return grouping !== "host" || !collapsedHostIds.includes(hostId);
 }
 
 export function toggleHostSection(settings: SidebarSettings, hostId: string): string[] {
@@ -148,22 +164,24 @@ export interface SidebarGeometry {
   slotX(depth: number): number;
 }
 
-export function computeGeometry(settings: Pick<SidebarSettings, "densityPreset">): SidebarGeometry {
+export function computeGeometry(settings: Pick<SidebarSettings, "densityPreset">, projectRail = true): SidebarGeometry {
   const density = DENSITY_PRESETS[settings.densityPreset] ?? DENSITY_PRESETS.compact;
-  const titleLine = Math.max(18, density.titleFontSize + 6);
+  // The status mark and descendant capsule are 20 px tall in every density.
+  const titleLine = Math.max(20, density.titleFontSize + 6);
   const lineGap = density.rowPaddingY <= 5 ? 2 : 4;
   const x0 = 16;
   const elbowY = density.rowPaddingY + titleLine / 2;
   const maxIndentDepth = density.maxIndentDepth;
   const indentStep = density.indentStep;
+  const railOffset = projectRail ? 0 : indentStep;
 
   const clampedDepth = (depth: number) => Math.max(0, Math.min(depth, maxIndentDepth));
   // Columns: 0 is the project chevron center (x0); c >= 1 aligns under depth c-1's leading slot.
   // Depth is capped at maxIndentDepth, so valid connector columns run 0..maxIndentDepth.
-  const connectorX = (column: number) => x0 + Math.max(0, Math.min(column, maxIndentDepth)) * indentStep;
+  const connectorX = (column: number) => x0 + Math.max(0, Math.min(column, maxIndentDepth)) * indentStep - railOffset;
   // Leading 16px slot at `depth`: its center lands on column `clampedDepth(depth) + 1`,
   // except when already clamped beyond maxIndentDepth where it stays at maxIndentDepth's slot.
-  const slotX = (depth: number) => x0 + (clampedDepth(depth) + 1) * indentStep - 8;
+  const slotX = (depth: number) => x0 + (clampedDepth(depth) + 1) * indentStep - 8 - railOffset;
 
   return {
     titleLine,

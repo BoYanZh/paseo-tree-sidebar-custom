@@ -3,9 +3,16 @@ import { memo, useContext, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgent, useHosts, useProject, useTranslation, useWorkspace, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import { type ProjectTree, type TreeNode, type TreePointer } from "../../shared/tree";
+import type { ProjectTree, TreePointer } from "../../shared/tree";
+import {
+  DEFAULT_HOST_COLOR,
+  DEFAULT_HOST_ICON,
+  HOST_ICON_LUCIDE,
+  hostColorForeground,
+  type ResolvedHostAppearance,
+} from "../../shared/host-appearance";
 import { worktreeKey } from "../../shared/project-rpc";
-import { visibleRootsForProject } from "../../shared/sidebar-logic";
+import { projectSessionRows } from "../../shared/sidebar-logic";
 import { worktreeBadge, type Bucket } from "../look";
 import { ProviderMark, StatusMark, agentBucket } from "../marks";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
@@ -24,7 +31,6 @@ import {
   DragTargetContext,
   type Ctx,
   NO_POINTERS,
-  NO_NODES,
   IDLE_CONTINUES,
   EMPTY_MID_TRAIL,
 } from "./context";
@@ -33,7 +39,7 @@ import { ArchiveButton } from "../archive";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
-export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle, move }: {
+export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle, move, menu, onNewWorkspace, appearance, onEditAppearance }: {
   hostId: string;
   first: boolean;
   ctx: Ctx;
@@ -41,47 +47,135 @@ export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expande
   disabled: boolean;
   onToggle(hostId: string): void;
   move?: { canMoveUp: boolean; canMoveDown: boolean; onMove(hostId: string, direction: -1 | 1): void };
+  menu?: {
+    canMoveUp: boolean;
+    canMoveDown: boolean;
+    onMove(hostId: string, direction: -1 | 1): void;
+    onStartReorder(): void;
+  };
+  onNewWorkspace?: () => void;
+  appearance?: ResolvedHostAppearance;
+  onEditAppearance?: () => void;
 }) {
+  const [hovered, setHovered] = useState(false);
   const { t } = useTranslation(sidebarText);
   const host = useHosts().find((h) => h.serverId === hostId);
   const status = host?.status;
   const label = ctx.hostLabel(hostId) || host?.label || hostId;
   const { p, g } = ctx;
+  const hostFontSize = Math.max(15, g.titleFontSize + 2);
+  const iconName = HOST_ICON_LUCIDE[appearance?.icon ?? DEFAULT_HOST_ICON];
+  const iconColor =
+    hostColorForeground(appearance?.color ?? DEFAULT_HOST_COLOR, p.dark ? "dark" : "light") ??
+    (hovered ? p.foreground : p.muted);
+  const buildMenuItems = (): ContextMenuItem[] => [
+    ...(onNewWorkspace
+      ? [{
+          id: "new-workspace",
+          label: t("newWorkspaceIn", { name: label }),
+          icon: "Plus",
+          onPress: onNewWorkspace,
+        }]
+      : []),
+    ...(onEditAppearance
+      ? [{
+          id: "host-appearance",
+          label: t("customizeHostAppearance"),
+          icon: "Palette",
+          onPress: onEditAppearance,
+        }]
+      : []),
+    ...(menu
+      ? [
+          {
+            id: "move-host-up",
+            label: t("moveUp"),
+            icon: "ArrowUp",
+            separatorBefore: Boolean(onNewWorkspace || onEditAppearance),
+            disabled: !menu.canMoveUp,
+            onPress: () => menu.onMove(hostId, -1),
+          },
+          {
+            id: "move-host-down",
+            label: t("moveDown"),
+            icon: "ArrowDown",
+            disabled: !menu.canMoveDown,
+            onPress: () => menu.onMove(hostId, 1),
+          },
+          {
+            id: "reorder-hosts",
+            label: t("reorderHosts"),
+            icon: "ArrowUpDown",
+            onPress: menu.onStartReorder,
+          },
+        ]
+      : []),
+  ];
+  const hasMenu = !move && (Boolean(menu) || Boolean(onNewWorkspace) || Boolean(onEditAppearance));
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingLeft: 8,
-        paddingRight: 8,
-        marginTop: first ? 6 : g.projectBlockGap,
-        marginBottom: 4,
-        minHeight: 28,
-        opacity: status === "online" ? 1 : 0.6,
-      }}
+    <ContextMenuArea
+      onContextMenu={hasMenu ? (x, y) => ctx.openContextMenu(label, x, y, buildMenuItems()) : undefined}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded, disabled }}
-        disabled={disabled}
-        onPress={() => onToggle(hostId)}
-        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
+      <View
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingLeft: 8,
+          paddingRight: 6,
+          marginTop: first ? 6 : g.projectBlockGap,
+          marginBottom: 4,
+          minHeight: Math.max(32, g.rowMinHeight),
+          borderRadius: 7,
+          backgroundColor: hovered ? p.hover : "transparent",
+          opacity: status === "online" ? 1 : 0.6,
+        }}
       >
-        <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={13} color={p.muted} />
-        <Icon name="Server" size={12} color={p.muted} />
-        <Text numberOfLines={1} selectable={false} style={{ flex: 1, color: p.muted, fontSize: 11, fontWeight: "600", letterSpacing: 0.4 }}>
-          {label}
-        </Text>
-      </Pressable>
-      {move ? (
-        <>
-          <MoveButton up disabled={!move.canMoveUp} onPress={() => move.onMove(hostId, -1)} p={p} label={t("moveHostUp", { host: label })} />
-          <MoveButton up={false} disabled={!move.canMoveDown} onPress={() => move.onMove(hostId, 1)} p={p} label={t("moveHostDown", { host: label })} />
-        </>
-      ) : null}
-    </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ expanded, disabled }}
+          disabled={disabled}
+          onPress={() => onToggle(hostId)}
+          onLongPress={ctx.compact && hasMenu ? () => ctx.openContextMenu(label, 16, 16, buildMenuItems()) : undefined}
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7, minHeight: Math.max(32, g.rowMinHeight) }}
+        >
+          <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={15} color={hovered ? p.foreground : p.muted} />
+          <Icon name={iconName} size={15} color={iconColor} />
+          <Text numberOfLines={1} selectable={false} style={{ flex: 1, color: p.foreground, fontSize: hostFontSize, fontWeight: "700", letterSpacing: 0.2 }}>
+            {label}
+          </Text>
+        </Pressable>
+        {move ? (
+          <>
+            <MoveButton up disabled={!move.canMoveUp} onPress={() => move.onMove(hostId, -1)} p={p} label={t("moveHostUp", { host: label })} />
+            <MoveButton up={false} disabled={!move.canMoveDown} onPress={() => move.onMove(hostId, 1)} p={p} label={t("moveHostDown", { host: label })} />
+          </>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("newWorkspaceIn", { name: label })}
+            accessibilityState={{ disabled: !onNewWorkspace }}
+            disabled={!onNewWorkspace}
+            hitSlop={6}
+            onPress={onNewWorkspace ? ctx.guard(onNewWorkspace) : undefined}
+            style={({ pressed }) => ({
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: onNewWorkspace ? 1 : 0.35,
+              backgroundColor: pressed ? p.pressed : "transparent",
+            })}
+          >
+            <Icon name="Plus" size={15} color={hovered ? p.foreground : p.muted} />
+          </Pressable>
+        )}
+      </View>
+    </ContextMenuArea>
   );
 });
 
@@ -94,21 +188,16 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   const { t } = useTranslation(sidebarText);
   const pointers = !ctx.reordering && open ? (project.pointers ?? NO_POINTERS) : NO_POINTERS;
   const chat = ctx.isChatProject(project.projectKey);
-  // General's empty workspaces are chats never started (each new chat opens one): not worth a row.
-  const idle = !ctx.reordering && open && !chat ? (project.idle ?? NO_NODES) : NO_NODES;
   // Rows moved to the pinned section still belong here: the project is not empty for them.
   const empty = project.roots.length === 0 && (project.pointers?.length ?? 0) === 0 && !project.movedOut;
-  const shownRoots = ctx.reordering
-    ? NO_NODES
-    : visibleRootsForProject(project, open, ctx.activePath, ctx.settings.keepActiveVisibleWhenCollapsed);
-  // One "Inactive" group at the end of the project: sessions quiet for `olderAfterDays` (General
-  // only by default; never the open one or one pinned in its level), then empty workspaces.
-  const isOlder = (node: TreeNode) => {
-    return ctx.isOlderRoot(node.key) && node.key !== ctx.activePath.activeNodeKey && !ctx.activePath.ancestorNodes.has(node.key) && !ctx.isLevelPinned(node.key);
-  };
-  const older = open ? shownRoots.filter(isOlder) : NO_NODES;
-  const visibleRoots = older.length > 0 ? shownRoots.filter((node) => !isOlder(node)) : shownRoots;
-  const inactive = older.length > 0 && idle.length > 0 ? [...older, ...idle] : older.length > 0 ? older : idle;
+  const { roots: visibleRoots, inactive } = projectSessionRows(project, {
+    open,
+    chat,
+    activePath: ctx.activePath,
+    keepActiveVisible: !ctx.reordering && ctx.settings.keepActiveVisibleWhenCollapsed,
+    isOlderRoot: ctx.isOlderRoot,
+    isLevelPinned: ctx.isLevelPinned,
+  });
   // The key the idle-workspaces group used, so a group someone opened stays open.
   const inactiveKey = `idle:${project.projectKey}`;
   const inactiveOpen = ctx.isGroupOpen(inactiveKey);
@@ -524,12 +613,6 @@ export const ProjectRow = memo(function ProjectRow({
       icon: "ArrowDown",
       disabled: index >= last,
       onPress: () => ctx.moveProject(reference.key, 1),
-    },
-    {
-      id: "reorder",
-      label: t("reorder"),
-      icon: "ArrowUpDown",
-      onPress: ctx.startReorder,
     },
     {
       id: "hide",

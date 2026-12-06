@@ -104,6 +104,31 @@ export function visibleRootsForProject(
   );
 }
 
+/** Project rendering and selection share the same split between normal and folded roots. */
+export function projectSessionRows(
+  project: ProjectTree,
+  options: {
+    open: boolean;
+    chat: boolean;
+    activePath: ActivePath;
+    keepActiveVisible: boolean;
+    isOlderRoot(key: string): boolean;
+    isLevelPinned(key: string): boolean;
+  },
+): { roots: readonly TreeNode[]; inactive: readonly TreeNode[] } {
+  const { open, chat, activePath, keepActiveVisible, isOlderRoot, isLevelPinned } = options;
+  const shown = visibleRootsForProject(project, open, activePath, keepActiveVisible);
+  if (!open) return { roots: shown, inactive: [] };
+  const roots: TreeNode[] = [];
+  const inactive: TreeNode[] = [];
+  for (const node of shown) {
+    const older = isOlderRoot(node.key) && node.key !== activePath.activeNodeKey && !activePath.ancestorNodes.has(node.key) && !isLevelPinned(node.key);
+    (older ? inactive : roots).push(node);
+  }
+  if (!chat && project.idle) inactive.push(...project.idle);
+  return { roots, inactive };
+}
+
 /**
  * When a node is open, all its children show.
  * When collapsed, only child subtrees on the active path show (if keepActiveVisible is enabled).

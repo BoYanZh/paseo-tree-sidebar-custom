@@ -4,7 +4,7 @@ import type { WorktreeInfo } from "./project-rpc";
 
 export type SidebarBucket = "needs_input" | "failed" | "running" | "attention" | "done";
 
-/** States worth surfacing on a folded row, most urgent first. Mirrors `URGENT` in `client/marks.tsx`. */
+/** States used when aggregating project and descendant urgency, most urgent first. */
 export const URGENT_BUCKETS: readonly SidebarBucket[] = [
   "needs_input",
   "failed",
@@ -122,24 +122,24 @@ export function computeDescendantSummaries(
 }
 
 /**
- * Single O(P) pass computing each project's `{ index, last }` position within its host section.
+ * Single O(P) pass computing each project's `{ index, last }` position among its reorder peers.
  */
 export function computeProjectIndex(
   blocks: readonly { readonly projectKey: string }[],
-  hostOf: (projectKey: string) => string | null,
+  groupOf: (projectKey: string) => string | null,
 ): ReadonlyMap<string, { index: number; last: number }> {
-  const byHost = new Map<string | null, string[]>();
+  const groups = new Map<string | null, string[]>();
   for (const block of blocks) {
-    const host = hostOf(block.projectKey);
-    let list = byHost.get(host);
+    const group = groupOf(block.projectKey);
+    let list = groups.get(group);
     if (!list) {
       list = [];
-      byHost.set(host, list);
+      groups.set(group, list);
     }
     list.push(block.projectKey);
   }
   const map = new Map<string, { index: number; last: number }>();
-  for (const keys of byHost.values()) {
+  for (const keys of groups.values()) {
     const last = keys.length - 1;
     for (let index = 0; index < keys.length; index += 1) {
       map.set(keys[index]!, { index, last });

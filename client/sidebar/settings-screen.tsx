@@ -12,17 +12,20 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import {
   HOVER_ACTIONS,
+  SIDEBAR_GROUPINGS,
   effectiveOlderScope,
   SIDEBAR_LIMITS,
   type DensityPreset,
   type OlderSessionsScope,
   type RowLayout,
   type SelectionStyle,
+  type SidebarGrouping,
   type SidebarSortMode,
   type WorktreeBadgeMode,
 } from "../../shared/sidebar-settings";
 import { palette, type Palette } from "../look";
 import { extText } from "./ext-strings";
+import { rowDisplayText } from "./row-display-strings";
 import { LivePreview } from "./live-preview";
 import { useSidebarSettingsValues } from "./use-sidebar-prefs";
 
@@ -97,6 +100,7 @@ function Stepper({
 export function SidebarSettingsScreen(props: PluginSurfaceProps) {
   const p = palette(props.theme.colors);
   const { t } = useTranslation(extText);
+  const { t: td } = useTranslation(rowDisplayText);
   const { settings, saving, ready, patch, reset } = useSidebarSettingsValues();
   const olderScope = effectiveOlderScope(settings);
   const disabled = !ready || saving;
@@ -208,12 +212,19 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 disabled={disabled}
                 onValueChange={(v) => { void patch("defaultCollapseSubagents", v); }}
               />
-              <SettingsSwitch
-                label={t("showHostHeaders")}
-                hint={t("showHostHeadersHint")}
-                value={settings.showHostHeaders}
+              <SettingsSelect<SidebarGrouping>
+                label={td("grouping")}
+                value={settings.grouping}
                 disabled={disabled}
-                onValueChange={(v) => { void patch("showHostHeaders", v); }}
+                options={SIDEBAR_GROUPINGS.map((value) => ({ value, label: td(value) }))}
+                onValueChange={(value) => { void patch("grouping", value); }}
+              />
+              <SettingsSwitch
+                label={t("showEmptyProjects")}
+                hint={t("showEmptyProjectsHint")}
+                value={settings.showEmptyProjects}
+                disabled={disabled}
+                onValueChange={(value) => { void patch("showEmptyProjects", value); }}
               />
               <SettingsSwitch
                 label={t("showPinnedSection")}

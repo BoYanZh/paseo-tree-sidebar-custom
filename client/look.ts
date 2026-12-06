@@ -69,6 +69,7 @@ export function worktreeBadge(info: WorktreeInfo | null | undefined): WorktreeBa
 type Colors = PluginSidebarViewProps["theme"]["colors"];
 
 export interface Palette {
+  dark: boolean;
   background: string;
   foreground: string;
   muted: string;
@@ -135,6 +136,7 @@ export function palette(c: Colors): Palette {
   const dot = dark ? DOT.dark : DOT.light;
   const accent = c.accent || dot.running;
   return {
+    dark,
     background: c.surface0,
     foreground: c.foreground,
     muted: c.foregroundMuted,

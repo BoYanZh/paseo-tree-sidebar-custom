@@ -152,15 +152,6 @@ export function ReorderBar({ onDone, onReset, canReset, p, kind = "projects" }: 
   );
 }
 
-export function ReorderHostsButton({ onPress, p }: { onPress(): void; p: Palette }) {
-  const { t } = useTranslation(sidebarText);
-  return (
-    <View style={{ alignItems: "flex-end" }}>
-      <BarButton label={t("reorderHosts")} onPress={onPress} p={p} />
-    </View>
-  );
-}
-
 function BarButton({ label, onPress, p, primary }: { label: string; onPress(): void; p: Palette; primary?: boolean }) {
   return (
     <Pressable

@@ -7,11 +7,12 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Bucket, type Palette } from "../look";
 import { ProviderMark, StatusMark } from "../marks";
-import { HOVER_ICON, SUB_LINE, SubLine } from "../tree/row";
-import { shortCount } from "../../shared/sidebar-logic";
+import { HOVER_ICON } from "../tree/row";
+import { RowFacts, WorkspaceTrailing } from "../tree/row-details";
 import { chatText } from "../chat-strings";
 import { sidebarText } from "../sidebar-strings";
 import { extText } from "./ext-strings";
+import { rowDisplayText } from "./row-display-strings";
 
 interface Capsule {
   readonly busy?: number;
@@ -37,6 +38,7 @@ interface PreviewRow {
   readonly topPin?: boolean;
   readonly chip?: string;
   readonly detail?: string;
+  readonly sample?: boolean;
   readonly diff?: { readonly additions: number; readonly deletions: number };
 }
 
@@ -44,7 +46,10 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
   const { t } = useTranslation(extText);
   const { t: ts } = useTranslation(sidebarText);
   const { t: tc } = useTranslation(chatText);
-  const g = computeGeometry(settings);
+  const { t: td } = useTranslation(rowDisplayText);
+  const projectSections = settings.grouping === "project";
+  const g = computeGeometry(settings, projectSections);
+  const pinGeometry = computeGeometry(settings, false);
   const folded = settings.defaultCollapseSubagents;
 
   const pinned: PreviewRow[] = settings.showPinnedSection
@@ -57,6 +62,8 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       label: t("previewParent"),
       provider: "claude",
       status: "running",
+      chip: t("previewProject"),
+      sample: true,
       diff: { additions: 142, deletions: 38 },
       capsule: { busy: 1, total: settings.showRunningItems ? 3 : 2, open: true },
     },
@@ -90,6 +97,15 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       : []),
   ];
 
+  const renderRows = (rows: PreviewRow[]) => rows.map((row) => <PreviewRowView key={row.key} row={row} settings={settings} g={g} p={p} />);
+  const hostSections = settings.grouping === "host";
+  // The same three sample trees: move each root with its descendants, not individual rows.
+  const byStatus: { key: "needsInput" | "running" | "done"; rows: PreviewRow[] }[] = [
+    { key: "needsInput", rows: project.filter((row) => row.key.startsWith("folded")) },
+    { key: "running", rows: project.filter((row) => ["parent", "active", "deep", "shell"].includes(row.key)) },
+    { key: "done", rows: [...project.filter((row) => row.key === "hover"), ...(settings.showGeneral ? general.slice(0, 1) : [])] },
+  ];
+
   return (
     <View
       style={{
@@ -101,32 +117,38 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       }}
     >
       <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600", marginBottom: 6 }}>{t("previewHeading")}</Text>
+      {hostSections ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingLeft: 8, paddingRight: 6, marginBottom: 4 }}>
+          <Icon name="Server" size={15} color={p.muted} />
+          <Text style={{ flex: 1, color: p.foreground, fontSize: Math.max(15, g.titleFontSize + 2), fontWeight: "700", letterSpacing: 0.2 }}>{t("previewHost")}</Text>
+          <Icon name="Plus" size={15} color={p.muted} />
+        </View>
+      ) : null}
       {pinned.length > 0 ? (
         <View style={{ paddingBottom: 6, marginBottom: Math.max(4, g.projectBlockGap - 2), borderBottomWidth: 1, borderBottomColor: p.guide }}>
           {pinned.map((row) => (
-            <PreviewRowView key={row.key} row={row} settings={settings} g={g} p={p} guides={false} />
+            <PreviewRowView key={row.key} row={row} settings={settings} g={pinGeometry} p={p} guides={false} />
           ))}
         </View>
       ) : null}
-      {settings.showHostHeaders ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 8, marginBottom: 4 }}>
-          <Icon name="Server" size={12} color={p.muted} />
-          <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600", letterSpacing: 0.4 }}>{t("previewHost")}</Text>
-        </View>
-      ) : null}
-      <ProjectHeader label={t("previewProject")} g={g} p={p} />
-      {project.map((row) => (
-        <PreviewRowView key={row.key} row={row} settings={settings} g={g} p={p} />
-      ))}
-      {settings.showGeneral ? (
+      {projectSections ? (
         <>
-          <View style={{ height: g.projectBlockGap }} />
-          <ProjectHeader label={tc("title")} g={g} p={p} />
-          {general.map((row) => (
-            <PreviewRowView key={row.key} row={row} settings={settings} g={g} p={p} />
-          ))}
+          <ProjectHeader label={t("previewProject")} g={g} p={p} />
+          {renderRows(project)}
+          {settings.showGeneral ? (
+            <>
+              <View style={{ height: g.projectBlockGap }} />
+              <ProjectHeader label={tc("title")} g={g} p={p} />
+              {renderRows(general)}
+            </>
+          ) : null}
         </>
-      ) : null}
+      ) : hostSections ? renderRows(byStatus.flatMap((group) => group.rows)) : byStatus.map(({ key, rows }, i) => (
+        <View key={key}>
+          <Text style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginTop: i === 0 ? 2 : 10, marginBottom: 3, paddingHorizontal: 8 }}>{td(key)}</Text>
+          {renderRows(rows)}
+        </View>
+      ))}
     </View>
   );
 }
@@ -169,13 +191,14 @@ function PreviewRowView({
   const sel = selectionColors(p, settings.selectionStyle);
   const active = row.active === true;
   const showBorder = active && sel.borderColor !== "transparent";
-  // Pinned rows sit one step left, as in the tree: no project rail above them.
-  const left = guides ? g.slotX(row.depth) : g.slotX(row.depth) - g.indentStep;
+  const firstGuide = settings.grouping === "project" ? 0 : 1;
+  const left = g.slotX(row.depth);
   const title = (
     <Text
       numberOfLines={1}
       style={{
-        flexShrink: 1,
+        flex: 1,
+        minWidth: 0,
         color: row.muted ? p.muted : p.foreground,
         fontSize: row.muted ? g.titleFontSize - 1 : g.titleFontSize,
         lineHeight: g.titleLine,
@@ -187,21 +210,20 @@ function PreviewRowView({
       {row.detail ? <Text style={{ fontSize: 11 }}> · {row.detail}</Text> : null}
     </Text>
   );
-  const chip = row.chip ? (
-    <Text numberOfLines={1} style={{ color: p.muted, fontSize: 11 }}>
-      {row.chip}
-    </Text>
-  ) : null;
   const layout = row.provider === undefined ? "single" : settings.rowLayout;
-  const badge = row.badge && settings.worktreeBadgeMode !== "hidden" ? <WorktreeBadge mode={settings.worktreeBadgeMode} p={p} /> : null;
-  const diff = row.diff ? (
-    <Text
-      numberOfLines={1}
-      style={{ flexShrink: 0, fontSize: 11, lineHeight: layout === "two-line" ? SUB_LINE : g.titleLine, fontVariant: ["tabular-nums"] }}
-    >
-      <Text style={{ color: p.success }}>+{layout === "two-line" ? shortCount(row.diff.additions) : row.diff.additions}</Text>
-      <Text style={{ color: p.danger }}> -{layout === "two-line" ? shortCount(row.diff.deletions) : row.diff.deletions}</Text>
-    </Text>
+  const iconBadge = row.badge && settings.worktreeBadgeMode === "icon" ? <WorktreeBadge mode="icon" p={p} /> : null;
+  const fullBadge = row.badge && settings.worktreeBadgeMode === "full" ? <WorktreeBadge mode="full" p={p} /> : null;
+  const facts = row.provider && layout !== "quiet" ? (
+    <RowFacts
+      settings={settings} p={p}
+      fields={{ hostId: "preview", branch: row.badge ? "feat/ui" : row.sample ? "main" : null, project: row.chip ?? null, labels: row.sample ? ["frontend"] : [] }}
+      host={row.sample ? "LAPTOP" : null}
+      worktree={fullBadge}
+      details={row.sample ? { changeRequest: { number: 42, url: "", state: "open" }, checks: "passed", service: { name: "web", unhealthy: false }, activityAt: null } : undefined}
+    />
+  ) : null;
+  const trailing = row.provider && layout !== "quiet" ? (
+    <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
   const pins =
     row.topPin || row.levelPin ? (
@@ -217,16 +239,6 @@ function PreviewRowView({
     </>
   );
   const end = row.hovered ? <HoverButtons settings={settings} g={g} p={p} /> : marks;
-  // Two lines: the branch as quiet text, no folder, as in the tree.
-  const branchText =
-    row.badge && settings.worktreeBadgeMode === "full" ? (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Icon name="FolderGit2" size={11} color={p.worktrees[0]} />
-        <Text numberOfLines={1} style={{ color: p.muted, fontSize: 11.5, lineHeight: SUB_LINE }}>
-          feat/ui
-        </Text>
-      </View>
-    ) : null;
   return (
     <View
       style={{
@@ -237,7 +249,7 @@ function PreviewRowView({
         marginBottom: g.rowGap,
         borderRadius: 7,
         flexDirection: "row",
-        alignItems: layout === "two-line" ? "flex-start" : "center",
+        alignItems: "flex-start",
         gap: 7,
         borderWidth: showBorder ? 1 : 0,
         borderColor: showBorder ? sel.borderColor : "transparent",
@@ -248,12 +260,10 @@ function PreviewRowView({
         <View style={{ position: "absolute", left: 2, top: 4, bottom: 4, width: 3, borderRadius: 2, backgroundColor: sel.barColor }} />
       ) : null}
       {guides
-        ? Array.from({ length: row.depth + 1 }, (_, column) => (
-            <View
-              key={column}
-              style={{ position: "absolute", left: g.connectorX(column) - 0.5, top: -2, bottom: -2, width: 1, backgroundColor: p.guide }}
-            />
-          ))
+        ? Array.from({ length: row.depth + 1 - firstGuide }, (_, i) => {
+            const column = i + firstGuide;
+            return <View key={column} style={{ position: "absolute", left: g.connectorX(column) - 0.5, top: -2, bottom: -2, width: 1, backgroundColor: p.guide }} />;
+          })
         : null}
       {row.provider ? (
         <ProviderMark provider={row.provider} p={p} />
@@ -262,52 +272,17 @@ function PreviewRowView({
           <Icon name={row.icon ?? "Dot"} size={13} color={p.muted} />
         </View>
       )}
-      {layout === "single" ? (
-        <>
-          {title}
-          {chip}
-          <View style={{ flex: 1 }} />
-          {badge}
-          {diff}
-          {row.hovered ? (
-            <HoverButtons settings={settings} g={g} p={p} />
-          ) : (
-            <>
-              {pins}
-              {marks}
-            </>
-          )}
-        </>
-      ) : layout === "quiet" ? (
-        // Minimal: title, pins and status; the rest waits in the card the tree opens on hover.
-        <>
+      <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
           {title}
           {row.hovered ? null : pins}
-          <View style={{ flex: 1 }} />
+          {layout !== "quiet" ? iconBadge : null}
+          {layout === "single" ? facts : null}
+          {trailing}
           {end}
-        </>
-      ) : (
-        <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-            {title}
-            {row.hovered ? null : pins}
-            {settings.worktreeBadgeMode === "icon" ? badge : null}
-            <View style={{ flex: 1 }} />
-            {end}
-          </View>
-          {chip || diff || branchText ? (
-            <SubLine
-              left={
-                <>
-                  {chip}
-                  {branchText}
-                </>
-              }
-              right={diff}
-            />
-          ) : null}
         </View>
-      )}
+        {layout === "two-line" ? facts : null}
+      </View>
     </View>
   );
 }

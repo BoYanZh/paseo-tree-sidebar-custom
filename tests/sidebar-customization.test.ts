@@ -23,6 +23,7 @@ import {
 import {
   computeActivePath,
   countAllDescendants,
+  projectSessionRows,
   sortTreeNodesByMode,
   visibleChildrenForNode,
   visibleRootsForProject,
@@ -33,31 +34,41 @@ import { createSidebarStateStore } from "../server/sidebar-state.ts";
 import { palette, selectionColors, withAlpha } from "../client/look.ts";
 
 test("host sections remember independent folds by host ID", () => {
-  const initial = sidebarSettingsSchema.parse({ showHostHeaders: true });
-  assert.equal(isHostSectionExpanded(initial, "first"), true);
+  const initial = sidebarSettingsSchema.parse({ grouping: "host" });
+  const expanded = (settings: typeof initial, hostId: string) => isHostSectionExpanded(settings.grouping, settings.collapsedHostIds, hostId);
+  assert.equal(expanded(initial, "first"), true);
   const firstClosed = patchSidebarSetting(initial, "collapsedHostIds", toggleHostSection(initial, "first"));
   const bothClosed = patchSidebarSetting(firstClosed, "collapsedHostIds", toggleHostSection(firstClosed, "second"));
   const reloaded = sidebarSettingsSchema.parse(JSON.parse(JSON.stringify(bothClosed)));
-  assert.equal(isHostSectionExpanded(reloaded, "first"), false);
-  assert.equal(isHostSectionExpanded(reloaded, "second"), false);
+  assert.equal(reloaded.grouping, "host");
+  assert.equal(expanded(reloaded, "first"), false);
+  assert.equal(expanded(reloaded, "second"), false);
   const firstReopened = patchSidebarSetting(reloaded, "collapsedHostIds", toggleHostSection(reloaded, "first"));
-  assert.equal(isHostSectionExpanded(firstReopened, "first"), true);
-  assert.equal(isHostSectionExpanded(firstReopened, "second"), false);
-  assert.equal(isHostSectionExpanded({ ...firstReopened, showHostHeaders: false }, "second"), true);
+  assert.equal(expanded(firstReopened, "first"), true);
+  assert.equal(expanded(firstReopened, "second"), false);
+  for (const grouping of ["status", "project"] as const) {
+    const switched = patchSidebarSetting(firstReopened, "grouping", grouping);
+    assert.equal(expanded(switched, "second"), true);
+    assert.equal(expanded(patchSidebarSetting(switched, "grouping", "host"), "second"), false);
+  }
 });
 
 test("sidebar settings: spacing comes from the density preset, and geometry clamps depth", () => {
   const defaults = sidebarSettingsSchema.parse({});
   assert.equal(defaults.densityPreset, "compact");
-  assert.equal(defaults.rowLayout, "quiet");
+  assert.equal(defaults.rowLayout, "two-line");
   assert.equal(patchSidebarSetting(defaults, "rowLayout", "single").rowLayout, "single");
   assert.equal(patchSidebarSetting(defaults, "rowLayout", "two-line").rowLayout, "two-line");
   assert.throws(() => sidebarSettingsSchema.parse({ rowLayout: "three-line" }));
   assert.equal(defaults.selectionStyle, "accent-bar");
-  assert.equal(defaults.showHostHeaders, false);
-  // Legacy keys are ignored safely on parse.
+  assert.equal(defaults.grouping, "status");
+  assert.equal(sidebarSettingsSchema.parse({ grouping: "project" }).showEmptyProjects, false);
+  assert.equal(patchSidebarSetting(defaults, "showEmptyProjects", true).showEmptyProjects, true);
+  assert.throws(() => sidebarSettingsSchema.parse({ grouping: "workspace" }));
+  // Legacy keys no longer used by the view are ignored safely on parse.
   const parsedLegacy = sidebarSettingsSchema.parse({ showSearchBar: true, showHostHeaders: true });
-  assert.equal(parsedLegacy.showHostHeaders, true);
+  assert.equal(parsedLegacy.grouping, "status");
+  assert.equal("showHostHeaders" in parsedLegacy, false);
   assert.equal("showSearchBar" in parsedLegacy, false);
   // Saved before 0.10.0: "custom" with its own spacing values reads as compact, the values dropped.
   const custom = sidebarSettingsSchema.parse({ densityPreset: "custom", indentStep: 18, rowMinHeight: 40 });
@@ -175,6 +186,19 @@ test("active path preservation reveals only active branch through collapsed proj
   // Turning off keepActiveVisible hides everything when collapsed.
   assert.deepEqual(visibleRootsForProject(sampleTree[0], false, active, false), []);
   assert.equal(countAllDescendants(sampleTree[0].roots[0]), 3);
+});
+
+test("Project grouping keeps the active branch and puts older/empty roots in Inactive", () => {
+  const activePath = computeActivePath(sampleTree, "ws:1", "ag:1a1");
+  const idle: TreeNode = { kind: "workspace", key: "ws:idle", agentKey: null, children: [] };
+  const project = { ...sampleTree[0], idle: [idle] };
+  const options = { open: true, chat: false, activePath, keepActiveVisible: true, isOlderRoot: () => true, isLevelPinned: () => false };
+  const open = projectSessionRows(project, options);
+  assert.deepEqual(open.roots, [project.roots[0]]);
+  assert.deepEqual(open.inactive, [project.roots[1], idle]);
+  assert.equal(open.roots[0].children, project.roots[0].children);
+  assert.deepEqual(projectSessionRows(project, { ...options, open: false }), { roots: [project.roots[0]], inactive: [] });
+  assert.deepEqual(projectSessionRows(project, { ...options, chat: true }).inactive, [project.roots[1]]);
 });
 
 test("last_prompt vs last_activity vs manual sorting", () => {

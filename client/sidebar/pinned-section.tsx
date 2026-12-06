@@ -15,12 +15,12 @@ import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { SidebarGeometry, SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Palette } from "../look";
-import { ProviderMark, StatusMark, agentBucket, isAgentTurnActive, mostUrgent, workspaceIndicator } from "../marks";
+import { ProviderMark, StatusMark, agentBucket } from "../marks";
 import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
-import { SUB_LINE } from "../tree/row";
+import { WorkspaceRowDetails, WorkspaceRowTrailing } from "../tree/row-details";
 
 const NEVER = () => false;
 
@@ -54,7 +54,7 @@ export const PinnedSection = memo(function PinnedSection({
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
   isHostVisible(hostId: string): boolean;
-  hostId: string;
+  hostId?: string;
 }) {
   const show = settings.showPinnedSection;
   const wherePinnedWorkspace = useCallback(
@@ -62,7 +62,7 @@ export const PinnedSection = memo(function PinnedSection({
     [isHostVisible],
   );
   const pinnedRefs = useWorkspaces({
-    hosts: [hostId],
+    hosts: hostId ? [hostId] : undefined,
     where: show ? wherePinnedWorkspace : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
@@ -72,7 +72,7 @@ export const PinnedSection = memo(function PinnedSection({
     (a: PluginAgentSnapshot) => !a.background && isHostVisible(a.ref.hostId) && pinOrder.has(a.ref.key),
     [isHostVisible, pinOrder],
   );
-  const pinnedAgents = [...useAgents({ hosts: [hostId], where: show ? wherePinnedAgent : NEVER })].sort(
+  const pinnedAgents = [...useAgents({ hosts: hostId ? [hostId] : undefined, where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
   );
   const pinnedAgentKeys = new Set(pinnedAgents.map((ref) => ref.key));
@@ -185,14 +185,16 @@ const PinnedRow = memo(function PinnedRow({
     customTitle: w.title,
     pinned: w.pinnedAt !== null,
     projectName: w.projectDisplayName,
+    labels: w.labels,
+    branch: w.branch,
+    additions: w.diffStat?.additions ?? null,
+    deletions: w.diffStat?.deletions ?? null,
     directory: w.directory,
-    indicator: w.indicator,
   }));
 
   const rootAgent = useAgent(rootRef ?? reference.key, (a) => ({
     provider: a.provider,
     title: a.title,
-    activeTurn: isAgentTurnActive(a.status),
     bucket: agentBucket(a, hasPendingPermission(a.ref)),
   }));
 
@@ -211,9 +213,13 @@ const PinnedRow = memo(function PinnedRow({
       ? activeAgent === rootRef.key
       : inWorkspace
     : inWorkspace && !activeAgent;
-  const bucket = mostUrgent(workspaceIndicator(ws.indicator, rootAgent?.bucket), rootAgent?.bucket === "needs_input" ? "needs_input" : null);
+  const bucket = rootAgent?.bucket ?? "done";
   const sel = selectionColors(p, settings.selectionStyle);
   const layout = settings.rowLayout;
+  const facts = layout === "quiet" ? null : <WorkspaceRowDetails
+    settings={settings} p={p} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
+  />;
+  const diff = ws.additions === null || ws.deletions === null ? null : { additions: ws.additions, deletions: ws.deletions };
   const mark =
     rootRef && rootAgent?.provider ? (
       <ProviderMark provider={rootAgent.provider} p={p} />
@@ -353,19 +359,12 @@ const PinnedRow = memo(function PinnedRow({
                 {label}
               </Text>
             </View>
-            {ws.projectName && layout === "single" ? (
-              <Text numberOfLines={1} style={{ maxWidth: 84, color: p.muted, fontSize: 11, opacity: 0.78 }}>
-                {ws.projectName}
-              </Text>
-            ) : null}
+            {layout === "single" ? facts : null}
+            <WorkspaceRowTrailing settings={settings} p={p} reference={reference} diff={diff} />
             <Icon name="Pin" size={11} color={p.muted} />
             <StatusMark bucket={bucket} p={p} />
           </View>
-          {ws.projectName && layout === "two-line" ? (
-            <Text numberOfLines={1} style={{ color: p.muted, fontSize: 11, lineHeight: SUB_LINE, opacity: 0.78 }}>
-              {ws.projectName}
-            </Text>
-          ) : null}
+          {layout === "two-line" ? facts : null}
         </View>
       </Pressable>
       {details.anchor ? (

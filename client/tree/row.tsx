@@ -39,21 +39,11 @@ export function ForeignProjectChip({ projectKey, ctx }: { projectKey: string; ct
   );
 }
 
-/** The project a pinned leaf row names (see `PinnedProjectChip`); undefined elsewhere. */
+/** The project a pinned leaf row names; undefined elsewhere. */
 export function pinnedProject(node: TreeNode, depth: number, ctx: Ctx): string | undefined {
   if (!ctx.pinnedScope || depth > 0 || node.children.length > 0) return undefined;
   const workspace = node.kind === "workspace" ? node.key : ctx.agentWorkspace.get(node.key);
   return workspace ? ctx.workspaceProject.get(workspace) : undefined;
-}
-
-/** In the pinned section a leaf row names its project, as a row there stands outside its project. */
-export function PinnedProjectChip({ node, depth, ctx }: { node: TreeNode; depth: number; ctx: Ctx }) {
-  const project = pinnedProject(node, depth, ctx);
-  return project ? (
-    <View style={{ height: ctx.g.titleLine, justifyContent: "center", maxWidth: 84 }}>
-      <ForeignProjectChip projectKey={project} ctx={ctx} />
-    </View>
-  ) : null;
 }
 
 /**
@@ -125,8 +115,9 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
   const color = ctx.p.guide;
   const { g } = ctx;
   const own = g.clampedDepth(continues.length);
-  // Top-level rows sit directly under a host header (or in the pinned section) with no project rail above them.
-  if (continues.length === 0) return null;
+  // Only Project grouping has a rail above its root rows; pinned copies never do.
+  const projectRail = ctx.settings.grouping === "project" && !ctx.pinnedScope;
+  if (continues.length === 0 && !projectRail) return null;
   const x = (column: number) => g.connectorX(column) - 0.5;
   // The elbow reaches to just short of the row's leading slot.
   const tick = Math.max(4, g.slotX(own) - g.connectorX(own) - 2);
@@ -517,21 +508,7 @@ export function PinMark({ global, level, ctx }: { global: boolean; level: boolea
   );
 }
 
-/**
- * A two-line row's second line, drawn only when the row has something for it: where the row works
- * (project, branch) on the left in quiet text, what it holds (terminals, diff) on the right, under
- * the status mark. The right part is short and never cut; a long branch gives way.
- */
-export function SubLine({ left, right }: { left: ReactNode; right: ReactNode }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, height: SUB_LINE }}>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, overflow: "hidden" }}>{left}</View>
-      <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>{right}</View>
-    </View>
-  );
-}
-
-/** The height of a two-line row's second line. */
+/** The height of a compact detail line. */
 export const SUB_LINE = 16;
 
 export function titleStyle(ctx: Ctx, emphasized: boolean, active = false) {

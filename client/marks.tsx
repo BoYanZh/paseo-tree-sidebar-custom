@@ -126,16 +126,6 @@ export function agentBucket(
   return "done";
 }
 
-/**
- * Paseo's workspace indicator with its "attention" kept only when the row's own agent is unread:
- * Paseo also raises it for a finished sub-agent there, which `agentBucket` leaves quiet. Unread
- * rows further down still show through the folded row's own summary.
- */
-export function workspaceIndicator(indicator: Bucket | null | undefined, rootBucket: Bucket | null | undefined): Bucket | null {
-  if (indicator === "attention") return rootBucket === "attention" ? "attention" : null;
-  return indicator ?? null;
-}
-
 /** The provider's own mark, as on Paseo's agent tabs; a generic bot for unknown providers. */
 export function ProviderMark({ provider, p }: { provider: string; p: Palette }) {
   const mark = providerMark(provider);
@@ -152,15 +142,6 @@ export function ProviderMark({ provider, p }: { provider: string; p: Palette }) 
       )}
     </View>
   );
-}
-
-/** States worth surfacing on a folded row, most urgent first. "done" is never surfaced. */
-export const URGENT: readonly Bucket[] = ["needs_input", "failed", "running", "attention"];
-
-/** The most urgent of several states; "done" when none is urgent. */
-export function mostUrgent(...buckets: readonly (Bucket | null | undefined)[]): Bucket {
-  for (const level of URGENT) if (buckets.includes(level)) return level;
-  return "done";
 }
 
 // ── Worktree badge ─────────────────────────────────────────────────────
@@ -225,28 +206,6 @@ export function WorktreeBadge({ info, spec, p }: { info: GitWorktree; spec: Work
           {spec.folder}
         </Text>
       ) : null}
-    </View>
-  );
-}
-
-/** The badge as quiet text for a two-line row's second line: the icon in the worktree's color, the branch in muted text, no folder. */
-export function WorktreeBranchText({ info, spec, p }: { info: GitWorktree; spec: WorktreeBadgeSpec; p: Palette }) {
-  const { t } = useTranslation(sidebarText);
-  const linked = spec.tone === "linked";
-  const branch = spec.detached ? t("worktreeDetached", { head: spec.label }) : spec.label;
-  const label = spec.folder ? t("worktreeLinked", { folder: spec.folder, branch }) : t("worktreeMain", { branch });
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${label}. ${t("worktreePath", { path: info.worktreePath })}`}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}
-    >
-      <View style={{ flexShrink: 0 }}>
-        <Icon name={linked ? "FolderGit2" : "GitBranch"} size={11} color={linked ? worktreeColor(p, info.worktreePath) : p.muted} />
-      </View>
-      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: p.muted, fontSize: 11.5, lineHeight: 16 }}>
-        {branch}
-      </Text>
     </View>
   );
 }
