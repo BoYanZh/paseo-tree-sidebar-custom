@@ -387,9 +387,7 @@ export function RowCapsule({
 }
 
 export const HOVER_ICON: Record<HoverAction, string> = {
-  "level-pin": "Pin",
   shortcut: "Bookmark",
-  rename: "Pencil",
   "ai-retitle": "Sparkles",
   "copy-ref": "Copy",
   "copy-path": "Folder",
@@ -399,7 +397,7 @@ export const HOVER_ICON: Record<HoverAction, string> = {
 /**
  * The row's hover buttons: the actions of its own menu that the settings turn on, so a button does
  * exactly what the menu item does and is left out where the menu leaves it out or disables it.
- * Existing pins and bookmarks always become removal buttons, even when hover actions are off.
+ * Existing bookmarks still offer removal even when hover actions are off.
  */
 export function HoverActions({ items, ctx }: { items: readonly ContextMenuItem[]; ctx: Ctx }) {
   const enabled = new Set<string>(ctx.settings.hoverActions);
@@ -409,15 +407,13 @@ export function HoverActions({ items, ctx }: { items: readonly ContextMenuItem[]
       {HOVER_ACTIONS.map((id) => {
         const item = byId.get(id);
         if (!item || item.disabled || !item.icon) return null;
-        const levelPinned = item.id === "level-pin" && item.icon === "PinOff";
-        const bookmarked = item.id === "shortcut" && item.icon === "BookmarkMinus";
-        if (!enabled.has(item.id) && !levelPinned && !bookmarked) return null;
+        const bookmarked = id === "shortcut" && item.icon === "BookmarkMinus";
+        if (!enabled.has(id) && !bookmarked) return null;
         return (
           <HoverButton
-            key={item.id}
+            key={id}
             icon={HOVER_ICON[id]}
-            hoverIcon={levelPinned || bookmarked ? item.icon : undefined}
-            color={levelPinned ? ctx.p.accent : undefined}
+            hoverIcon={bookmarked ? item.icon : undefined}
             label={item.label}
             onPress={ctx.guard(item.onPress)}
             ctx={ctx}
@@ -442,15 +438,12 @@ export function levelPinItem(nodeKey: string, ctx: Ctx, te: (key: "pinLevel" | "
 export function HoverButton({
   icon,
   hoverIcon,
-  color,
   label,
   onPress,
   ctx,
 }: {
   icon: string;
   hoverIcon?: string;
-  /** The icon's color at rest; muted by default. */
-  color?: string;
   label: string;
   onPress(): void;
   ctx: Pick<Ctx, "p" | "g">;
@@ -477,19 +470,9 @@ export function HoverButton({
         backgroundColor: hovered ? p.pressed : "transparent",
       }}
     >
-      <View style={{ transform: [{ translateY: opticalOffset(hovered && hoverIcon ? hoverIcon : icon) }] }}>
-        <Icon name={hovered && hoverIcon ? hoverIcon : icon} size={13} color={hovered ? p.foreground : (color ?? p.muted)} />
-      </View>
+      <Icon name={hovered && hoverIcon ? hoverIcon : icon} size={13} color={hovered ? p.foreground : p.muted} />
     </Pressable>
   );
-}
-
-/**
- * Lucide's pin carries its weight in its head (the needle is one thin line), so centered in its box
- * it reads about a pixel higher than the pencil and archive beside it. Moved down to match.
- */
-export function opticalOffset(icon: string): number {
-  return icon === "Pin" || icon === "PinOff" ? 1 : 0;
 }
 
 /** The pin orders siblings; the bookmark denotes a separate shortcut. Color isn't the only cue. */

@@ -286,7 +286,7 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 <SettingsSwitch
                   key={id}
                   label={t(HOVER_ACTION_LABEL[id])}
-                  hint={id === "level-pin" ? t("hoverPinHint") : id === "shortcut" ? t("hoverShortcutHint") : undefined}
+                  hint={id === "shortcut" ? t("hoverShortcutHint") : undefined}
                   value={settings.hoverActions.includes(id)}
                   disabled={disabled}
                   onValueChange={(on) => {
@@ -324,9 +324,7 @@ const PREVIEW_COLUMN_WIDTH = 360;
 const STICKY = { position: "sticky", top: 0 } as unknown as ViewStyle;
 
 const HOVER_ACTION_LABEL = {
-  "level-pin": "hoverPin",
   shortcut: "pin",
-  rename: "hoverRename",
   "ai-retitle": "hoverAiRetitle",
   "copy-ref": "hoverCopyRef",
   "copy-path": "hoverCopyPath",

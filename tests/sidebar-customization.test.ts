@@ -252,11 +252,10 @@ test("palette accent tinting and selection styles", () => {
   assert.equal(neutral.barColor, "#111827");
 });
 
-test("hover buttons default to level pin, rename and archive; ids no longer offered are dropped", () => {
-  assert.deepEqual(DEFAULT_SIDEBAR_SETTINGS.hoverActions, ["level-pin", "rename", "archive"]);
-  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "copy-ref"] }).hoverActions, ["level-pin", "copy-ref"]);
-  // Saved by 0.9.x and earlier, when "panes" was a button: the rest of the choice stays.
-  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "panes", "rename"] }).hoverActions, ["level-pin", "rename"]);
+test("chat hover defaults to archive and drops retired buttons without changing other choices", () => {
+  assert.deepEqual(DEFAULT_SIDEBAR_SETTINGS.hoverActions, ["archive"]);
+  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "copy-ref", "rename", "archive"] }).hoverActions, ["copy-ref", "archive"]);
+  assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["level-pin", "panes", "rename"] }).hoverActions, []);
   assert.deepEqual(sidebarSettingsSchema.parse({ hoverActions: ["delete"] }).hoverActions, []);
   assert.equal(sidebarSettingsSchema.safeParse({ hoverActions: "level-pin" }).success, false);
 });

@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { usePaseo, useRpc, useTranslation, type AgentRef, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { renameAgent } from "../shared/agent-rpc";
 import { Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { TITLE_LINE, type Palette } from "./look";
+import type { Palette } from "./look";
 import { useOwnHost } from "./own-host";
 import { sidebarText } from "./sidebar-strings";
 import { extText } from "./sidebar/ext-strings";
@@ -130,32 +130,6 @@ function useRenameWith(
     cancel: useCallback(() => setEditing(false), []),
     save,
   };
-}
-
-/** Trailing button shown on hover, before the archive button. */
-export function RenameButton({ onPress, p }: { onPress(): void; p: Palette }) {
-  const [hovered, setHovered] = useState(false);
-  const { t } = useTranslation(sidebarText);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("rename")}
-      hitSlop={6}
-      onPress={onPress}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      style={{
-        width: 20,
-        height: TITLE_LINE,
-        borderRadius: 5,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: hovered ? p.pressed : "transparent",
-      }}
-    >
-      <Icon name="Pencil" size={13} color={hovered ? p.foreground : p.muted} />
-    </Pressable>
-  );
 }
 
 /** Rendered beside the row, like the archive dialog, so its presses never reach the row. */

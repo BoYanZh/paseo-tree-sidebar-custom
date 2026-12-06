@@ -307,9 +307,7 @@ function HoverButtons({ settings, g, p }: { settings: SidebarSettings; g: Sideba
     <View style={{ flexDirection: "row", gap: 2 }}>
       {ids.map((id) => (
         <View key={id} style={{ width: 20, height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
-          <View style={{ transform: [{ translateY: id === "level-pin" ? 1 : 0 }] }}>
-            <Icon name={HOVER_ICON[id]} size={13} color={p.muted} />
-          </View>
+          <Icon name={HOVER_ICON[id]} size={13} color={p.muted} />
         </View>
       ))}
     </View>

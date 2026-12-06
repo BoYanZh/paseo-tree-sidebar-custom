@@ -70,7 +70,7 @@ export const SIDEBAR_LIMITS = {
 } as const;
 
 /** Hover buttons a row can show, in the order they appear; `hoverActions` picks which. */
-export const HOVER_ACTIONS = ["level-pin", "shortcut", "rename", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
+export const HOVER_ACTIONS = ["shortcut", "ai-retitle", "copy-ref", "copy-path", "archive"] as const;
 export type HoverAction = (typeof HOVER_ACTIONS)[number];
 const isHoverAction = (value: unknown): value is HoverAction => (HOVER_ACTIONS as readonly unknown[]).includes(value);
 
@@ -102,10 +102,10 @@ const sidebarSettingsValues = z.object({
   maxRunningRows: z.number().int().min(SIDEBAR_LIMITS.maxRunningRows.min).max(SIDEBAR_LIMITS.maxRunningRows.max).default(4),
   olderSessions: z.enum(["general", "all", "off"]).default("general"),
   olderAfterDays: z.number().int().min(SIDEBAR_LIMITS.olderAfterDays.min).max(SIDEBAR_LIMITS.olderAfterDays.max).default(7),
-  // Saved lists may name buttons that are gone ("panes", before 0.10.0); those are dropped.
+  // Ignore retired IDs (including level-pin and rename) without resetting other saved choices.
   hoverActions: z
     .preprocess((value) => (Array.isArray(value) ? value.filter(isHoverAction) : value), z.array(z.enum(HOVER_ACTIONS)))
-    .default(["level-pin", "rename", "archive"]),
+    .default(["archive"]),
 });
 
 // Before rowDisplay existed, quiet was the default and many saved documents still carry it.

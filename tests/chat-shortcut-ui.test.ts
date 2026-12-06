@@ -10,28 +10,26 @@ const { chatPinActions } = loadClient("client/tree/session-rows.tsx", ["chatPinA
 const named = (tree: unknown, name: string) => findAll(tree, (el) => typeName(el) === name);
 const labels = extText.resources.en;
 
-test("chat menus and hover buttons keep the level pin first and independent of shortcuts", () => {
+test("chat hover never offers level pin or manual rename, even with legacy preferences or an active pin", () => {
   for (const level of [false, true]) for (const shortcut of [false, true]) {
     const pressed: string[] = [];
     const ctx = {
       g: { titleLine: 20 }, p: { accent: "accent", muted: "muted" },
       isLevelPinned: () => level, toggleLevelPin: (key: string) => pressed.push(key),
-      settings: { hoverActions: ["shortcut", "level-pin"] }, guard: (fn: unknown) => fn,
+      settings: { hoverActions: ["shortcut", "level-pin", "rename"] }, guard: (fn: unknown) => fn,
     };
-    const items = chatPinActions("chat", shortcut, () => pressed.push("bookmark"), ctx, (k: keyof typeof labels) => labels[k]);
+    const pins = chatPinActions("chat", shortcut, () => pressed.push("bookmark"), ctx, (k: keyof typeof labels) => labels[k]);
+    const items = [...pins, { id: "rename", label: "Rename", icon: "Pencil", onPress: () => pressed.push("rename") }];
     const buttons = named(row.HoverActions({ items, ctx }), "HoverButton");
-    const expected = [level ? "PinOff" : "Pin", shortcut ? "BookmarkMinus" : "Bookmark"];
-    assert.deepEqual(Array.from(items, (item: { icon: string }) => item.icon), expected);
-    assert.deepEqual(buttons.map(({ props }) => props.hoverIcon ?? props.icon), expected);
-    assert.deepEqual(buttons.map(({ props }) => props.label), [
-      level ? "Unpin within this level" : "Pin within this level", shortcut ? "Remove from shortcuts" : "Add to shortcuts",
-    ]);
-    for (const button of buttons) button.props.onPress();
+    assert.deepEqual(Array.from(pins, (item: { icon: string }) => item.icon), [level ? "PinOff" : "Pin", shortcut ? "BookmarkMinus" : "Bookmark"]);
+    assert.deepEqual(buttons.map(({ props }) => props.hoverIcon ?? props.icon), [shortcut ? "BookmarkMinus" : "Bookmark"]);
+    pins[0].onPress(); // Pin/unpin remains available in the menu.
+    buttons[0].props.onPress();
     assert.deepEqual(pressed, ["chat", "bookmark"]);
     const activeMarks = [...(level ? ["Pin"] : []), ...(shortcut ? ["Bookmark"] : [])];
     assert.deepEqual(named(row.PinMark({ shortcut, level, ctx }), "Icon").map(({ props }) => props.name), activeMarks);
     const disabledHover = row.HoverActions({ items, ctx: { ...ctx, settings: { hoverActions: [] } } });
-    assert.deepEqual(named(disabledHover, "HoverButton").map(({ props }) => props.icon), activeMarks);
+    assert.deepEqual(named(disabledHover, "HoverButton").map(({ props }) => props.icon), shortcut ? ["Bookmark"] : []);
   }
 });
 
