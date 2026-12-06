@@ -49,7 +49,7 @@ export const TrailContext = createContext<Trail>(EMPTY_LAST_TRAIL);
 export const PROJECTS = "__projects__";
 
 /** Manual project order breaks exact ties in automatic ranking, within each host. */
-export const projectsGroup = (hostId: string | null, priority: number, lastActivityMs: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority, lastActivityMs])}`;
+export const projectsGroup = (hostId: string | null, priority: number, lastPromptMs: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority, lastPromptMs])}`;
 
 export const isProjectsGroup = (group: string) => group === PROJECTS || group.startsWith(`${PROJECTS}\u0000`);
 
@@ -117,7 +117,7 @@ export interface Ctx {
    * own; absent otherwise. Keyed by `nodeKey`.
    */
   branchesBelow: KeyedStore<readonly BranchBelow[]>;
-  /** Project pins move together across hosts; unpinned peers share a host, urgency and activity time. */
+  /** Project pins move together across hosts; unpinned peers share a host, urgency and prompt time. */
   projectsGroup(projectKey: string): string;
   isProjectPinned(projectKey: string): boolean;
   toggleProjectPin(projectKey: string): void;
