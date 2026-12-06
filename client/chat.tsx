@@ -77,7 +77,7 @@ export function GeneralPlaceholder({
   };
 
   return (
-    <View style={{ marginTop: g.projectBlockGap }}>
+    <View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("newChat")}

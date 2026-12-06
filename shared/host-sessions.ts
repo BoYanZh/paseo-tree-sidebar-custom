@@ -1,5 +1,5 @@
 import type { AgentStatusEntry, SidebarBucket } from "./sidebar-perf";
-import { sortTreeNodesByMode, type NodeMeta } from "./sidebar-logic";
+import { sessionActivityMs, sortTreeNodesByMode, type NodeMeta } from "./sidebar-logic";
 import type { SidebarGrouping, SidebarSortMode } from "./sidebar-settings";
 import { hoistLevelPins, type ProjectTree, type TreeNode } from "./tree";
 
@@ -20,39 +20,47 @@ function chatPriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEnt
   return own ? SESSION_PRIORITY[own.pendingPermission ? "needs_input" : own.bucket] : SESSION_PRIORITY.done;
 }
 
-function branchPriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEntry>): number {
-  let best = chatPriority(node, status);
-  for (const child of node.children) {
-    if (best === SESSION_PRIORITY.needs_input) break;
-    best = Math.min(best, branchPriority(child, status));
-  }
-  return best;
+interface ProjectSessionRank {
+  readonly priority: number;
+  readonly lastPromptMs: number;
 }
 
-export const DONE_SESSION_PRIORITY = SESSION_PRIORITY.done;
+export const DEFAULT_PROJECT_SESSION_RANK: ProjectSessionRank = { priority: SESSION_PRIORITY.done, lastPromptMs: 0 };
 
-/** A project follows the most urgent session anywhere in its tree, even while folded. */
-export function projectSessionPriorities(
+/** Rank the full tree, including folded and pinned chats. Output must not move projects. */
+export function projectSessionRanks(
   blocks: readonly ProjectTree[], status: ReadonlyMap<string, AgentStatusEntry>,
-): ReadonlyMap<string, number> {
-  const priorities = new Map<string, number>();
+  nodeMeta: ReadonlyMap<string, NodeMeta>, agentWorkspace: ReadonlyMap<string, string>,
+): ReadonlyMap<string, ProjectSessionRank> {
+  const ranks = new Map<string, ProjectSessionRank>();
   for (const block of blocks) {
-    let best = DONE_SESSION_PRIORITY;
-    for (const root of block.roots) {
-      best = Math.min(best, branchPriority(root, status));
-      if (best === SESSION_PRIORITY.needs_input) break;
-    }
-    priorities.set(block.projectKey, best);
+    let priority = SESSION_PRIORITY.done;
+    let lastPromptMs = 0;
+    const visit = (node: TreeNode): void => {
+      if (node.kind === "agent" || node.agentKey !== null) {
+        priority = Math.min(priority, chatPriority(node, status));
+        // The SDK exposes last user input on the workspace, not on individual chats.
+        const ws = node.kind === "workspace" ? node.key : agentWorkspace.get(node.key);
+        if (ws) lastPromptMs = Math.max(lastPromptMs, nodeMeta.get(ws)?.lastPromptMs ?? 0);
+      }
+      for (const child of node.children) visit(child);
+    };
+    for (const root of block.roots) visit(root);
+    ranks.set(block.projectKey, { priority, lastPromptMs });
   }
-  return priorities;
+  return ranks;
 }
 
-/** Rank projects across hosts, retaining their baseline order within a priority. */
+/** Rank projects across hosts; exact ties retain the baseline order. */
 export function orderProjectBlocks<T extends { projectKey: string }>(
-  blocks: readonly T[], priorities: ReadonlyMap<string, number>,
+  blocks: readonly T[], ranks: ReadonlyMap<string, ProjectSessionRank>,
 ): T[] {
-  const rank = (key: string) => priorities.get(key) ?? DONE_SESSION_PRIORITY;
-  return [...blocks].sort((a, b) => rank(a.projectKey) - rank(b.projectKey));
+  const rank = (key: string) => ranks.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
+  return [...blocks].sort((a, b) => {
+    const left = rank(a.projectKey);
+    const right = rank(b.projectKey);
+    return left.priority - right.priority || right.lastPromptMs - left.lastPromptMs;
+  });
 }
 
 /** Host groups follow execution location. Other groups follow cross-host delegation when both ends are visible. */
@@ -86,11 +94,15 @@ export function sortSessionRootsByPriority<T extends { node: TreeNode }>(
     .map(({ row }) => row);
 }
 
+/** Keep trees intact, but order the roots in each section by the timestamp shown on that chat. */
 export function sectionSessionRootsByStatus<T extends { node: TreeNode }>(
-  rows: readonly T[], status: ReadonlyMap<string, AgentStatusEntry>,
+  rows: readonly T[], status: ReadonlyMap<string, AgentStatusEntry>, nodeMeta?: ReadonlyMap<string, NodeMeta>,
 ): (readonly [SessionSection, readonly T[]])[] {
   const groups = SESSION_SECTIONS.map(() => [] as T[]);
   for (const row of rows) groups[chatPriority(row.node, status)].push(row);
+  if (nodeMeta) {
+    for (const group of groups) group.sort((a, b) => sessionActivityMs(b.node, nodeMeta) - sessionActivityMs(a.node, nodeMeta));
+  }
   return SESSION_SECTIONS.map((key, i) => [key, groups[i]] as const).filter(([, group]) => group.length > 0);
 }
 

@@ -5,11 +5,12 @@ import { hiddenProjectKey } from "../shared/project-rpc.ts";
 import { displayedOrder, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
 import { loadClient, plain } from "./helpers/client-sandbox.ts";
-import { latestActivityDay } from "../shared/sidebar-logic.ts";
+import * as sidebarLogic from "../shared/sidebar-logic.ts";
 import type { TreeNode } from "../shared/tree.ts";
+import * as naming from "../client/workspace-naming.ts";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-import * as naming from "../client/workspace-naming.ts";
+const { latestActivityDay } = sidebarLogic;
 const source = (file: string) => readFileSync(file, "utf8");
 const keep = (next: string[], previous: string[], hidden: string[]) => plain(keepHiddenSlots(next, previous, new Set(hidden)));
 
@@ -25,7 +26,35 @@ test("empty project filter follows workspace ownership even when no rows are in 
   assert.deepEqual(shown(), ["empty", "nested", "idle", "general"]);
 });
 
-test("manual project moves only change their priority/host peers' saved slots", () => {
+test("exact chat recency uses the row times even with a saved manual sort preference", () => {
+  const ws = { key: "ws" };
+  const agents = [
+    { ref: { key: "first" }, workspace: ws, createdAt: "2026-12-05T11:00:00Z", lastActivityAt: "2026-12-05T12:00:01Z" },
+    { ref: { key: "second" }, workspace: ws, createdAt: "2026-12-05T12:00:02Z", lastActivityAt: "invalid" },
+  ];
+  const workspace = { ref: ws, createdAt: "2026-12-05T11:00:00Z", lastPromptAt: "2026-12-05T13:00:00Z", statusEnteredAt: "2026-12-05T14:00:00Z" };
+  const { useSidebarIndex } = loadClient<typeof import("../client/sidebar/use-sidebar-index.ts")>("client/sidebar/use-sidebar-index.ts", [], {
+    modules: {
+      "../../shared/sidebar-logic": sidebarLogic,
+      "@getpaseo/plugin/client": {
+        useAgents: ({ where, groupBy }: { where: (a: typeof agents[number]) => boolean; groupBy: (a: typeof agents[number]) => string }) =>
+          agents.filter(where).map((agent) => ({ key: groupBy(agent), items: [agent.ref] })),
+        useWorkspaces: ({ where, groupBy }: { where: (w: typeof workspace) => boolean; groupBy: (w: typeof workspace) => string }) =>
+          where(workspace) ? [{ key: groupBy(workspace), items: [ws] }] : [],
+      },
+    },
+  });
+  const meta = useSidebarIndex({ inTree: () => true, visibleAgent: () => true, sortMode: "manual", exactChatActivity: true });
+  const carrier: TreeNode = { kind: "workspace", key: ws.key, agentKey: "first", children: [] };
+  const secondary: TreeNode = { kind: "agent", key: "second", ownsWorkspace: false, children: [] };
+  assert.equal(sidebarLogic.sessionActivityMs(carrier, meta), Date.parse(agents[0].lastActivityAt));
+  assert.equal(sidebarLogic.sessionActivityMs(secondary, meta), Date.parse(agents[1].createdAt));
+  assert.equal(sidebarLogic.sessionActivityMs({ ...carrier, agentKey: null }, meta), Date.parse(workspace.statusEnteredAt));
+  assert.equal(meta.get(ws.key)?.lastPromptMs, Date.parse(workspace.lastPromptAt), "project prompt ordering uses a separate timestamp from chat activity");
+  assert.deepEqual(sidebarLogic.sortSessionTreeByActivity([carrier, secondary], meta).map((row) => row.key), ["second", "ws"]);
+});
+
+test("manual project moves only change their rank/host peers' saved slots", () => {
   const baseline = ["peer-a", "hidden", "other-priority", "other-host", "peer-b"];
   assert.deepEqual(replaceProjectOrderSlots(baseline, ["peer-b", "peer-a"]), ["peer-b", "hidden", "other-priority", "other-host", "peer-a"]);
   assert.deepEqual(baseline, ["peer-a", "hidden", "other-priority", "other-host", "peer-b"]);

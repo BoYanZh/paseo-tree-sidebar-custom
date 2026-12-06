@@ -9,6 +9,7 @@ import {
   DEFAULT_HOST_ICON,
   HOST_ICON_LUCIDE,
   hostColorForeground,
+  resolveHostAppearance,
   type ResolvedHostAppearance,
 } from "../../shared/host-appearance";
 import { worktreeKey } from "../../shared/project-rpc";
@@ -39,9 +40,8 @@ import { ArchiveButton } from "../archive";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
-export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expanded, disabled, onToggle, move, menu, onNewWorkspace, appearance, onEditAppearance }: {
+export const HostHeader = memo(function HostHeader({ hostId, ctx, expanded, disabled, onToggle, move, menu, onNewWorkspace, appearance, onEditAppearance }: {
   hostId: string;
-  first: boolean;
   ctx: Ctx;
   expanded: boolean;
   disabled: boolean;
@@ -125,8 +125,6 @@ export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expande
           gap: 6,
           paddingLeft: 8,
           paddingRight: 6,
-          marginTop: first ? 6 : g.projectBlockGap,
-          marginBottom: 4,
           minHeight: Math.max(32, g.rowMinHeight),
           borderRadius: 7,
           backgroundColor: hovered ? p.hover : "transparent",
@@ -179,12 +177,18 @@ export const HostHeader = memo(function HostHeader({ hostId, first, ctx, expande
   );
 });
 
+/** Keep the existing touch target on compact layouts. */
+function projectHeaderHeight(ctx: Ctx): number {
+  return ctx.compact ? ctx.g.rowMinHeight : ctx.g.projectHeaderHeight;
+}
+
 /** A project: its header, then its rows on the indented rail; an empty project offers a new chat. */
 export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { project: ProjectTree & { readonly movedOut?: number }; ctx: Ctx }) {
   const ref = ctx.projectRefs.get(project.projectKey);
   // While reordering only the headers show, so the whole list fits and moves read clearly.
   const open = !ctx.reordering && ctx.isProjectOpen(project.projectKey);
   const { p, g } = ctx;
+  const headerHeight = projectHeaderHeight(ctx);
   const { t } = useTranslation(sidebarText);
   const pointers = !ctx.reordering && open ? (project.pointers ?? NO_POINTERS) : NO_POINTERS;
   const chat = ctx.isChatProject(project.projectKey);
@@ -204,14 +208,15 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   const hasVisibleBody = visibleRoots.length > 0 || pointers.length > 0 || inactive.length > 0 || (open && empty);
   const projectsGroup = ctx.projectsGroup(project.projectKey);
   const target = useMemo(() => ({ group: projectsGroup, key: project.projectKey }), [projectsGroup, project.projectKey]);
+  const hasReorderPeers = (ctx.projectIndex.get(project.projectKey)?.last ?? 0) > 0;
   const group = ctx.rootGroup(project.projectKey);
   const projectPending = useKeyed(ctx.projectPendingPermissions, project.projectKey) ?? false;
   const hasPendingPermission = !open && projectPending;
   if (!ref) return null;
   return (
-    <DragItem target={target} inset={0} paddingBottom={hasVisibleBody ? g.projectBlockGap : 2} ctx={ctx}>
-      <DragTargetContext.Provider value={target}>
-        <ProjectRow reference={ref} open={open} hasPendingPermission={hasPendingPermission} ctx={ctx} />
+    <DragItem target={target} inset={0} ctx={ctx}>
+      <DragTargetContext.Provider value={hasReorderPeers ? target : null}>
+        <ProjectRow reference={ref} open={open} hasVisibleBody={hasVisibleBody} hasPendingPermission={hasPendingPermission} ctx={ctx} />
       </DragTargetContext.Provider>
       {hasVisibleBody ? (
         // The project's line leaves its chevron and runs down to the first row.
@@ -221,8 +226,8 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
             position: "absolute",
             left: g.x0 - 0.5,
             // From just under the chevron (centred in the header) to the first row's top.
-            top: g.rowMinHeight / 2 + 8,
-            height: Math.max(0, g.rowMinHeight / 2 - 8 + g.projectGapBelow + 2),
+            top: headerHeight / 2 + 8,
+            height: Math.max(0, headerHeight / 2 - 8 + g.sectionHeaderGap + 2),
             width: 1,
             backgroundColor: p.guide,
           }}
@@ -542,11 +547,13 @@ export function StartChatRow({ reference, ctx }: { reference: ProjectRef; ctx: C
 export const ProjectRow = memo(function ProjectRow({
   reference,
   open,
+  hasVisibleBody,
   hasPendingPermission,
   ctx,
 }: {
   reference: ProjectRef;
   open: boolean;
+  hasVisibleBody: boolean;
   hasPendingPermission: boolean;
   ctx: Ctx;
 }) {
@@ -575,6 +582,9 @@ export const ProjectRow = memo(function ProjectRow({
   const holdsActive = !open && activeKey !== null && ctx.workspaceProject.get(activeKey) === reference.key;
   const { p, g } = ctx;
   if (!name || !project) return null;
+  const hostAppearance = resolveHostAppearance(ctx.settings.hostAppearance, reference.hostId);
+  const hostColor = hostColorForeground(hostAppearance.color, p.dark ? "dark" : "light") ?? p.muted;
+  const showStatus = !ctx.reordering && !open && urgent !== "done";
 
   const buildMenuItems = (): ContextMenuItem[] => [
     {
@@ -637,7 +647,8 @@ export const ProjectRow = memo(function ProjectRow({
         ]),
   ];
 
-  const actionTop = Math.max(2, Math.round((g.rowMinHeight - 24) / 2));
+  const headerHeight = projectHeaderHeight(ctx);
+  const actionTop = Math.round((headerHeight - 24) / 2);
 
   return (
     <>
@@ -651,10 +662,10 @@ export const ProjectRow = memo(function ProjectRow({
     <ContextMenuArea
       onContextMenu={!ctx.reordering ? (x, y) => ctx.openContextMenu(name, x, y, buildMenuItems()) : undefined}
     >
-    {/* Hover is tracked on the whole header so moving onto its buttons keeps them shown. */}
+    {/* Track hover on the whole header, including the new workspace button. */}
     <View
       {...dragSource}
-      style={{ marginBottom: g.projectGapBelow }}
+      style={{ marginBottom: hasVisibleBody ? g.sectionHeaderGap : 0 }}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
     >
@@ -665,10 +676,10 @@ export const ProjectRow = memo(function ProjectRow({
         onPress={ctx.guard(() => (ctx.reordering ? undefined : ctx.toggleProject(reference.key)))}
         onLongPress={ctx.compact && !ctx.reordering ? () => ctx.openContextMenu(name, 16, 16, buildMenuItems()) : undefined}
         style={({ pressed }) => ({
-          minHeight: g.rowMinHeight,
-          paddingVertical: g.rowPaddingY,
+          minHeight: headerHeight,
+          paddingVertical: 0,
           paddingLeft: 8,
-          paddingRight: 64,
+          paddingRight: ctx.reordering ? 64 : 36,
           borderRadius: 7,
           flexDirection: "row",
           alignItems: "center",
@@ -697,6 +708,17 @@ export const ProjectRow = memo(function ProjectRow({
         >
           {displayName}
         </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
+          <Icon name={HOST_ICON_LUCIDE[hostAppearance.icon]} size={12} color={hostColor} />
+          <Text
+            numberOfLines={1}
+            selectable={false}
+            style={{ flexShrink: 1, color: hostColor, fontSize: g.titleFontSize - 1 }}
+          >
+            {host}
+          </Text>
+        </View>
+        {showStatus ? <StatusMark bucket={urgent} p={p} /> : null}
       </Pressable>
       {ctx.reordering ? (
         <View style={{ position: "absolute", right: 6, top: actionTop, flexDirection: "row", gap: 2 }}>
@@ -704,7 +726,6 @@ export const ProjectRow = memo(function ProjectRow({
           <MoveButton up={false} disabled={index >= last} onPress={() => ctx.moveProject(reference.key, 1)} p={p} />
         </View>
       ) : (
-      <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={chat ? tc("newChat") : t("newWorkspaceIn", { name })}
@@ -724,34 +745,6 @@ export const ProjectRow = memo(function ProjectRow({
       >
         <Icon name="Plus" size={14} color={p.muted} />
       </Pressable>
-      {!open && !ctx.reordering && urgent !== "done" && !(hovered && !hide.confirming) ? (
-        // Same slot as the hide button, which takes it over on hover, as rows do with archive.
-        <View pointerEvents="none" style={{ position: "absolute", right: 38, top: g.rowPaddingY }}>
-          <StatusMark bucket={urgent} p={p} />
-        </View>
-      ) : null}
-      {hovered && !hide.confirming ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("hide")}
-          hitSlop={6}
-          onPress={ctx.guard(hide.begin)}
-          style={({ pressed }) => ({
-            position: "absolute",
-            right: 34,
-            top: actionTop,
-            width: 24,
-            height: 24,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed ? p.pressed : "transparent",
-          })}
-        >
-          <Icon name="EyeOff" size={14} color={p.muted} />
-        </Pressable>
-      ) : null}
-      </>
       )}
     </View>
     </ContextMenuArea>

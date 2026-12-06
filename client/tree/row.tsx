@@ -7,7 +7,6 @@ import { useProject, useTranslation, type ProjectRef } from "@getpaseo/plugin/cl
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type TreeNode } from "../../shared/tree";
 import { HOVER_ACTIONS, type HoverAction } from "../../shared/sidebar-settings";
-import { type NodeDescendantSummary } from "../../shared/sidebar-perf";
 import { selectionColors } from "../look";
 import { useKeyed } from "../keyed-store";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
@@ -54,14 +53,12 @@ export function pinnedProject(node: TreeNode, depth: number, ctx: Ctx): string |
 export function DragItem({
   target,
   inset,
-  paddingBottom,
   ctx,
   children,
 }: {
   target: DragTarget;
   /** Where the drop line starts, so it lines up with the item's own indent. */
   inset: number;
-  paddingBottom?: number;
   ctx: Ctx;
   children: ReactNode;
 }) {
@@ -75,7 +72,6 @@ export function DragItem({
     <View
       ref={ref}
       style={{
-        paddingBottom,
         // The dragged item follows the pointer above the others.
         ...(dragged
           ? {
@@ -325,17 +321,16 @@ export function Row({
 export function RowCapsule({
   node,
   open,
-  summary,
   running,
   ctx,
 }: {
   node: TreeNode;
   open: boolean;
-  summary: NodeDescendantSummary | undefined;
   running: RunningBadge | null;
   ctx: Ctx;
 }) {
   const { t } = useTranslation(extText);
+  const summary = useKeyed(ctx.displayDescendantSummary ?? ctx.descendantSummary, node.key);
   const nested = summary?.totalCount ?? 0;
   const total = nested + (running?.count ?? 0);
   if (total === 0) return null;

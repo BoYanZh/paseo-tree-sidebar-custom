@@ -197,7 +197,7 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 label={t("sortMode")}
                 hint={t("sortModeHint")}
                 value={settings.sortMode}
-                disabled={disabled}
+                disabled={disabled || settings.grouping === "project"}
                 options={[
                   { value: "last_prompt", label: t("sortLastPrompt") },
                   { value: "last_activity", label: t("sortLastActivity") },
@@ -237,7 +237,7 @@ export function SidebarSettingsScreen(props: PluginSurfaceProps) {
                 label={t("pinnedLeaveProject")}
                 hint={t("pinnedLeaveProjectHint")}
                 value={settings.pinnedLeaveProject}
-                disabled={disabled || !settings.showPinnedSection}
+                disabled={disabled || !settings.showPinnedSection || settings.grouping !== "project"}
                 onValueChange={(v) => { void patch("pinnedLeaveProject", v); }}
               />
               <SettingsSwitch

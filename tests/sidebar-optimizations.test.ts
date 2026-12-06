@@ -19,6 +19,7 @@ import {
 import * as projectRpc from "../shared/project-rpc.ts";
 import { worktreeKey, type WorktreeInfo } from "../shared/project-rpc.ts";
 import * as sidebarPerf from "../shared/sidebar-perf.ts";
+import * as sidebarLogic from "../shared/sidebar-logic.ts";
 import {
   sameBranchList,
   sameGitWorktree,
@@ -231,10 +232,14 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       attentionReason: null,
       parentAgent: '["h1","parent"]',
       cwd: "/repo-wt-1",
+      lastActivityAt: "2026-12-05T00:30:00Z",
     };
     const wsSnap = {
+      name: "Shared workspace",
+      directory: "/repo-wt-1",
       kind: "worktree",
       indicator: "idle",
+      statusEnteredAt: "2026-12-05T01:30:00Z",
       branch: "feat/sub",
       projectDisplayName: "repo",
       labels: [],
@@ -245,8 +250,9 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       react: customReact,
       modules: {
         "../../shared/project-rpc": projectRpc,
+        "../../shared/sidebar-logic": sidebarLogic,
         "@getpaseo/plugin/client": {
-          useAgent: (_ref: unknown, sel: (a: Any) => Any) => sel(agentSnap),
+          useAgent: (ref: unknown, sel: (a: Any) => Any) => typeof ref === "object" && ref ? sel(agentSnap) : null,
           useWorkspace: (ref: unknown, sel: (w: Any) => Any) => typeof ref === "object" && ref ? sel(wsSnap) : null,
           usePaseo: () => ({}),
           useTranslation: () => ({ t: (k: string) => k }),
@@ -258,7 +264,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         },
         "../archive": {
           ArchiveModal: "ArchiveModal",
-          useArchive: (target: Any) => ({ confirming: false, pending: false, target, begin() {}, cancel() {}, confirm() {} }),
+          WorkspaceArchiveModal: "WorkspaceArchiveModal",
+          useArchive: (target: Any, options: Any) => ({ confirming: false, pending: false, target, options, begin() {}, cancel() {}, confirm() {} }),
         },
         "../rename": {
           RenameModal: "RenameModal",
@@ -284,7 +291,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           worktreeColor: () => "c1",
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
-        "./row-details": { CrossHostBadge: "CrossHostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceRowTrailing: "WorkspaceRowTrailing" },
+        "./row-details": { CrossHostBadge: "CrossHostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
         "./row": {
           ForeignProjectChip: "ForeignProjectChip",
           PinnedProjectChip: () => null,
@@ -323,6 +330,10 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       projectRefs: new Map(),
       agentWorkspace: new Map([[agentKey, wsKey]]),
       descendantSummary: storeOf([]),
+      archiveChildCounts: storeOf([]),
+      activeArchiveAncestors: storeOf([]),
+      activeArchiveWorkspaces: storeOf([]),
+      soleArchiveChats: storeOf([]),
       selectedRows: storeOf([]),
       workspaceTerminals: storeOf([]),
       worktrees: storeOf([[worktreeKey("h1", "/repo-wt-1"), { kind: "git", worktreePath: "/repo-wt-1", mainWorktreePath: "/repo", isMain: false, branch: "feat/sub", defaultBranch: "main", head: "1234567", detached: false }]]),
@@ -350,11 +361,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     assert.equal(desc.worktree, true);
     assert.equal(desc.hasChanges, true);
 
-    // Menu includes clean-up-worktree and compact details are passed.
+    // The owning row exposes separate chat and workspace actions.
     const rowEl = findAll(out, (el) => el.type === "Row")[0]!;
     rowEl.props.onLongPress();
     assert.equal(menus.length, 1);
-    assert.ok(menus[0].items.some((i: Any) => i.id === "clean-up-worktree" && !i.disabled));
+    assert.ok(menus[0].items.some((i: Any) => i.id === "archive" && i.label === "archiveChat" && !i.disabled));
+    assert.ok(menus[0].items.some((i: Any) => i.id === "archive-workspace" && i.label === "archiveWorkspace" && i.danger && !i.disabled));
     assert.ok(menus[0].details, "compact long-press receives detail lines");
 
     // Hovering preserves the needs_input StatusMark alongside HoverActions.
@@ -401,6 +413,111 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       }
     });
 
+    await t.test("a running sibling blocks workspace archive but not chat archive", () => {
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const archiveCtx = {
+        ...ctx, retitleAvailable: () => false, activeArchiveWorkspaces: storeOf([[wsKey, true]]),
+        soleArchiveChats: storeOf([[wsKey, null]]),
+      };
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: archiveCtx };
+      for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+        findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+        const { items } = menus.at(-1)!;
+        assert.equal(items.find((i: Any) => i.id === "archive").disabled, false);
+        assert.equal(items.find((i: Any) => i.id === "archive-workspace").disabled, true);
+        assert.equal(findAll(result, (el) => el.type === "ArchiveModal")[0]?.props.state.target.kind, "agent");
+      }
+    });
+
+    await t.test("an empty row has just the workspace action, and a secondary chat has just the chat action", () => {
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false } };
+      const workspace = { kind: "workspace", key: wsKey, agentKey: null, children: [] };
+      for (const [result, label] of [
+        [WorkspaceRow({ ...props, node: workspace }), "archiveWorkspace"],
+        [AgentRow({ ...props, node: { ...node, ownsWorkspace: false }, away: wsKey }), "archiveChat"],
+      ]) {
+        findAll(result, (el) => el.type === "Row")[0]!.props.onLongPress();
+        const { items } = menus.at(-1)!;
+        assert.equal(items.find((i: Any) => i.id === "archive").label, label);
+        assert.equal(items.some((i: Any) => i.id === "archive-workspace"), false);
+      }
+    });
+
+    await t.test("archiving the last chat uses its workspace action, even on a nested row", () => {
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+        ...ctx, retitleAvailable: () => false, soleArchiveChats: storeOf([[wsKey, agentKey]]),
+      } };
+      for (const [key, result] of [
+        [wsKey, WorkspaceRow({ ...props, node: workspace })],
+        [agentKey, AgentRow({ ...props, node, away: wsKey })],
+        [agentKey, AgentRow({ ...props, node: { ...node, ownsWorkspace: false }, away: null })],
+      ] as const) {
+        for (const effect of capturedEffects.splice(0)) effect();
+        const row = findAll(result, (el) => el.type === "Row")[0]!;
+        row.props.onContextMenu(0, 0);
+        const { items } = menus.at(-1)!;
+        const action = items.find((i: Any) => i.id === "archive");
+        assert.equal(action.label, "archiveChatAndWorkspace");
+        assert.equal(action.disabled, false);
+        assert.equal(items.some((i: Any) => i.id === "archive-workspace"), false);
+        const modal = findAll(result, (el) => el.type === "WorkspaceArchiveModal")[0]!;
+        assert.equal(modal.props.state.target.ref.key, wsKey);
+        assert.equal(modal.props.state.target.worktree, true);
+        assert.equal(modal.props.state.target.hasChanges, true);
+        assert.equal(action.onPress, modal.props.state.begin);
+        const hover = findAll(row.props.children(true), (el) => el.type === "HoverActions")[0]!;
+        assert.equal(hover.props.items.find((i: Any) => i.id === "archive").onPress, action.onPress);
+        assert.equal(descriptors.get(key)?.archiveTarget.kind, "agent", "batch archive stays chat-only");
+      }
+    });
+
+    await t.test("the last chat cannot archive a busy workspace through the row", () => {
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+        ...ctx, retitleAvailable: () => false, soleArchiveChats: storeOf([[wsKey, agentKey]]),
+        activeArchiveWorkspaces: storeOf([[wsKey, true]]),
+      } };
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+        findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+        const action = menus.at(-1)!.items.find((i: Any) => i.id === "archive");
+        assert.equal(action.label, "archiveChatAndWorkspace");
+        assert.equal(action.disabled, true, "do not fall back to chat-only archive and leave an empty workspace");
+      }
+    });
+
+    await t.test("a child outside the display tree still requires confirmation", () => {
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+        ...ctx, retitleAvailable: () => false, archiveChildCounts: storeOf([[agentKey, 1]]),
+      } };
+      const result = WorkspaceRow({ ...props, node: workspace });
+      assert.equal(findAll(result, (el) => el.type === "ArchiveModal")[0]?.props.state.options.descendants, 1);
+      findAll(result, (el) => el.type === "Row")[0]!.props.onLongPress();
+      assert.equal(menus.at(-1)!.items.some((i: Any) => i.id === "toggle-children"), false);
+    });
+
+    await t.test("shared-workspace chats show their own timestamp in the trailing slot", () => {
+      const sharedNode = { ...node, ownsWorkspace: false };
+      const result = AgentRow({ node: sharedNode, depth: 0, open: true, away: wsKey, lane: null, runningBadge: null, ctx });
+      const row = findAll(result, (el) => el.type === "Row")[0]!;
+      const trailing = findAll(row.props.children(false), (el) => el.type === "WorkspaceTrailing")[0];
+      assert.equal(trailing?.props.activityAt, agentSnap.lastActivityAt);
+      assert.equal(trailing?.props.diff, null);
+    });
+
+    await t.test("the carrier chat's time is independent of its workspace's status time", () => {
+      const ws = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const statusCtx = { ...ctx, retitleAvailable: () => false, settings: { ...settings, rowLayout: "quiet" } };
+      const timestamp = (key: string | null) => {
+        const result = WorkspaceRow({ node: { ...ws, agentKey: key }, depth: 0, open: true, lane: null, runningBadge: null, ctx: statusCtx });
+        const row = findAll(result, (el) => el.type === "Row")[0]!;
+        return findAll(row.props.children(false), (el) => el.type === "WorkspaceTrailing")[0]?.props.activityAt;
+      };
+      assert.equal(timestamp(agentKey), agentSnap.lastActivityAt);
+      assert.equal(timestamp(null), wsSnap.statusEnteredAt);
+    });
+
     await t.test("the carrier chat's status mark ignores other running chats in the workspace", () => {
       const ws = { kind: "workspace", key: wsKey, agentKey, children: [] };
       const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false };
@@ -409,7 +526,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         const row = findAll(result, (el) => el.type === "Row")[0]!;
         return findAll(row.props.children(false), (el) => el.type === "StatusMark")[0]?.props.bucket;
       };
-      Object.assign(wsSnap, { name: "Shared workspace", directory: "/repo-wt-1", indicator: "running" });
+      wsSnap.indicator = "running";
       try {
         assert.equal(bucket(), "done");
         agentSnap.status = "running";
@@ -417,6 +534,30 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       } finally {
         agentSnap.status = "idle";
         wsSnap.indicator = "idle";
+      }
+    });
+
+    await t.test("both chat row types keep a running mark in the same place on hover", () => {
+      const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false };
+      const sharedProps = { depth: 0, open: true, lane: null, runningBadge: null, ctx: statusCtx };
+      const statusPosition = (tree: Any) => {
+        const row = findAll(tree, (el) => el.type === "Row")[0]!;
+        const mark = (hovered: boolean) => {
+          const rendered = row.props.children(hovered);
+          const marks = findAll(rendered, (el) => el.type === "StatusMark");
+          assert.equal(marks.length, 1, `one running mark with hovered=${hovered}`);
+          assert.equal(marks[0].props.bucket, "running");
+          const parent = findAll(rendered, (el) => Array.isArray(el.props.children) && el.props.children.includes(marks[0]))[0]!;
+          return [parent.type, parent.props.children.indexOf(marks[0])];
+        };
+        assert.deepEqual(mark(true), mark(false), "hover does not move the mark into another subtree");
+      };
+      agentSnap.status = "running";
+      try {
+        statusPosition(AgentRow({ ...sharedProps, node, away: wsKey }));
+        statusPosition(WorkspaceRow({ ...sharedProps, node: { kind: "workspace", key: wsKey, agentKey, children: [] } }));
+      } finally {
+        agentSnap.status = "idle";
       }
     });
 

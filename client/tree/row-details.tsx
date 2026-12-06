@@ -64,13 +64,6 @@ export function CrossHostBadge({ settings, p, hostId, parentHostId }: {
   );
 }
 
-export function WorkspaceRowTrailing({ settings, p, reference, diff }: {
-  settings: SidebarSettings; p: Palette; reference: WorkspaceRef; diff: Diff | null;
-}) {
-  const details = useWorkspaceDetails(settings.rowDisplay.trailing === "activity" ? reference : null);
-  return <WorkspaceTrailing settings={settings} p={p} diff={diff} activityAt={details?.activityAt ?? null} />;
-}
-
 export function RowFacts({ settings, p, fields, details, host, worktree, extra }: {
   settings: SidebarSettings;
   p: Palette;
@@ -172,17 +165,22 @@ function Activity({ timestamp, p }: { timestamp: string; p: Palette }) {
   const now = useSyncExternalStore(subscribeClock, readClock, readClock);
   const age = activityAge(timestamp, now * 60_000);
   if (!age) return null;
-  const label = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "narrow" }).format(age.value, age.unit);
-  return <Fact icon="Clock" label={label} accessibilityLabel={`${t("activity")}: ${label}`} p={p} />;
+  const accessibleAge = age.value === 0 ? t("now") : new Intl.RelativeTimeFormat(locale, { style: "long" }).format(age.value, age.unit);
+  const label = age.value === 0 ? accessibleAge : new Intl.NumberFormat(locale, { style: "unit", unit: age.unit, unitDisplay: "narrow" }).format(-age.value);
+  return (
+    <Text accessible accessibilityLabel={`${t("activity")}: ${accessibleAge}`} numberOfLines={1}
+      style={{ color: p.muted, fontSize: 11, lineHeight: 15, flexShrink: 0, fontVariant: ["tabular-nums"] }}>
+      {label}
+    </Text>
+  );
 }
 
 export function WorkspaceTrailing({ settings, p, diff, activityAt }: {
   settings: SidebarSettings; p: Palette; diff: Diff | null; activityAt: string | null;
 }) {
   const { t } = useTranslation(rowDisplayText);
-  if (settings.rowLayout === "quiet") return null;
   if (settings.rowDisplay.trailing === "activity" && activityAt) return <Activity timestamp={activityAt} p={p} />;
-  if (settings.rowDisplay.trailing !== "diff" || !diff || diff.additions + diff.deletions === 0) return null;
+  if (settings.rowLayout === "quiet" || settings.rowDisplay.trailing !== "diff" || !diff || diff.additions + diff.deletions === 0) return null;
   return (
     <View accessible accessibilityLabel={`${t("diff")}: +${diff.additions} −${diff.deletions}`} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 3 }}>
       <Icon name="FileDiff" size={11} color={p.muted} />

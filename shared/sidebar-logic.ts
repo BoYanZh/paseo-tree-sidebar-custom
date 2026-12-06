@@ -15,6 +15,15 @@ export function parseTimestampMs(iso: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+export function chatActivityAt(chat: { lastActivityAt: string; createdAt: string }): string | null {
+  if (parseTimestampMs(chat.lastActivityAt)) return chat.lastActivityAt;
+  return parseTimestampMs(chat.createdAt) ? chat.createdAt : null;
+}
+
+export function emptyWorkspaceActivityAt(workspace: { statusEnteredAt: string | null; lastPromptAt: string | null; createdAt: string | null }): string | null {
+  return [workspace.statusEnteredAt, workspace.lastPromptAt, workspace.createdAt].find((at) => parseTimestampMs(at) !== 0) ?? null;
+}
+
 /** Count all descendants below `node` (not counting `node` itself). */
 export function countAllDescendants(node: TreeNode): number {
   let total = 0;
@@ -144,6 +153,18 @@ export function visibleChildrenForNode(
   return node.children.filter(
     (child) => child.key === activePath.activeNodeKey || activePath.ancestorNodes.has(child.key),
   );
+}
+
+/** The same row's timestamp used by the sidebar label, not the surrounding workspace or subtree. */
+export function sessionActivityMs(node: TreeNode, nodeMeta: ReadonlyMap<string, NodeMeta>): number {
+  const key = node.kind === "workspace" ? node.agentKey ?? node.key : node.key;
+  return nodeMeta.get(key)?.lastActivityMs ?? 0;
+}
+
+/** Sort siblings by their own time without moving a descendant out of its tree. */
+export function sortSessionTreeByActivity(nodes: readonly TreeNode[], nodeMeta: ReadonlyMap<string, NodeMeta>): TreeNode[] {
+  return [...nodes].sort((a, b) => sessionActivityMs(b, nodeMeta) - sessionActivityMs(a, nodeMeta))
+    .map((node) => node.children.length > 0 ? { ...node, children: sortSessionTreeByActivity(node.children, nodeMeta) } : node);
 }
 
 function subtreeScore(

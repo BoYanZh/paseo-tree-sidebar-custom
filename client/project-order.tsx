@@ -139,7 +139,6 @@ export function ReorderBar({ onDone, onReset, canReset, p, kind = "projects" }: 
         gap: 8,
         paddingLeft: 8,
         paddingRight: 4,
-        marginBottom: 6,
       }}
     >
       <Icon name="ArrowUpDown" size={14} color={p.muted} />

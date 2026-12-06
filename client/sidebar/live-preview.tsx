@@ -117,43 +117,49 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       }}
     >
       <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600", marginBottom: 6 }}>{t("previewHeading")}</Text>
-      {hostSections ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingLeft: 8, paddingRight: 6, marginBottom: 4 }}>
-          <Icon name="Server" size={15} color={p.muted} />
-          <Text style={{ flex: 1, color: p.foreground, fontSize: Math.max(15, g.titleFontSize + 2), fontWeight: "700", letterSpacing: 0.2 }}>{t("previewHost")}</Text>
-          <Icon name="Plus" size={15} color={p.muted} />
-        </View>
-      ) : null}
-      {pinned.length > 0 ? (
-        <View style={{ paddingBottom: 6, marginBottom: Math.max(4, g.projectBlockGap - 2), borderBottomWidth: 1, borderBottomColor: p.guide }}>
-          {pinned.map((row) => (
-            <PreviewRowView key={row.key} row={row} settings={settings} g={pinGeometry} p={p} guides={false} />
-          ))}
-        </View>
-      ) : null}
-      {projectSections ? (
-        <>
-          <ProjectHeader label={t("previewProject")} g={g} p={p} />
-          {renderRows(project)}
-          {settings.showGeneral ? (
-            <>
-              <View style={{ height: g.projectBlockGap }} />
-              <ProjectHeader label={tc("title")} g={g} p={p} />
-              {renderRows(general)}
-            </>
-          ) : null}
-        </>
-      ) : hostSections ? renderRows(byStatus.flatMap((group) => group.rows)) : byStatus.map(({ key, rows }, i) => (
-        <View key={key}>
-          <Text style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginTop: i === 0 ? 2 : 10, marginBottom: 3, paddingHorizontal: 8 }}>{td(key)}</Text>
-          {renderRows(rows)}
-        </View>
-      ))}
+      <View testID="tree-sidebar-preview-sections" style={{ rowGap: g.sectionGap }}>
+        {pinned.length > 0 ? (
+          <View style={{ paddingBottom: g.sectionHeaderGap, borderBottomWidth: 1, borderBottomColor: p.guide }}>
+            <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>{t("pinnedTag")}</Text>
+            {pinned.map((row) => (
+              <PreviewRowView key={row.key} row={row} settings={settings} g={pinGeometry} p={p} guides={false} />
+            ))}
+          </View>
+        ) : null}
+        {projectSections ? (
+          <>
+            <View>
+              <ProjectHeader label={t("previewProject")} host={t("previewHost")} g={g} p={p} />
+              {renderRows(project)}
+            </View>
+            {settings.showGeneral ? (
+              <View>
+                <ProjectHeader label={tc("title")} host={t("previewHost")} g={g} p={p} />
+                {renderRows(general)}
+              </View>
+            ) : null}
+          </>
+        ) : hostSections ? (
+          <View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingLeft: 8, paddingRight: 6, minHeight: Math.max(32, g.rowMinHeight), marginBottom: g.sectionHeaderGap }}>
+              <Icon name="Server" size={15} color={p.muted} />
+              <Text style={{ flex: 1, color: p.foreground, fontSize: Math.max(15, g.titleFontSize + 2), fontWeight: "700", letterSpacing: 0.2 }}>{t("previewHost")}</Text>
+              <Icon name="Plus" size={15} color={p.muted} />
+            </View>
+            {renderRows(byStatus.flatMap((group) => group.rows))}
+          </View>
+        ) : byStatus.map(({ key, rows }) => (
+          <View key={key}>
+            <Text style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>{td(key)}</Text>
+            {renderRows(rows)}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
 
-function ProjectHeader({ label, g, p }: { label: string; g: SidebarGeometry; p: Palette }) {
+function ProjectHeader({ label, host, g, p }: { label: string; host: string; g: SidebarGeometry; p: Palette }) {
   return (
     <View
       style={{
@@ -162,14 +168,18 @@ function ProjectHeader({ label, g, p }: { label: string; g: SidebarGeometry; p: 
         gap: 7,
         paddingLeft: 8,
         paddingRight: 8,
-        minHeight: g.rowMinHeight,
-        marginBottom: g.projectGapBelow,
+        minHeight: g.projectHeaderHeight,
+        marginBottom: g.sectionHeaderGap,
       }}
     >
       <Icon name="ChevronDown" size={14} color={p.muted} />
       <Text numberOfLines={1} style={{ flex: 1, color: p.muted, fontSize: g.titleFontSize, fontWeight: "600" }}>
         {label}
       </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
+        <Icon name="Server" size={12} color={p.muted} />
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: g.titleFontSize - 1 }}>{host}</Text>
+      </View>
       <Icon name="Plus" size={14} color={p.muted} />
     </View>
   );
@@ -219,10 +229,10 @@ function PreviewRowView({
       fields={{ hostId: "preview", branch: row.badge ? "feat/ui" : row.sample ? "main" : null, project: row.chip ?? null, labels: row.sample ? ["frontend"] : [] }}
       host={row.sample ? "LAPTOP" : null}
       worktree={fullBadge}
-      details={row.sample ? { changeRequest: { number: 42, url: "", state: "open" }, checks: "passed", service: { name: "web", unhealthy: false }, activityAt: null } : undefined}
+      details={row.sample ? { changeRequest: { number: 42, url: "", state: "open" }, checks: "passed", service: { name: "web", unhealthy: false } } : undefined}
     />
   ) : null;
-  const trailing = row.provider && layout !== "quiet" ? (
+  const trailing = row.provider && (layout !== "quiet" || (row.sample && settings.rowDisplay.trailing === "activity")) ? (
     <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
   const pins =
@@ -232,13 +242,8 @@ function PreviewRowView({
         {row.levelPin ? <Icon name="Pin" size={11} color={p.muted} /> : null}
       </View>
     ) : null;
-  const marks = (
-    <>
-      {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
-      {row.status ? <StatusMark bucket={row.status} p={p} /> : null}
-    </>
-  );
-  const end = row.hovered ? <HoverButtons settings={settings} g={g} p={p} /> : marks;
+  const status = row.status && (!row.hovered || row.status === "running" || row.status === "needs_input")
+    ? <StatusMark bucket={row.status} p={p} /> : null;
   return (
     <View
       style={{
@@ -278,8 +283,10 @@ function PreviewRowView({
           {row.hovered ? null : pins}
           {layout !== "quiet" ? iconBadge : null}
           {layout === "single" ? facts : null}
+          {row.hovered ? <HoverButtons settings={settings} g={g} p={p} /> : null}
+          {status}
+          {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
           {trailing}
-          {end}
         </View>
         {layout === "two-line" ? facts : null}
       </View>

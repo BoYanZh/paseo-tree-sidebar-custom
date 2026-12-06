@@ -1,23 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { orderHostSessionRoots, orderProjectBlocks, pickHostNewWorkspaceProject, projectSessionPriorities, sectionSessionRootsByStatus, sessionTreeParents, sortSessionRootsByPriority } from "../shared/host-sessions.ts";
+import { orderHostSessionRoots, orderProjectBlocks, pickHostNewWorkspaceProject, projectSessionRanks, sectionSessionRootsByStatus, sessionTreeParents, sortSessionRootsByPriority } from "../shared/host-sessions.ts";
 import type { SidebarGrouping } from "../shared/sidebar-settings.ts";
-import type { NodeMeta } from "../shared/sidebar-logic.ts";
+import { sortSessionTreeByActivity, type NodeMeta } from "../shared/sidebar-logic.ts";
 import type { AgentStatusEntry } from "../shared/sidebar-perf.ts";
 import { buildTree, type TreeNode } from "../shared/tree.ts";
+import { resolveHostFilter } from "../shared/host-filter.ts";
 
-function delegatedSessions(grouping: SidebarGrouping, hidden: string | null = null, parentPresent = true) {
-  const agents = new Map([
+function delegatedSessions(grouping: SidebarGrouping, hidden: string | null = null, parentPresent = true, hostFilters: string[] = []) {
+  const filter = resolveHostFilter(hostFilters, ["devbox", "mac"]);
+  const includesHost = ({ hostId }: { hostId: string }) => filter.size === 0 || filter.has(hostId);
+  const agents = new Map<string, { hostId: string }>([
     ...(parentPresent ? [["parent", { hostId: "devbox" }] as const] : []),
     ["local-child", { hostId: "devbox" }],
     ["remote-child", { hostId: "mac" }],
   ]);
-  const workspaces = new Map([
+  for (const [key, ref] of agents) if (!includesHost(ref)) agents.delete(key);
+  const workspaces = new Map<string, { hostId: string }>([
     ["ws-parent", { hostId: "devbox" }],
     ["ws-local", { hostId: "devbox" }],
     ["ws-remote", { hostId: "mac" }],
     ["ws-empty", { hostId: "mac" }],
   ]);
+  for (const [key, ref] of workspaces) if (!includesHost(ref)) workspaces.delete(key);
   const links = new Map<string, string | null>([["local-child", "parent"], ["remote-child", "parent"]]);
   const agentWorkspace = new Map([["parent", "ws-parent"], ["local-child", "ws-local"], ["remote-child", "ws-remote"]]);
   const shown = (ws: string | undefined) => ws !== hidden;
@@ -41,7 +46,8 @@ test("Status and Project nest Mac work under its devbox parent without changing 
     assert.deepEqual(remote.pointers?.map((p) => p.agents), [["remote-child"]]);
     const status = new Map<string, AgentStatusEntry>([["remote-child", { bucket: "needs_input", activeTurn: false }]]);
     assert.equal(sectionSessionRootsByStatus([{ node: root }], status)[0][0], "done");
-    assert.ok(projectSessionPriorities(blocks, status).get("repo-1")! < projectSessionPriorities(blocks, status).get("repo-2")!);
+    const ranks = projectSessionRanks(blocks, status, new Map(), new Map());
+    assert.ok(ranks.get("repo-1")!.priority < ranks.get("repo-2")!.priority);
   }
 });
 
@@ -61,6 +67,16 @@ test("remote work stays in its own project when the parent is hidden or unavaila
   }
   const parent = delegatedSessions("status", "ws-remote").find((p) => p.projectKey === "repo-1")!.roots[0];
   assert.ok(!parent.children.some((child) => child.key === "remote-child"));
+});
+
+test("filtering out a delegating host leaves selected remote chats visible in every grouping", () => {
+  for (const grouping of ["host", "project", "status"] as const) {
+    const blocks = delegatedSessions(grouping, null, true, ["mac"]);
+    assert.deepEqual(blocks.map((block) => block.projectKey), ["repo-3"]);
+    assert.deepEqual(blocks[0].roots.map((node) => node.key), ["ws-remote"]);
+    assert.deepEqual(blocks[0].idle?.map((node) => node.key), ["ws-empty"]);
+    assert.equal(blocks[0].roots[0].children.length, 0);
+  }
 });
 
 test("hosts order sessions by input, review, working and done while keeping ties stable", () => {
@@ -91,6 +107,25 @@ test("hosts order sessions by input, review, working and done while keeping ties
   const parent = grouped[3][1][2];
   assert.equal(parent, rows[4]);
   assert.equal(parent.node.children[0].key, "permission");
+});
+
+test("Status sorts each section by the chat's own timestamp, newest first", () => {
+  const chat = (key: string, children: readonly TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
+  const finished: TreeNode = { kind: "workspace", key: "carrier", agentKey: "older", children: [chat("child")] };
+  const rows = [finished, chat("unknown"), chat("runner-old"), chat("review-old"), chat("newer"), chat("runner-new"), chat("review-new")].map((node) => ({ node }));
+  const status = new Map<string, AgentStatusEntry>([
+    ["runner-old", { bucket: "running", activeTurn: true }],
+    ["runner-new", { bucket: "running", activeTurn: true }],
+    ["review-old", { bucket: "failed", activeTurn: false }],
+    ["review-new", { bucket: "attention", activeTurn: false }],
+  ]);
+  const meta = new Map<string, NodeMeta>(Object.entries({ older: 200, child: 999, carrier: 999, newer: 201, "runner-old": 301, "runner-new": 302, "review-old": 401, "review-new": 402 })
+    .map(([key, lastActivityMs]) => [key, { lastActivityMs, lastPromptMs: 0, createdMs: 0 }]));
+  assert.deepEqual(sectionSessionRootsByStatus(rows, status, meta).map(([id, group]) => [id, group.map(({ node }) => node.key)]), [
+    ["review", ["review-new", "review-old"]],
+    ["running", ["runner-new", "runner-old"]],
+    ["done", ["newer", "carrier", "unknown"]],
+  ]);
 });
 
 test("orderHostSessionRoots breaks same-priority ties across projects by sortMode and level pins", () => {
@@ -153,11 +188,64 @@ test("projects rerank across hosts by their most urgent descendant, with stable 
   ]);
   // Pinning the urgent branch can remove it from the project body, but not from its priority.
   const visibleProjects = projects.map((project) => project.projectKey === "b:parent" ? { ...project, roots: [] } : project);
-  const ordered = () => orderProjectBlocks(visibleProjects, projectSessionPriorities(projects, status)).map((p) => p.projectKey);
+  const ordered = () => orderProjectBlocks(visibleProjects, projectSessionRanks(projects, status, new Map(), new Map())).map((p) => p.projectKey);
   assert.deepEqual(ordered(), ["b:parent", "a:failed", "b:review", "a:running", "a:empty"]);
   status.set("child", { bucket: "done", activeTurn: false });
   assert.deepEqual(ordered(), ["a:failed", "b:review", "a:running", "a:empty", "b:parent"]);
   assert.deepEqual(projects[4].roots, [pinnedBranch]);
+});
+
+test("equally urgent projects keep their order as both chats stream, and move on the next user input", () => {
+  const workspace = (key: string, agentKey: string): TreeNode => ({ kind: "workspace", key, agentKey, children: [] });
+  const projects = [
+    { projectKey: "a", roots: [workspace("a-ws", "a-chat")] },
+    { projectKey: "b", roots: [workspace("b-ws", "b-chat")] },
+  ];
+  const status = new Map<string, AgentStatusEntry>(["a-chat", "b-chat"].map((key) => [key, { bucket: "running", activeTurn: true }]));
+  const ordered = (aActivity: number, bActivity: number, aPrompt = 100) => {
+    const meta = new Map<string, NodeMeta>([
+      ["a-ws", { lastPromptMs: aPrompt, lastActivityMs: 0, createdMs: 10 }],
+      ["b-ws", { lastPromptMs: 101, lastActivityMs: 0, createdMs: 20 }],
+      ["a-chat", { lastPromptMs: 0, lastActivityMs: aActivity, createdMs: 10 }],
+      ["b-chat", { lastPromptMs: 0, lastActivityMs: bActivity, createdMs: 20 }],
+    ]);
+    return orderProjectBlocks(projects, projectSessionRanks(projects, status, meta, new Map())).map((p) => p.projectKey);
+  };
+  for (const [aActivity, bActivity] of [[200, 199], [200, 201], [202, 201]]) {
+    assert.deepEqual(ordered(aActivity, bActivity), ["b", "a"]);
+  }
+  assert.deepEqual(ordered(202, 203, 202), ["a", "b"]);
+});
+
+test("Project rank uses the latest input across chat workspaces, including pinned nested chats, with stable ties", () => {
+  const agent = (key: string, children: readonly TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
+  const emptyWorkspace: TreeNode = { kind: "workspace", key: "empty-workspace", agentKey: null, children: [] };
+  const projects = [
+    { projectKey: "old", roots: [agent("old-chat", [emptyWorkspace])] },
+    { projectKey: "recent", roots: [agent("parent", [agent("recent-child")])] },
+    { projectKey: "same-time", roots: [agent("same-time-chat")] },
+    { projectKey: "urgent", roots: [agent("urgent-chat")] },
+  ];
+  const status = new Map<string, AgentStatusEntry>([["urgent-chat", { bucket: "needs_input", activeTurn: false }]]);
+  const workspacePrompts = { "old-chat": 200, parent: 100, "recent-child": 201, "same-time-chat": 201, "urgent-chat": 99 };
+  const agentWorkspace = new Map(Object.keys(workspacePrompts).map((key) => [key, `${key}-ws`]));
+  const meta = new Map<string, NodeMeta>(Object.entries(workspacePrompts)
+    .map(([key, lastPromptMs]) => [`${key}-ws`, { lastActivityMs: 0, lastPromptMs, createdMs: 0 }]));
+  meta.set("empty-workspace", { lastActivityMs: 0, lastPromptMs: 999, createdMs: 0 });
+  const visible = projects.map((project) => project.projectKey === "recent" ? { ...project, roots: [] } : project);
+  assert.deepEqual(orderProjectBlocks(visible, projectSessionRanks(projects, status, meta, agentWorkspace)).map((p) => p.projectKey), ["urgent", "recent", "same-time", "old"]);
+});
+
+test("Project sorts sibling chats by the time on their own rows, including workspace carriers", () => {
+  const agent = (key: string): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children: [] });
+  const carrier: TreeNode = { kind: "workspace", key: "shared-workspace", agentKey: "old-chat", children: [agent("old-child"), agent("new-child")] };
+  const nodes = [carrier, agent("new-chat"), agent("unknown")];
+  const meta = new Map<string, NodeMeta>(Object.entries({ "shared-workspace": 999, "old-chat": 100, "old-child": 110, "new-child": 500, "new-chat": 101 })
+    .map(([key, lastActivityMs]) => [key, { lastActivityMs, lastPromptMs: 0, createdMs: 0 }]));
+  const sorted = sortSessionTreeByActivity(nodes, meta);
+  assert.deepEqual(sorted.map((node) => node.key), ["new-chat", "shared-workspace", "unknown"]);
+  assert.deepEqual(sorted[1].children.map((node) => node.key), ["new-child", "old-child"]);
+  assert.deepEqual(carrier.children.map((node) => node.key), ["old-child", "new-child"]);
 });
 
 test("pickHostNewWorkspaceProject prefers active non-chat project, falls back to first non-chat, then chat", () => {

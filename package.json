@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NightWatcher314/paseo-tree-sidebar.git"
+    "url": "git+https://github.com/BoYanZh/paseo-tree-sidebar-custom.git"
   },
-  "homepage": "https://github.com/NightWatcher314/paseo-tree-sidebar#readme",
+  "homepage": "https://github.com/BoYanZh/paseo-tree-sidebar-custom#readme",
   "bugs": {
-    "url": "https://github.com/NightWatcher314/paseo-tree-sidebar/issues"
+    "url": "https://github.com/BoYanZh/paseo-tree-sidebar-custom/issues"
   },
   "files": [
     "paseo-plugin.json",

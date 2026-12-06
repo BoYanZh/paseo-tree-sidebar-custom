@@ -6,7 +6,6 @@ const activityAt = "2026-12-05T00:00:00Z";
 
 test("daemon details cover change requests, checks and actual running services", () => {
   const source = {
-    activityAt,
     githubRuntime: { pullRequest: {
       url: "https://gitlab.example.org/org/repo/-/merge_requests/42",
       state: "open", isMerged: false, isDraft: true,
@@ -20,7 +19,6 @@ test("daemon details cover change requests, checks and actual running services",
     ],
   };
   assert.deepEqual(workspaceDetails(source), {
-    activityAt,
     changeRequest: { number: 42, url: source.githubRuntime.pullRequest.url, state: "draft" },
     checks: "failed",
     service: { name: "web", unhealthy: true },
@@ -30,13 +28,13 @@ test("daemon details cover change requests, checks and actual running services",
 });
 
 test("older or empty workspace descriptors leave absent facts blank", () => {
-  assert.deepEqual(workspaceDetails({ activityAt: null }), { activityAt: null, changeRequest: null, checks: null, service: null });
+  assert.deepEqual(workspaceDetails({}), { changeRequest: null, checks: null, service: null });
   const badLink = { number: 42, url: "file:///tmp/pull/42", state: "closed", isMerged: false, checksStatus: "success" };
-  const detail = workspaceDetails({ activityAt: null, githubRuntime: { pullRequest: badLink } });
+  const detail = workspaceDetails({ githubRuntime: { pullRequest: badLink } });
   assert.equal(detail.changeRequest, null);
   assert.equal(detail.checks, "passed");
   assert.equal(needsWorkspaceDetails(DEFAULT_ROW_DISPLAY), true);
-  assert.equal(needsWorkspaceDetails({ ...DEFAULT_ROW_DISPLAY, changeRequest: false, services: false, checks: "hidden", trailing: "diff" }), false);
+  assert.equal(needsWorkspaceDetails({ ...DEFAULT_ROW_DISPLAY, changeRequest: false, services: false, checks: "hidden" }), false);
 });
 
 test("activity ages use whole units and reject malformed timestamps", () => {

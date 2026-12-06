@@ -8,7 +8,8 @@ import { type Lane, type TreeNode } from "../../shared/tree";
 import { shownBranches } from "../../shared/sidebar-perf";
 import { worktreeBadge, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
-import { CrossHostBadge, WorkspaceRowDetails, WorkspaceRowTrailing } from "./row-details";
+import { CrossHostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
+import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 import {
   ProviderMark,
   StatusMark,
@@ -18,7 +19,7 @@ import {
   agentBucket,
   isAgentTurnActive,
 } from "../marks";
-import { ArchiveModal, useArchive, type ArchiveTarget } from "../archive";
+import { ArchiveModal, WorkspaceArchiveModal, useArchive, type ArchiveTarget } from "../archive";
 import { RenameModal, renameFallback, useAgentRename, useCarrierRename } from "../rename";
 import { runAiRetitle } from "../retitle";
 import { sidebarText } from "../sidebar-strings";
@@ -98,6 +99,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     labels: ctx.settings.rowDisplay.labels ? w.labels : EMPTY_LABELS,
     directory: w.directory,
     indicator: w.indicator,
+    activityAt: node.agentKey === null && ctx.settings.rowDisplay.trailing === "activity" ? emptyWorkspaceActivityAt(w) : null,
     kind: w.kind,
     pinned: w.pinnedAt !== null,
     additions: w.diffStat?.additions ?? null,
@@ -125,6 +127,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     title: a.title,
     parentHostId: a.parentAgent?.hostId ?? null,
     activeTurn: isAgentTurnActive(a.status),
+    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
     bucket: agentBucket(a, ctx.hasPendingPermission(a.ref)),
   }));
   // One name per row: the workspace's own title when it has one (usually the better, AI-made
@@ -134,28 +137,37 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     : undefined;
   // Pinned on the agent; a workspace pinned before pins moved to agents still counts.
   const rowPinned = ws ? (rootAgent ? ctx.isTopPinned(rootAgent.key) || ws.pinned : ws.pinned) : false;
-  // Archiving an agent row archives the agent (and, in Paseo, its sub-sessions) and nothing else:
-  // its workspace stays, as an empty row, until it is cleaned up on purpose. Cleaning up is the
-  // archive of an empty row, or the owning row's "clean up worktree" once nothing runs there.
-  const workspaceTarget: ArchiveTarget | null = useMemo(
-    () =>
-      reference && ws
-        ? {
-            kind: "workspace",
-            ref: reference,
-            rootAgent: null,
-            worktree: ws.kind === "worktree",
-            hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
-          }
-        : null,
+  const soleChat = useKeyed(ctx.soleArchiveChats, node.key);
+  const lastChatKey = node.agentKey !== null && soleChat === node.agentKey ? node.agentKey : undefined;
+  const workspaceFromPrimary = node.agentKey === null || lastChatKey !== undefined;
+  const workspaceTarget = useMemo(
+    () => reference && ws ? {
+      kind: "workspace" as const,
+      ref: reference,
+      worktree: ws.kind === "worktree",
+      hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
+    } : null,
     [reference, ws?.kind, ws?.additions, ws?.deletions],
   );
-  const target: ArchiveTarget | null = useMemo(
-    () => (rootAgent ? { kind: "agent", ref: rootAgent } : workspaceTarget),
-    [rootAgent, workspaceTarget],
+  // Batch selection keeps its original scope. Only the single-row action promotes the last chat.
+  const batchTarget: ArchiveTarget | null = useMemo(
+    () => node.agentKey === null ? workspaceTarget : rootAgent ? { kind: "agent", ref: rootAgent } : null,
+    [node.agentKey, rootAgent, workspaceTarget],
   );
-  const archive = useArchive(target);
-  const cleanup = useArchive(rootAgent && ws?.kind === "worktree" ? workspaceTarget : null);
+  const target = workspaceFromPrimary ? workspaceTarget : batchTarget;
+  const linkedChildCount = useKeyed(ctx.archiveChildCounts, rootAgent?.key ?? "") ?? 0;
+  const activeLinkedChild = useKeyed(ctx.activeArchiveAncestors, rootAgent?.key ?? "") === true;
+  const totalChildren = Math.max(summary?.totalCount ?? 0, linkedChildCount);
+  const workspaceActive = useKeyed(ctx.activeArchiveWorkspaces, node.key) === true;
+  const canArchiveWorkspace = !!workspaceTarget && ws?.indicator !== "running" && !workspaceActive && !root?.activeTurn && !hasActiveDescendants && !activeLinkedChild;
+  const canArchiveBatch = node.agentKey !== null
+    ? !!rootAgent && !!root && !root.activeTurn && !hasActiveDescendants && !activeLinkedChild
+    : canArchiveWorkspace;
+  const canArchive = workspaceFromPrimary ? canArchiveWorkspace && canArchiveBatch : canArchiveBatch;
+  const lastChat = lastChatKey === undefined ? undefined : { key: lastChatKey, byWorkspace: ctx.soleArchiveChats };
+  const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat });
+  const explicitWorkspaceTarget = rootAgent && !lastChat ? workspaceTarget : null;
+  const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const rename = useCarrierRename(reference ?? null, rootAgent ?? null, ws?.title ?? null);
   const beginRename = rename.begin;
   const togglePin = () => {
@@ -173,9 +185,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     rootAgent
       ? ctx.view.navigation.openAgent(rootAgent)
       : reference && ctx.view.navigation.openWorkspace(reference);
-  const canArchive = ws ? (rootAgent ? !root?.activeTurn : ws.indicator !== "running") && !hasActiveDescendants : false;
-  // A worktree goes only when no session runs in it or under its row.
-  const canCleanUp = ws ? ws.indicator !== "running" && !root?.activeTurn && !hasActiveDescendants : false;
   const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
   const terminals = useKeyed(ctx.workspaceTerminals, node.key);
   const hasTerminals = !!terminals && terminals.scripts.length + terminals.terminals.length > 0;
@@ -194,10 +203,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       workspaceRef: reference,
       agentRef: rootAgent ?? null,
       pinned: rowPinned,
-      canArchive,
+      canArchive: canArchiveBatch,
       worktree: ws.kind === "worktree",
       hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
-      archiveTarget: target,
+      archiveTarget: batchTarget,
       activeTurn: rootAgent ? (root?.activeTurn ?? false) : ws.indicator === "running",
       copyRefId: rootAgent ? rootAgent.id : reference.id,
     });
@@ -212,8 +221,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     reference,
     label,
     rootAgent,
-    canArchive,
-    target,
+    canArchiveBatch,
+    batchTarget,
     root?.activeTurn,
   ]);
   useEffect(() => () => setRowDescriptor(node.key, null), [setRowDescriptor, node.key]);
@@ -221,30 +230,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const { p, g, settings } = ctx;
   const parentHostId = rootAgent ? root?.parentHostId ?? null : ws.parentHostId;
   const crossHost = !!parentHostId && parentHostId !== reference.hostId;
-  const totalChildren = summary?.totalCount ?? 0;
   // The status mark belongs to this chat. The capsule reports activity below it.
   const bucket = root?.bucket ?? "done";
-  const modal = target ? (
-    <ArchiveModal
-      state={archive}
-      title={label}
-      target={target}
-      descendants={totalChildren}
-      danger={target.kind === "workspace" && target.worktree}
-      p={p}
-    />
+  const modal = target?.kind === "agent" ? (
+    <ArchiveModal state={archive} title={label} target={target} descendants={totalChildren} danger={false} p={p} confirmHidden={!canArchive} error={!canArchive && !archive.pending ? t("archiveBecameBlocked") : undefined} />
   ) : null;
-  const cleanupModal = workspaceTarget ? (
-    <ArchiveModal
-      state={cleanup}
-      title={label}
-      warning={[t(workspaceTarget.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"), t("cleanUpWorktreeAgents")]
-        .map((part) => `• ${part}`)
-        .join("\n")}
-      danger
-      labels={{ heading: t("cleanUpWorktreeTitle"), icon: "FolderX", confirm: t("cleanUpWorktree"), pending: t("archiving"), cancel: t("cancel") }}
-      p={p}
-    />
+  const shownWorkspaceTarget = workspaceFromPrimary ? workspaceTarget : explicitWorkspaceTarget;
+  const workspaceArchiveModal = shownWorkspaceTarget ? (
+    <WorkspaceArchiveModal state={workspaceFromPrimary ? archive : archiveWorkspace} title={ws.label} target={shownWorkspaceTarget} p={p} enabled={workspaceFromPrimary ? canArchive : canArchiveWorkspace} />
   ) : null;
   const canRetitle = ctx.retitleAvailable(reference.hostId);
   const triggerAiRetitle = () => runAiRetitle(paseo, reference, rootAgent?.id, toast, te);
@@ -314,10 +307,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         onPress: triggerAiRetitle,
       });
     }
-    if (totalChildren > 0) {
+    if (summary && summary.totalCount > 0) {
       items.push({
         id: "toggle-children",
-        label: open ? te("collapseChildren", { n: totalChildren }) : te("expandChildren", { n: totalChildren }),
+        label: open ? te("collapseChildren", { n: summary.totalCount }) : te("expandChildren", { n: summary.totalCount }),
         icon: open ? "ChevronUp" : "ChevronDown",
         onPress: () => ctx.toggleNode(node.key, true),
       });
@@ -343,24 +336,24 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       },
       {
         id: "archive",
-        label: t("archive"),
+        label: t(lastChat ? "archiveChatAndWorkspace" : workspaceFromPrimary ? "archiveWorkspace" : "archiveChat"),
         icon: "Archive",
         separatorBefore: true,
-        disabled: !canArchive,
+        disabled: !canArchive || archive.pending || archiveWorkspace.pending,
         disabledReason: !canArchive ? te("archiveBlocked") : undefined,
-        danger: true,
+        danger: workspaceFromPrimary && workspaceTarget?.worktree,
         onPress: archive.begin,
       },
     );
-    if (rootAgent && ws.kind === "worktree") {
+    if (explicitWorkspaceTarget) {
       items.push({
-        id: "clean-up-worktree",
-        label: t("cleanUpWorktree"),
-        icon: "FolderX",
-        disabled: !canCleanUp,
-        disabledReason: !canCleanUp ? te("archiveBlocked") : undefined,
-        danger: true,
-        onPress: cleanup.begin,
+        id: "archive-workspace",
+        label: t("archiveWorkspace"),
+        icon: "Archive",
+        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending,
+        disabledReason: !canArchiveWorkspace ? te("archiveBlocked") : undefined,
+        danger: explicitWorkspaceTarget.worktree,
+        onPress: archiveWorkspace.begin,
       });
     }
     return items;
@@ -379,7 +372,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   return (
     <>
     {modal}
-    {cleanupModal}
+    {workspaceArchiveModal}
     {renameModal}
     <Row
       depth={depth}
@@ -413,7 +406,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !cleanup.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing;
         const title = (
           <Text
             numberOfLines={1}
@@ -429,15 +422,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         const pins = actions ? null : <PinMark global={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const status = (
           <>
-            {actions ? (
-              <View style={{ flexDirection: "row", gap: 2 }}>
-                <HoverActions items={buildMenuItems()} unpin={rowPinned ? togglePin : undefined} ctx={ctx} />
-                {bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
-              </View>
-            ) : (
-              <StatusMark bucket={bucket} p={p} />
-            )}
-            <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
+            {actions ? <HoverActions items={buildMenuItems()} unpin={rowPinned ? togglePin : undefined} ctx={ctx} /> : null}
+            {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
+            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
         );
         const layout = settings.rowLayout;
@@ -451,16 +438,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             extra={hasTerminals ? <TerminalChips workspaceKey={node.key} height={SUB_LINE} ctx={ctx} /> : null}
           />
         ) : null;
-        const trailing = layout !== "quiet" ? (
-          <WorkspaceRowTrailing settings={settings} p={p} reference={reference} diff={workspaceDiff} />
-        ) : null;
+        const trailing = <WorkspaceTrailing settings={settings} p={p} diff={workspaceDiff} activityAt={root?.activityAt ?? ws.activityAt} />;
         const body = (
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
               {title}{pins}{iconBadge}
               {crossHost ? <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} /> : null}
               {layout === "single" ? facts : null}
-              {trailing}{status}
+              {status}{trailing}
             </View>
             {layout === "two-line" ? facts : null}
           </>
@@ -516,6 +501,7 @@ export const AgentRow = memo(function AgentRow({
     attentionReason: a.attentionReason,
     parentAgent: a.parentAgent?.key ?? null,
     parentHostId: a.parentAgent?.hostId ?? null,
+    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
     cwd: a.cwd,
   }));
   const active = ctx.view.active.agent?.key === node.key;
@@ -524,7 +510,10 @@ export const AgentRow = memo(function AgentRow({
   const { t: te } = useTranslation(extText);
   const summary = useKeyed(ctx.descendantSummary, node.key);
   const hasActiveDescendants = summary?.hasActiveDescendants ?? false;
-  const target: ArchiveTarget | null = useMemo(
+  const linkedChildCount = useKeyed(ctx.archiveChildCounts, node.key) ?? 0;
+  const activeLinkedChild = useKeyed(ctx.activeArchiveAncestors, node.key) === true;
+  const totalChildren = Math.max(summary?.totalCount ?? 0, linkedChildCount);
+  const chatTarget: ArchiveTarget | null = useMemo(
     () => (reference ? { kind: "agent", ref: reference } : null),
     [reference],
   );
@@ -534,45 +523,49 @@ export const AgentRow = memo(function AgentRow({
   };
   const agentWsKey = ctx.agentWorkspace.get(node.key);
   const agentWsRef = agentWsKey ? (ctx.workspaceRefs.get(agentWsKey) ?? null) : null;
-  // A row that owns a workspace other than its parent's shows that workspace's terminals, diff and worktree cleanup.
   const ownWorkspace = away && node.ownsWorkspace ? away : null;
-  const ownWsRef = ownWorkspace ? agentWsRef : null;
+  const soleChat = useKeyed(ctx.soleArchiveChats, agentWsKey ?? "");
+  const lastChat = soleChat === node.key;
+  // An AgentRow can be the last chat without being the displayed workspace owner.
+  const archiveWorkspaceFacts = !!ownWorkspace || lastChat;
   const agentWorkspaceFacts = useWorkspace(agentWsRef ?? "", (w) => ({
-    kind: ownWorkspace ? w.kind : null,
-    indicator: ownWorkspace ? w.indicator : null,
+    label: archiveWorkspaceFacts ? w.title ?? w.name : null,
+    kind: archiveWorkspaceFacts ? w.kind : null,
+    indicator: archiveWorkspaceFacts ? w.indicator : null,
     branch: w.branch,
     project: w.projectDisplayName,
     labels: ctx.settings.rowDisplay.labels ? w.labels : EMPTY_LABELS,
-    additions: ownWorkspace ? w.diffStat?.additions ?? null : null,
-    deletions: ownWorkspace ? w.diffStat?.deletions ?? null : null,
+    additions: archiveWorkspaceFacts ? w.diffStat?.additions ?? null : null,
+    deletions: archiveWorkspaceFacts ? w.diffStat?.deletions ?? null : null,
   }));
   const ownWs = ownWorkspace ? agentWorkspaceFacts : null;
   const ownDiff =
     ownWs && ownWs.additions !== null && ownWs.deletions !== null
       ? { additions: ownWs.additions, deletions: ownWs.deletions }
       : null;
-  const isOwnWorktree = !!ownWsRef && ownWs?.kind === "worktree";
+  const isOwnWorktree = !!agentWsRef && ownWs?.kind === "worktree";
   const ownHasChanges = ownDiff !== null && ownDiff.additions + ownDiff.deletions > 0;
-  const cleanupTarget: ArchiveTarget | null = useMemo(
-    () =>
-      isOwnWorktree && ownWsRef
-        ? {
-            kind: "workspace",
-            ref: ownWsRef,
-            rootAgent: reference ?? null,
-            worktree: true,
-            hasChanges: ownHasChanges,
-          }
-        : null,
-    [isOwnWorktree, ownWsRef, reference, ownHasChanges],
+  const hasArchiveWorkspace = !!agentWorkspaceFacts && archiveWorkspaceFacts;
+  const archiveWorktree = agentWorkspaceFacts?.kind === "worktree";
+  const archiveHasChanges = (agentWorkspaceFacts?.additions ?? 0) + (agentWorkspaceFacts?.deletions ?? 0) > 0;
+  const workspaceTarget = useMemo(
+    () => agentWsRef && hasArchiveWorkspace ? {
+      kind: "workspace" as const,
+      ref: agentWsRef,
+      worktree: archiveWorktree,
+      hasChanges: archiveHasChanges,
+    } : null,
+    [agentWsRef, hasArchiveWorkspace, archiveWorktree, archiveHasChanges],
   );
-  const archive = useArchive(target);
-  const cleanup = useArchive(cleanupTarget);
-  const canArchive = agent ? !isAgentTurnActive(agent.status) && !hasActiveDescendants : false;
-  const canCleanUp =
-    isOwnWorktree && agent
-      ? ownWs!.indicator !== "running" && !isAgentTurnActive(agent.status) && !hasActiveDescendants
-      : false;
+  const workspaceActive = useKeyed(ctx.activeArchiveWorkspaces, agentWsKey ?? "") === true;
+  const canArchiveChat = !!agent && !isAgentTurnActive(agent.status) && !hasActiveDescendants && !activeLinkedChild;
+  const canArchiveWorkspace = !!workspaceTarget && agentWorkspaceFacts?.indicator !== "running" && !workspaceActive && canArchiveChat;
+  const target = lastChat ? workspaceTarget : chatTarget;
+  const canArchive = lastChat ? canArchiveWorkspace : canArchiveChat;
+  const lastChatArchive = lastChat ? { key: node.key, byWorkspace: ctx.soleArchiveChats } : undefined;
+  const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat: lastChatArchive });
+  const explicitWorkspaceTarget = ownWorkspace && !lastChat ? workspaceTarget : null;
+  const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
   const ownTerminals = useKeyed(ctx.workspaceTerminals, ownWorkspace ?? "");
   const hasTerminals = !!ownWorkspace && !!ownTerminals && ownTerminals.scripts.length + ownTerminals.terminals.length > 0;
@@ -591,10 +584,10 @@ export const AgentRow = memo(function AgentRow({
       workspaceRef: node.ownsWorkspace ? agentWsRef : null,
       agentRef: reference,
       pinned,
-      canArchive,
+      canArchive: canArchiveChat,
       worktree: isOwnWorktree,
       hasChanges: ownHasChanges,
-      archiveTarget: target,
+      archiveTarget: chatTarget,
       activeTurn: isAgentTurnActive(agent.status),
       copyRefId: reference.id,
     });
@@ -607,43 +600,26 @@ export const AgentRow = memo(function AgentRow({
     pinned,
     reference,
     agentWsRef,
-    canArchive,
+    canArchiveChat,
     isOwnWorktree,
     ownHasChanges,
-    target,
+    chatTarget,
   ]);
   useEffect(() => () => setRowDescriptor(node.key, null), [setRowDescriptor, node.key]);
   if (!agent || !reference) return null;
   const { p, g, settings } = ctx;
   const parentHostId = agent.parentHostId;
   const crossHost = !!parentHostId && parentHostId !== reference.hostId;
-  const totalChildren = summary?.totalCount ?? 0;
   const badge = worktreeBadge(worktree);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
   const showFullBadge = badgeMode === "full" && showBadge;
   const showIconBadge = badgeMode === "icon" || (badgeMode === "full" && !showBadge);
-  const modal = target ? (
-    <ArchiveModal
-      state={archive}
-      title={agent.label}
-      target={target}
-      descendants={totalChildren}
-      danger={false}
-      p={p}
-    />
+  const modal = target?.kind === "agent" ? (
+    <ArchiveModal state={archive} title={agent.label} target={target} descendants={totalChildren} danger={false} p={p} confirmHidden={!canArchive} error={!canArchive && !archive.pending ? t("archiveBecameBlocked") : undefined} />
   ) : null;
-  const cleanupModal = cleanupTarget ? (
-    <ArchiveModal
-      state={cleanup}
-      title={agent.label}
-      warning={[t(cleanupTarget.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"), t("cleanUpWorktreeAgents")]
-        .map((part) => `• ${part}`)
-        .join("\n")}
-      danger
-      labels={{ heading: t("cleanUpWorktreeTitle"), icon: "FolderX", confirm: t("cleanUpWorktree"), pending: t("archiving"), cancel: t("cancel") }}
-      p={p}
-    />
+  const workspaceArchiveModal = workspaceTarget ? (
+    <WorkspaceArchiveModal state={lastChat ? archive : archiveWorkspace} title={agentWorkspaceFacts?.label ?? agent.label} target={workspaceTarget} p={p} enabled={canArchiveWorkspace} />
   ) : null;
 
   const buildMenuItems = (): ContextMenuItem[] => {
@@ -680,10 +656,10 @@ export const AgentRow = memo(function AgentRow({
       disabledReason: rename.available ? undefined : t("renameOtherHost"),
       onPress: rename.begin,
     });
-    if (totalChildren > 0) {
+    if (summary && summary.totalCount > 0) {
       items.push({
         id: "toggle-children",
-        label: open ? te("collapseChildren", { n: totalChildren }) : te("expandChildren", { n: totalChildren }),
+        label: open ? te("collapseChildren", { n: summary.totalCount }) : te("expandChildren", { n: summary.totalCount }),
         icon: open ? "ChevronUp" : "ChevronDown",
         onPress: () => ctx.toggleNode(node.key, true),
       });
@@ -710,24 +686,24 @@ export const AgentRow = memo(function AgentRow({
       },
       {
         id: "archive",
-        label: t("archive"),
+        label: t(lastChat ? "archiveChatAndWorkspace" : "archiveChat"),
         icon: "Archive",
         separatorBefore: true,
-        disabled: !canArchive,
+        disabled: !canArchive || archive.pending || archiveWorkspace.pending,
         disabledReason: !canArchive ? te("archiveBlocked") : undefined,
-        danger: true,
+        danger: lastChat && workspaceTarget?.worktree,
         onPress: archive.begin,
       },
     );
-    if (isOwnWorktree) {
+    if (explicitWorkspaceTarget) {
       items.push({
-        id: "clean-up-worktree",
-        label: t("cleanUpWorktree"),
-        icon: "FolderX",
-        disabled: !canCleanUp,
-        disabledReason: !canCleanUp ? te("archiveBlocked") : undefined,
-        danger: true,
-        onPress: cleanup.begin,
+        id: "archive-workspace",
+        label: t("archiveWorkspace"),
+        icon: "Archive",
+        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending,
+        disabledReason: !canArchiveWorkspace ? te("archiveBlocked") : undefined,
+        danger: explicitWorkspaceTarget.worktree,
+        onPress: archiveWorkspace.begin,
       });
     }
     return items;
@@ -747,7 +723,7 @@ export const AgentRow = memo(function AgentRow({
   return (
     <>
     {modal}
-    {cleanupModal}
+    {workspaceArchiveModal}
     <RenameModal state={rename} p={p} />
     <Row
       depth={depth}
@@ -779,7 +755,7 @@ export const AgentRow = memo(function AgentRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !cleanup.confirming && !rename.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !rename.editing;
         const title = (
           <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
             {agent.label}
@@ -788,15 +764,9 @@ export const AgentRow = memo(function AgentRow({
         const pins = actions ? null : <PinMark global={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const status = (
           <>
-            {actions ? (
-              <View style={{ flexDirection: "row", gap: 2 }}>
-                <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} />
-                {bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
-              </View>
-            ) : (
-              <StatusMark bucket={bucket} p={p} />
-            )}
-            <RowCapsule node={node} open={open} summary={summary} running={runningBadge} ctx={ctx} />
+            {actions ? <HoverActions items={buildMenuItems()} unpin={pinned ? togglePin : undefined} ctx={ctx} /> : null}
+            {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
+            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
         );
         const layout = settings.rowLayout;
@@ -819,16 +789,14 @@ export const AgentRow = memo(function AgentRow({
             {settings.rowDisplay.project && project ? <ForeignProjectChip projectKey={project} ctx={ctx} /> : null}
           </View>
         ) : null;
-        const trailing = layout !== "quiet" && ownWsRef ? (
-          <WorkspaceRowTrailing settings={settings} p={p} reference={ownWsRef} diff={ownDiff} />
-        ) : null;
+        const trailing = <WorkspaceTrailing settings={settings} p={p} diff={ownDiff} activityAt={agent.activityAt} />;
         const body = (
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
               {title}{pins}{iconBadge}
               {crossHost ? <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} /> : null}
               {layout === "single" ? facts : null}
-              {trailing}{status}
+              {status}{trailing}
             </View>
             {layout === "two-line" ? facts : null}
           </>

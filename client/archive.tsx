@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { usePaseo, useTranslation, type AgentRef, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
+import type { KeyedStore } from "./keyed-store";
 import { TITLE_LINE, type Palette } from "./look";
 import { sidebarText } from "./sidebar-strings";
 
@@ -9,8 +10,6 @@ export type ArchiveTarget =
   | {
       kind: "workspace";
       ref: WorkspaceRef;
-      /** The root agent the row stands for; archived first so its sub-sessions go with it. */
-      rootAgent: AgentRef | null;
       worktree: boolean;
       hasChanges: boolean;
     }
@@ -24,49 +23,115 @@ export interface ArchiveState {
   confirm(): void;
 }
 
-/**
- * Archive is two steps: the row first asks, then archives. Paseo's own sidebar confirms risky
- * worktree archives because the host removes the worktree, uncommitted work included; here
- * every archive asks, and the question says what goes with it.
- */
-export function useArchive(target: ArchiveTarget | null): ArchiveState {
+type ArchiveOptions = {
+  enabled: boolean;
+  descendants: number;
+  lastChat?: { key: string; byWorkspace: Pick<KeyedStore<string | null>, "get"> };
+};
+
+/** Archive a leaf chat directly; require confirmation for branches and whole workspaces. */
+export function useArchive(target: ArchiveTarget | null, { enabled, descendants, lastChat }: ArchiveOptions): ArchiveState {
   const paseo = usePaseo();
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
-  const [confirming, setConfirming] = useState(false);
+  // A last-chat confirmation belongs to that chat, not any row that later represents the workspace.
+  const lastChatKey = lastChat?.key;
+  const membership = lastChat?.byWorkspace;
+  const targetKey = target ? JSON.stringify([target.kind, target.ref.key, lastChatKey ?? null]) : null;
+  const [confirmation, setConfirmation] = useState<{ key: string } | null>(null);
+  const openConfirmation = useRef(confirmation);
+  const confirming = confirmation !== null && confirmation.key === targetKey;
   const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const cancel = useCallback(() => {
+    if (inFlight.current) return;
+    openConfirmation.current = null;
+    setConfirmation(null);
+  }, []);
+  // Menus retain callbacks after the row rerenders. Only act on a current, committed target.
+  const latest = useRef({ target, targetKey, enabled, descendants, lastChatKey, membership });
+  useLayoutEffect(() => {
+    latest.current = { target, targetKey, enabled, descendants, lastChatKey, membership };
+    if (openConfirmation.current && openConfirmation.current.key !== targetKey) cancel();
+    return () => { latest.current.enabled = false; };
+  }, [target, targetKey, enabled, descendants, lastChatKey, membership, cancel]);
 
-  const confirm = useCallback(() => {
-    if (!target || pending) return;
+  const currentTarget = useCallback((key: string) => {
+    const current = latest.current;
+    const target = current.target;
+    if (!target || current.targetKey !== key || !current.enabled || inFlight.current) return null;
+    // The membership store can see a new chat before this row has rerendered.
+    if (current.lastChatKey !== undefined && current.membership?.get(target.ref.key) !== current.lastChatKey) return null;
+    return target;
+  }, []);
+  const run = useCallback((key: string) => {
+    const target = currentTarget(key);
+    if (!target) return;
+    inFlight.current = true;
     setPending(true);
-    const run = async () => {
+    const archive = async () => {
       if (target.kind === "workspace") {
-        if (target.rootAgent) await paseo.agents.ref(target.rootAgent).archive();
         const result = await paseo.workspaces.ref(target.ref).archive();
-        if (result.error) throw new Error(result.error);
+        if (result.error || !result.archivedAt) throw new Error(result.error ?? t("archiveFailed"));
       } else {
         await paseo.agents.ref(target.ref).archive();
       }
-      // The row just vanishes otherwise; say where it went.
       toast.show(t("archiveDone"));
     };
-    run()
-      .catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : t("archiveFailed"));
-      })
+    void archive()
+      .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t("archiveFailed")))
       .finally(() => {
+        inFlight.current = false;
         setPending(false);
-        setConfirming(false);
+        cancel();
       });
-  }, [paseo, target, pending, toast, t]);
+  }, [currentTarget, paseo, toast, t, cancel]);
 
   return {
     confirming,
     pending,
-    begin: useCallback(() => target && setConfirming(true), [target]),
-    cancel: useCallback(() => setConfirming(false), []),
-    confirm,
+    begin: useCallback(() => {
+      if (targetKey === null || openConfirmation.current?.key === targetKey) return;
+      const target = currentTarget(targetKey);
+      if (!target) return;
+      if (target.kind === "agent" && latest.current.descendants === 0) {
+        run(targetKey);
+      } else {
+        const next = { key: targetKey };
+        openConfirmation.current = next;
+        setConfirmation(next);
+      }
+    }, [targetKey, currentTarget, run]),
+    cancel,
+    confirm: useCallback(() => {
+      if (confirmation && confirmation === openConfirmation.current && confirmation.key === targetKey) run(confirmation.key);
+    }, [confirmation, targetKey, run]),
   };
+}
+
+export function WorkspaceArchiveModal({ state, title, target, p, enabled }: {
+  state: ArchiveState;
+  title: string;
+  target: Extract<ArchiveTarget, { kind: "workspace" }>;
+  p: Palette;
+  enabled: boolean;
+}) {
+  const { t } = useTranslation(sidebarText);
+  if (!state.confirming) return null;
+  const contents = t("archiveWorkspaceContents");
+  const warning = target.worktree
+    ? `• ${contents}\n• ${t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree")}`
+    : contents;
+  return <ArchiveModal
+    state={state}
+    title={title}
+    warning={warning}
+    danger={target.worktree}
+    p={p}
+    confirmHidden={!enabled}
+    error={!enabled && !state.pending ? t("archiveBecameBlocked") : undefined}
+    labels={{ heading: t("archiveWorkspaceTitle"), icon: "Archive", confirm: t("archiveWorkspace"), pending: t("archiving"), cancel: t("cancel") }}
+  />;
 }
 
 /** Trailing button shown on hover in place of the status mark. */
@@ -127,7 +192,7 @@ function ArchiveModalInner({
   ...content
 }: ArchiveModalProps) {
   const { t } = useTranslation(sidebarText);
-  const l = labels ?? { heading: t("archiveTitle"), icon: "Archive", confirm: t("archive"), pending: t("archiving"), cancel: t("cancel") };
+  const l = labels ?? { heading: t("archiveTitle"), icon: "Archive", confirm: t("archiveChat"), pending: t("archiving"), cancel: t("cancel") };
   let warning: string;
   if ("warning" in content) {
     warning = content.warning;
@@ -137,7 +202,7 @@ function ArchiveModalInner({
     if (target.kind === "workspace" && target.worktree) {
       parts.push(t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"));
     }
-    if (descendants > 0) parts.push(t("archiveDescendants", { n: descendants }));
+    if (descendants > 0) parts.push(t("archiveDescendants"));
     // One line per consequence: run together, the folder warnings got lost among the counts.
     warning = parts.length ? parts.map((part) => `• ${part}`).join("\n") : t("archiveMove");
   }

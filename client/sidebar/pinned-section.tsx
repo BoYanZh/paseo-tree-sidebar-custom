@@ -20,7 +20,8 @@ import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
-import { WorkspaceRowDetails, WorkspaceRowTrailing } from "../tree/row-details";
+import { WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
+import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
 
@@ -31,19 +32,19 @@ export const PinnedSection = memo(function PinnedSection({
   p,
   g,
   settings,
+  includesHost,
   resolveRootAgent,
   hasPendingPermission,
   onOpenContextMenu,
   renderTreeRow,
   topPins,
   setTopPinned,
-  isHostVisible,
-  hostId,
 }: {
   view: PluginSidebarViewProps;
   p: Palette;
   g: SidebarGeometry;
   settings: SidebarSettings;
+  includesHost(hostId: string): boolean;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
   hasPendingPermission(ref: AgentRef): boolean;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
@@ -53,26 +54,20 @@ export const PinnedSection = memo(function PinnedSection({
   /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
-  isHostVisible(hostId: string): boolean;
-  hostId?: string;
 }) {
+  const { t } = useTranslation(extText);
   const show = settings.showPinnedSection;
-  const wherePinnedWorkspace = useCallback(
-    (w: PluginWorkspaceSnapshot) => visiblePinned(w) && isHostVisible(w.ref.hostId),
-    [isHostVisible],
-  );
   const pinnedRefs = useWorkspaces({
-    hosts: hostId ? [hostId] : undefined,
-    where: show ? wherePinnedWorkspace : NEVER,
+    where: show ? (w) => visiblePinned(w) && includesHost(w.ref.hostId) : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
   // Agents pinned by this sidebar, newest pin first; a pin whose agent is gone shows nothing.
   const pinOrder = useMemo(() => new Map(topPins.map((key, i) => [key, i] as const)), [topPins]);
   const wherePinnedAgent = useCallback(
-    (a: PluginAgentSnapshot) => !a.background && isHostVisible(a.ref.hostId) && pinOrder.has(a.ref.key),
-    [isHostVisible, pinOrder],
+    (a: PluginAgentSnapshot) => !a.background && includesHost(a.ref.hostId) && pinOrder.has(a.ref.key),
+    [includesHost, pinOrder],
   );
-  const pinnedAgents = [...useAgents({ hosts: hostId ? [hostId] : undefined, where: show ? wherePinnedAgent : NEVER })].sort(
+  const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
   );
   const pinnedAgentKeys = new Set(pinnedAgents.map((ref) => ref.key));
@@ -87,12 +82,15 @@ export const PinnedSection = memo(function PinnedSection({
   return (
     <View
       style={{
-        paddingBottom: 6,
-        marginBottom: Math.max(4, g.projectBlockGap - 2),
+        paddingBottom: g.sectionHeaderGap,
         borderBottomWidth: 1,
         borderBottomColor: p.guide,
       }}
+      testID="tree-sidebar-pinned"
     >
+      <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>
+        {t("pinnedTag")}
+      </Text>
       {pinnedAgents.map((ref) => (
         <PinnedAgentRow
           key={ref.key}
@@ -190,11 +188,13 @@ const PinnedRow = memo(function PinnedRow({
     additions: w.diffStat?.additions ?? null,
     deletions: w.diffStat?.deletions ?? null,
     directory: w.directory,
+    activityAt: !rootRef && settings.rowDisplay.trailing === "activity" ? emptyWorkspaceActivityAt(w) : null,
   }));
 
   const rootAgent = useAgent(rootRef ?? reference.key, (a) => ({
     provider: a.provider,
     title: a.title,
+    activityAt: settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
     bucket: agentBucket(a, hasPendingPermission(a.ref)),
   }));
 
@@ -360,9 +360,9 @@ const PinnedRow = memo(function PinnedRow({
               </Text>
             </View>
             {layout === "single" ? facts : null}
-            <WorkspaceRowTrailing settings={settings} p={p} reference={reference} diff={diff} />
             <Icon name="Pin" size={11} color={p.muted} />
             <StatusMark bucket={bucket} p={p} />
+            <WorkspaceTrailing settings={settings} p={p} diff={diff} activityAt={rootAgent?.activityAt ?? ws.activityAt} />
           </View>
           {layout === "two-line" ? facts : null}
         </View>

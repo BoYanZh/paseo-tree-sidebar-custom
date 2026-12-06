@@ -25,8 +25,8 @@ export interface DensityValues {
   readonly rowMinHeight: number;
   readonly rowPaddingY: number;
   readonly rowGap: number;
-  readonly projectGapBelow: number;
-  readonly projectBlockGap: number;
+  readonly sectionHeaderGap: number;
+  readonly sectionGap: number;
   readonly titleFontSize: number;
 }
 
@@ -38,8 +38,8 @@ export const DENSITY_PRESETS: Record<DensityPreset, DensityValues> = {
     rowMinHeight: 32,
     rowPaddingY: 5,
     rowGap: 2,
-    projectGapBelow: 2,
-    projectBlockGap: 8,
+    sectionHeaderGap: 2,
+    sectionGap: 2,
     titleFontSize: 13,
   },
   standard: {
@@ -48,8 +48,8 @@ export const DENSITY_PRESETS: Record<DensityPreset, DensityValues> = {
     rowMinHeight: 36,
     rowPaddingY: 7,
     rowGap: 2,
-    projectGapBelow: 4,
-    projectBlockGap: 12,
+    sectionHeaderGap: 3,
+    sectionGap: 4,
     titleFontSize: 14,
   },
   relaxed: {
@@ -58,8 +58,8 @@ export const DENSITY_PRESETS: Record<DensityPreset, DensityValues> = {
     rowMinHeight: 40,
     rowPaddingY: 9,
     rowGap: 4,
-    projectGapBelow: 6,
-    projectBlockGap: 14,
+    sectionHeaderGap: 4,
+    sectionGap: 6,
     titleFontSize: 14,
   },
 };
@@ -90,12 +90,14 @@ const sidebarSettingsValues = z.object({
   grouping: z.enum(SIDEBAR_GROUPINGS).default("status"),
   showEmptyProjects: z.boolean().default(false),
   collapsedHostIds: z.array(z.string()).default([]),
+  /** Empty means all configured hosts; independent of grouping and section collapse. */
+  hostFilters: z.array(z.string()).default([]),
   hostOrder: z.array(z.string()).default([]),
   hostAppearance: z.record(z.string(), hostAppearanceEntrySchema).default({}),
   showPinnedSection: z.boolean().default(true),
   /** The General project for chats outside any project (~/.paseo-chat). Off: not shown, folder not created. */
   showGeneral: z.boolean().default(true),
-  /** A project's top row pinned to the pinned section leaves the project (nested rows stay put). */
+  /** In Project grouping, show pinned chats only in the pinned section rather than also under their project. */
   pinnedLeaveProject: z.boolean().default(true),
   showRunningItems: z.boolean().default(true),
   maxRunningRows: z.number().int().min(SIDEBAR_LIMITS.maxRunningRows.min).max(SIDEBAR_LIMITS.maxRunningRows.max).default(4),
@@ -153,8 +155,9 @@ export interface SidebarGeometry {
   readonly rowPaddingY: number;
   readonly rowGap: number;
   readonly lineGap: number;
-  readonly projectGapBelow: number;
-  readonly projectBlockGap: number;
+  readonly sectionHeaderGap: number;
+  readonly sectionGap: number;
+  readonly projectHeaderHeight: number;
   readonly indentStep: number;
   readonly maxIndentDepth: number;
   readonly x0: number;
@@ -190,8 +193,10 @@ export function computeGeometry(settings: Pick<SidebarSettings, "densityPreset">
     rowPaddingY: density.rowPaddingY,
     rowGap: density.rowGap,
     lineGap,
-    projectGapBelow: density.projectGapBelow,
-    projectBlockGap: density.projectBlockGap,
+    sectionHeaderGap: density.sectionHeaderGap,
+    sectionGap: density.sectionGap,
+    // Desktop project headings are shorter than chat rows, but still fit their 24 px actions.
+    projectHeaderHeight: Math.max(24, density.rowMinHeight - 8),
     indentStep,
     maxIndentDepth,
     x0,

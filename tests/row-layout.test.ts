@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as rowDisplay from "../shared/row-display.ts";
 import * as hostAppearance from "../shared/host-appearance.ts";
+import * as hostFilter from "../shared/host-filter.ts";
 import * as sidebarSettings from "../shared/sidebar-settings.ts";
 import * as sidebarLogic from "../shared/sidebar-logic.ts";
+import { partitionPinnedRows } from "../client/sidebar-visibility.ts";
+import { sectionSessionRootsByStatus } from "../shared/host-sessions.ts";
+import type { TreeNode } from "../shared/tree.ts";
 import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
 
 const { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, sidebarSettingsSchema } = sidebarSettings;
@@ -12,13 +16,14 @@ const translations = { useTranslation: () => ({ t: (key: string, args?: { host?:
 const modules = {
   "../../shared/row-display": rowDisplay,
   "../../shared/host-appearance": hostAppearance,
+  "../../shared/host-filter": hostFilter,
   "../../shared/sidebar-settings": sidebarSettings,
   "../../shared/sidebar-logic": sidebarLogic,
   "@getpaseo/plugin/client": { ...translations, useHosts: () => [{ serverId: "mac", label: "Mac" }, { serverId: "devbox", label: "Devbox" }] },
   "@getpaseo/plugin/client/ui": { Icon: "Icon", useToast: () => ({ error() {} }) },
 };
 
-const { PreviewRowView } = loadClient("client/sidebar/live-preview.tsx", ["PreviewRowView"], {
+const { LivePreview, PreviewRowView, ProjectHeader } = loadClient("client/sidebar/live-preview.tsx", ["PreviewRowView", "ProjectHeader"], {
   modules: {
     ...modules,
     "../tree/row": { HOVER_ICON: {} },
@@ -35,6 +40,106 @@ function preview(layout: sidebarSettings.RowLayout, row: Record<string, unknown>
 
 const named = (tree: unknown, name: string) => findAll(tree, (el) => typeName(el) === name);
 
+test("Project headers use the owning host’s appearance and keep hide in the menu only", () => {
+  const runtime = createReact();
+  const { ProjectRow } = loadClient("client/tree/project.tsx", [], {
+    react: { ...runtime.react, useContext: () => null },
+    modules: {
+      ...modules,
+      "@getpaseo/plugin/client": { ...modules["@getpaseo/plugin/client"], useProject: () => ({ displayName: "paseo" }) },
+      "../hide-project": { useHideProject: () => ({ begin() {} }), useDeleteProject: () => ({ available: true }) },
+      "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
+      "../marks": { StatusMark: "StatusMark" },
+      "./context": { DragTargetContext: {} },
+      "./row": { useDragSource: () => ({}) },
+      "../keyed-store": { useKeyed: () => "running" },
+    },
+  });
+  const settings = {
+    ...DEFAULT_SIDEBAR_SETTINGS,
+    hostAppearance: { mac: { icon: "laptop", color: "teal" } },
+  };
+  let menu: readonly { id: string }[] = [];
+  const ctx = {
+    p: { ...p, dark: true }, g: computeGeometry(settings), settings,
+    isChatProject: () => false,
+    hostLabel: (hostId: string) => new Map([["mac", "Mac"], ["devbox", "Devbox"]]).get(hostId) ?? hostId,
+    projectIndex: new Map(), view: { active: {} }, guard: (fn: unknown) => fn,
+    unreadInProject: () => [], openContextMenu: (_name: string, _x: number, _y: number, items: typeof menu) => { menu = items; },
+  };
+  for (const [hostId, hostLabel, icon, color] of [
+    ["mac", "Mac", "Laptop", hostAppearance.hostColorForeground("teal", "dark")],
+    ["devbox", "Devbox", "Server", p.muted],
+  ]) {
+    const row = runtime.mount(ProjectRow, { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, hasPendingPermission: false, ctx });
+    const header = findAll(row.tree(), (el) => typeof el.props.onPointerEnter === "function" && el.props.style?.marginBottom === 0)[0];
+    assert.ok(header, "a collapsed project does not add empty header-to-body spacing");
+    const area = named(row.tree(), "ContextMenuArea")[0];
+    area.props.children.props.onPointerEnter();
+    const title = named(row.tree(), "Pressable").find((el) => el.props.accessibilityLabel === `paseo · ${hostLabel}`);
+    assert.ok(title);
+    const titleStyle = title.props.style({ pressed: false });
+    assert.equal(titleStyle.minHeight, 24, "project headings must not reserve a full chat row's height");
+    assert.equal(titleStyle.paddingVertical, 0, "the heading should not inherit chat padding");
+    const labels = named(title, "Text");
+    assert.deepEqual(labels.map(textOf), ["paseo", hostLabel]);
+    assert.equal(labels[1].props.style.color, color);
+    assert.equal(named(title, "Icon").find((el) => el.props.name === icon)?.props.color, color);
+    assert.ok(!named(row.tree(), "Pressable").some((el) => el.props.accessibilityLabel === "hide"));
+    assert.equal(named(row.tree(), "StatusMark")[0]?.props.bucket, "running");
+    area.props.onContextMenu(0, 0);
+    assert.ok(menu.some((item) => item.id === "hide"));
+  }
+});
+
+test("Pin to top extracts nested chats from their status section with no duplicate branches", () => {
+  const agent = (key: string, children: readonly TreeNode[] = []): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children });
+  const unpinned = agent("other-chat", [agent("nested", [agent("work-below-nested")])]);
+  const carrier: TreeNode = { kind: "workspace", key: "host:workspace", agentKey: "first-chat", children: [agent("own-child"), agent("also-pinned")] };
+  const main = [{ projectKey: "repo", roots: [carrier, unpinned] }];
+  const agentPins = new Set(["first-chat", "also-pinned", "nested"]);
+  const workspacePins = new Set([carrier.key]);
+  const result = partitionPinnedRows(main, agentPins, workspacePins, true);
+  assert.deepEqual([...result.pinned.keys()].sort(), ["also-pinned", "host:workspace", "nested"]);
+  assert.deepEqual(result.pinned.get(carrier.key)?.children.map((node) => node.key), ["own-child"]);
+  assert.deepEqual(result.pinned.get("nested")?.children.map((node) => node.key), ["work-below-nested"]);
+  const remaining = result.blocks[0].roots.map((node) => ({ node }));
+  assert.deepEqual(sectionSessionRootsByStatus(remaining, new Map()), [["done", [{ node: agent("other-chat") }]]]);
+
+  const unpinnedAgain = partitionPinnedRows(main, new Set(), new Set(), true);
+  assert.equal(unpinnedAgain.blocks, main);
+  assert.equal(unpinnedAgain.pinned.size, 0);
+  const projectCopies = partitionPinnedRows(main, agentPins, workspacePins, false);
+  assert.equal(projectCopies.blocks, main);
+  assert.deepEqual(projectCopies.pinned, result.pinned);
+});
+
+test("Pinned renders one named section with the newest pins first across hosts", () => {
+  const refs = [{ key: "a:chat", hostId: "a" }, { key: "b:chat", hostId: "b" }];
+  const { PinnedSection } = loadClient("client/sidebar/pinned-section.tsx", [], {
+    modules: {
+      "@getpaseo/plugin/client": {
+        ...translations,
+        useAgents: ({ where }: { where: (agent: { ref: typeof refs[number]; background: boolean }) => boolean }) => refs.filter((ref) => where({ ref, background: false })),
+        useWorkspaces: ({ where }: { where: (workspace: unknown) => boolean }) => {
+          const ref = { key: "b:legacy", hostId: "b" };
+          return where({ ref, pinnedAt: "2026-12-05" }) ? [ref] : [];
+        },
+      },
+    },
+  });
+  const props = { settings: DEFAULT_SIDEBAR_SETTINGS, p, g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS), topPins: refs.map((ref) => ref.key), includesHost: () => true, resolveRootAgent: () => null };
+  const section = PinnedSection(props);
+  assert.equal(named(section, "Text").find((el) => el.props.accessibilityRole === "header")?.props.children, "pinnedTag");
+  assert.deepEqual(named(section, "PinnedAgentRow").map((row) => row.props.agentRef.key), ["b:chat", "a:chat"]);
+  assert.equal(named(section, "PinnedRow").length, 1);
+  const filtered = PinnedSection({ ...props, includesHost: (id: string) => id === "a" });
+  assert.deepEqual(named(filtered, "PinnedAgentRow").map((row) => row.props.agentRef.key), ["a:chat"]);
+  assert.equal(named(filtered, "PinnedRow").length, 0);
+  assert.equal(PinnedSection({ ...props, includesHost: () => false }), null);
+  assert.equal(PinnedSection({ ...props, settings: { ...props.settings, showPinnedSection: false } }), null);
+});
+
 test("new and legacy default layouts show details; new explicit Minimal stays Minimal", () => {
   assert.equal(DEFAULT_SIDEBAR_SETTINGS.rowLayout, "two-line");
   assert.equal(sidebarSettingsSchema.parse({ rowLayout: "quiet" }).rowLayout, "two-line");
@@ -42,8 +147,25 @@ test("new and legacy default layouts show details; new explicit Minimal stays Mi
   assert.equal(sidebarSettingsSchema.parse({ rowLayout: "quiet", rowDisplay: { branch: false } }).rowLayout, "quiet");
   const minimal = preview("quiet", { sample: true });
   assert.equal(named(minimal, "RowFacts").length, 0);
-  assert.equal(named(minimal, "WorkspaceTrailing").length, 0);
+  assert.equal(named(minimal, "WorkspaceTrailing").length, 1);
   assert.equal(textOf(minimal), "Title");
+});
+
+test("all grouping previews share the same compact section and header gaps", () => {
+  for (const [densityPreset, gap, headerGap] of [["compact", 2, 2], ["standard", 4, 3], ["relaxed", 6, 4]] as const) {
+    for (const grouping of sidebarSettings.SIDEBAR_GROUPINGS) {
+      const settings = { ...DEFAULT_SIDEBAR_SETTINGS, densityPreset, grouping, showPinnedSection: false };
+      const g = computeGeometry(settings, grouping === "project");
+      const sections = findAll(LivePreview({ settings, p }), (el) => el.props.testID === "tree-sidebar-preview-sections")[0];
+      assert.equal(sections?.props.style.rowGap, gap);
+      const headers = grouping === "project"
+        ? named(sections, "ProjectHeader").map((el) => ProjectHeader(el.props))
+        : findAll(sections, (el) => el.props.style?.marginBottom !== undefined);
+      assert.ok(headers.length > 0, grouping);
+      assert.ok(headers.every((el) => el.props.style.marginBottom === headerGap), grouping);
+      assert.equal(g.rowMinHeight, sidebarSettings.DENSITY_PRESETS[densityPreset].rowMinHeight);
+    }
+  }
 });
 
 test("two-line preview uses the same row facts as the tree, beneath the title", () => {
@@ -77,7 +199,7 @@ const sample = {
   p,
   fields: { hostId: "h", project: "api", branch: "feat/ui", labels: ["frontend"] },
   host: "LAPTOP",
-  details: { activityAt: null, changeRequest: { number: 42, url: "https://example.org/pull/42", state: "open" }, checks: "failed", service: { name: "web", unhealthy: true } },
+  details: { changeRequest: { number: 42, url: "https://example.org/pull/42", state: "open" }, checks: "failed", service: { name: "web", unhealthy: true } },
 };
 
 test("row facts are independently selectable, and checks support icon-only", () => {
@@ -100,6 +222,11 @@ test("Host grouping suppresses the default host fact but honors an explicit row 
   assert.ok(labels({ ...host, rowDisplay: { ...host.rowDisplay, host: true } }).includes("LAPTOP"));
 });
 
+test("Minimal layout still shows the explicitly enabled timestamp", () => {
+  const trailing = WorkspaceTrailing({ settings: { ...DEFAULT_SIDEBAR_SETTINGS, rowLayout: "quiet" }, p, diff: null, activityAt: "2026-12-05T12:00:00Z" });
+  assert.equal(typeName(trailing), "Activity");
+});
+
 test("the trailing slot displays diff stats or activity, not both", () => {
   const props = { p, activityAt: "2026-12-05T12:00:00Z", diff: { additions: 575358, deletions: 1 } };
   const diff = WorkspaceTrailing({ ...props, settings: { ...DEFAULT_SIDEBAR_SETTINGS, rowDisplay: { ...rowDisplay.DEFAULT_ROW_DISPLAY, trailing: "diff" } } });
@@ -118,7 +245,8 @@ test("desktop display menu anchors to the sliders and keeps controls on separate
     },
   });
   const saves: { key: string; value: unknown }[] = [];
-  const props = { settings: DEFAULT_SIDEBAR_SETTINGS, compact: false, disabled: false, p, patch: (key: string, value: unknown) => { saves.push({ key, value }); return Promise.resolve(true); } };
+  const hosts = [{ serverId: "mac", label: "Mac", status: "online" }, { serverId: "devbox", label: "Devbox", status: "offline" }];
+  const props = { settings: DEFAULT_SIDEBAR_SETTINGS, hosts, hostFilter: new Set<string>(), compact: false, disabled: false, p, patch: (key: string, value: unknown) => { saves.push({ key, value }); return Promise.resolve(true); } };
   const displayed = runtime.mount(WorkspaceDisplayMenu, props);
   const item = (label: string) => named(displayed.tree(), "Pressable").find((el) => el.props.accessibilityLabel === label);
   const press = (label: string) => {
@@ -131,9 +259,11 @@ test("desktop display menu anchors to the sliders and keeps controls on separate
   assert.equal(textOf(displayed.tree()), "workspaces");
   press("preferences");
   assert.equal(named(displayed.tree(), "ModalContent").length, 0);
-  const panel = named(displayed.tree(), "ScrollView")[0];
-  assert.equal(panel.props.style.left + panel.props.style.width, 274);
-  assert.equal(panel.props.style.top, 94);
+  const panel = () => findAll(displayed.tree(), (el) => el.props.testID === "tree-sidebar-display-panel")[0]!;
+  assert.equal(panel().props.style.left + panel().props.style.width, 274);
+  assert.equal(panel().props.style.top, 94);
+  assert.equal(panel().props.style.maxHeight, undefined);
+  assert.equal(named(displayed.tree(), "ScrollView").length, 0);
   assert.equal(item("branch"), undefined);
   press("grouping: status");
   assert.equal(item("status")?.props.accessibilityState.checked, true);
@@ -159,8 +289,34 @@ test("desktop display menu anchors to the sliders and keeps controls on separate
 
   displayed.update({ ...props, compact: true });
   press("preferences");
-  assert.equal(named(displayed.tree(), "Overlay").length, 0);
-  assert.equal(named(displayed.tree(), "ModalContent").length, 1);
+  assert.equal(named(displayed.tree(), "Overlay").length, 1);
+  assert.equal(named(displayed.tree(), "ScrollView").length, 0);
   press("show");
   assert.ok(item("branch"));
+  assert.ok(item("layout"));
+  panel().props.onLayout({ nativeEvent: { layout: { height: 650 } } });
+  assert.equal(panel().props.style.top, 62, "the whole taller page moves up rather than scrolling");
+  assert.equal(panel().props.style.maxHeight, undefined);
+  press("backTo");
+  press("hostFilter");
+  assert.equal(item("allHosts")?.props.accessibilityState.checked, true);
+  press("Mac");
+  const macOnly = { ...props, compact: true, hostFilter: new Set(["mac"]), settings: { ...props.settings, hostFilters: ["mac"] } };
+  displayed.update(macOnly);
+  assert.equal(item("Mac")?.props.accessibilityState.checked, true);
+  assert.equal(item("Devbox")?.props.accessibilityState.checked, false);
+  press("Devbox");
+  press("allHosts");
+  assert.deepEqual(plain(saves.slice(-3).map(({ key, value }) => [key, value])), [
+    ["hostFilters", ["mac"]], ["hostFilters", ["mac", "devbox"]], ["hostFilters", []],
+  ]);
+});
+
+test("host selection defaults to all and ignores deleted hosts without losing offline selections", () => {
+  assert.deepEqual(sidebarSettingsSchema.parse({}).hostFilters, []);
+  assert.deepEqual([...hostFilter.resolveHostFilter(["removed"], ["mac", "devbox"])], []);
+  const selected = hostFilter.resolveHostFilter(["removed", "devbox", "devbox"], ["mac", "devbox"]);
+  assert.deepEqual([...selected], ["devbox"]);
+  assert.deepEqual(hostFilter.toggleHostFilter(selected, "devbox"), []);
+  assert.deepEqual(hostFilter.toggleHostFilter(selected, "mac"), ["devbox", "mac"]);
 });

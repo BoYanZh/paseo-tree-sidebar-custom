@@ -1,8 +1,8 @@
-# Tree Sidebar for Paseo
+# Tree Sidebar Custom for Paseo
 
-A [Paseo](https://paseo.sh) sidebar for running many coding agents at once. Sub-agents sit under the agent that started them, even when they work in another git worktree or another project, so a multi-agent run reads as one tree.
+A fork of [NightWatcher314/paseo-tree-sidebar](https://github.com/NightWatcher314/paseo-tree-sidebar) for [Paseo](https://paseo.sh). Sub-agents sit under the agent that started them, even when they work in another git worktree or another project, so a multi-agent run reads as one tree.
 
-This local fork appears as **Tree Sidebar Custom**. In the Workspaces heading, open **Display preferences → Grouping** to switch between **Status**, **Project**, and **Host**. Status is the default: each top-level chat is grouped by its own state, even if another chat in the same workspace is still running. Nested chats stay under their parent, with their own indicators. Project groups rank by the most urgent chat in each project tree and keep the existing order for ties. Projects with no workspaces are hidden in Project grouping unless **Show empty projects** is enabled in the plugin settings. Host groups can be collapsed, reordered, and given their own icon and color. **Hidden projects** appears above the tree when a project is hidden.
+In the Workspaces heading, open **Display preferences → Grouping** to switch between **Status**, **Project**, and **Host**. Status is the default: each top-level chat is grouped by its own state, then ordered by its last activity, newest first. Recent activity in another chat in the same workspace does not change that row’s time or status. Nested chats stay under their parent, with their own indicators. Project groups rank by the most urgent chat in each project tree, then by the latest user input in its chat workspaces (including pinned and folded chats). Streaming output does not reorder project headers. Exact ties keep the previous project order. Within a project, sibling chats sort by their own last activity, newest first, with level pins first. A child chat's activity does not move its parent row. Project headers show the name of the project's host. The configurable session sort order does not apply to Project grouping. Projects with no workspaces are hidden in Project grouping unless **Show empty projects** is enabled in the plugin settings. Host groups can be collapsed, reordered, and given their own icon and color. **Hidden projects** appears above the tree when a project is hidden.
 
 In Status and Project, a sub-agent on another machine nests under its parent and shows the machine it runs on. In Host, it stays in its own machine's group and names the host that delegated it.
 
@@ -14,9 +14,10 @@ In Status and Project, a sub-agent on another machine nests under its parent and
 - **Tabs for sub-agents and background work.** Press a provider sub-agent (Paseo 0.19+) or a background task on this host to open its own tab (or side pane), with live output logs for Claude Code shells and monitors and run history for heartbeats.
 - **Quiet unless something needs you.** A finished sub-agent is not unread; its parent takes the result. One capsule per row counts what is busy below it and turns amber or red when something waits or failed.
 - **Mark as read** clears a row, everything below it, or a whole project.
-- **Tidy up in one go.** Quiet sessions and empty workspaces fold into an Inactive group per project, which archives as a whole.
+- **Archive chat** archives only that chat while other chats remain in its workspace. A chat without children archives immediately. On a workspace's last chat, **Archive chat and workspace** archives both in one operation, so no empty row is left under Inactive. Workspace archive asks for confirmation because it closes terminals and may remove a managed worktree. Batch and parent-chat archives also ask for confirmation; batch archive does not automatically include a selected chat's workspace.
 - **Workspaces → Display preferences → Show** controls branch, project, host, pull request, services, labels, checks, worktree badges, and the choice of diff stats or last activity. Host names are shown by default except when grouped by Host; you can override that under Show. The default puts details below the title. Choose **Row layout → Minimal** for hover-only details. These settings belong to Tree Sidebar Custom and do not change Paseo’s default sidebar.
-- **Pins, drag to reorder, rename, archive, hide projects**, and a General project for chats outside any project.
+- **Workspaces → Display preferences → Filter by host** limits the sidebar, including pinned chats, to the selected machines. It works independently of grouping. Choose **All hosts** to clear the selection.
+- **Pin to top** moves a chat to the global **Pinned** group, above status, project and host groups. **Pin within this level** leaves it in place and marks it as pinned among its siblings. Project grouping can optionally keep a copy in the project.
 
 English and Simplified Chinese. The full description is in [OVERVIEW.md](OVERVIEW.md) ([中文](OVERVIEW.zh-CN.md)).
 
@@ -25,10 +26,12 @@ English and Simplified Chinese. The full description is in [OVERVIEW.md](OVERVIE
 Needs Paseo 0.16.1 or later, and `git` on the daemon host for worktree badges.
 
 ```bash
-paseo plugin add git:https://github.com/NightWatcher314/paseo-tree-sidebar.git
+paseo plugin install git:BoYanZh/paseo-tree-sidebar-custom --ref host-collapse
 ```
 
-Then pick **Settings → Sidebar → Sidebar view → Tree Sidebar**. Switch back the same way at any time.
+If the repository isn't accessible to your Paseo daemon, clone it on the daemon host, switch to `host-collapse`, and install from the local path as shown below.
+
+Then pick **Settings → Sidebar → Sidebar view → Tree Sidebar Custom**. Switch back the same way at any time.
 
 ## Privacy
 
@@ -38,12 +41,12 @@ No telemetry and no network requests of its own. It runs read-only `git` for bad
 
 ```bash
 npm install && npm run typecheck && npm test
-paseo plugin add /absolute/path/to/tree-sidebar   # try a local checkout
+paseo plugin install /absolute/path/to/paseo-tree-sidebar-custom   # try a local checkout
 ```
 
-Releases: [RELEASING.md](RELEASING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+For upstream releases and changes, see [RELEASING.md](RELEASING.md) and [CHANGELOG.md](CHANGELOG.md).
 
-Tree Sidebar began as a fork of [Mr-DooSun/atrium](https://github.com/Mr-DooSun/atrium); Atrium's saved state is picked up on first run. Ideas for mark as read and shared animation loops came from the Project Groups, Agent Observatory and Workspace Organizer plugins.
+The original Tree Sidebar began as a fork of [Mr-DooSun/atrium](https://github.com/Mr-DooSun/atrium); Atrium's saved state is picked up on first run. Ideas for mark as read and shared animation loops came from the Project Groups, Agent Observatory and Workspace Organizer plugins.
 
 ## License
 

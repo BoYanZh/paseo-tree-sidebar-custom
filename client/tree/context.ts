@@ -48,8 +48,8 @@ export const TrailContext = createContext<Trail>(EMPTY_LAST_TRAIL);
 /** The group projects are dragged in; sessions are dragged among their parent's children. */
 export const PROJECTS = "__projects__";
 
-/** Project headers can be reordered only among their host's peers in the same priority tier. */
-export const projectsGroup = (hostId: string | null, priority: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority])}`;
+/** Manual project order breaks exact ties in automatic ranking, within each host. */
+export const projectsGroup = (hostId: string | null, priority: number, lastPromptMs: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority, lastPromptMs])}`;
 
 export const isProjectsGroup = (group: string) => group === PROJECTS || group.startsWith(`${PROJECTS}\u0000`);
 
@@ -104,8 +104,8 @@ export interface Ctx {
   focusedSubagentEntryKey: string | null;
   /** True when the focused tab in the active workspace is a sub-agent or background-work panel rather than a root chat. */
   hasFocusedSubagentTab: boolean;
-  /** The host's name, when more than one host is configured (the sidebar is then split by host); else null. */
-  hostLabel(hostId: string): string | null;
+  /** The configured host name, with the host ID as a fallback. */
+  hostLabel(hostId: string): string;
   /**
    * How a row's checkout (worktree folder and branch) meets the rows drawn right above and below it.
    * Consecutive rows in one checkout form a run: the badge shows on its first row, the color bar runs
@@ -137,6 +137,14 @@ export interface Ctx {
   /** Aggregated descendant running/active/urgency summaries computed once at top level; rows read
    *  their own key (`useKeyed`) so a status change re-renders only the rows it touches. */
   descendantSummary: KeyedStore<NodeDescendantSummary>;
+  /** Archive safety follows SDK chat links even when the sidebar doesn't show them. */
+  archiveChildCounts: KeyedStore<number>;
+  activeArchiveAncestors: KeyedStore<boolean>;
+  activeArchiveWorkspaces: KeyedStore<boolean>;
+  /** Workspace key → sole chat key, or null when multiple chats exist. Includes hidden chats. */
+  soleArchiveChats: KeyedStore<string | null>;
+  /** The projected tree may omit branches moved into the global pinned section. */
+  displayDescendantSummary?: KeyedStore<NodeDescendantSummary>;
   /** Projects that contain at least one pending-permission agent (value true), computed once at top level. */
   projectPendingPermissions: KeyedStore<boolean>;
   /** Most urgent workspace indicator per project computed once at top level. */

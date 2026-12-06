@@ -31,21 +31,19 @@ export function showHostInRow(display: RowDisplay, grouping: "status" | "project
 }
 
 export function needsWorkspaceDetails(display: RowDisplay): boolean {
-  return display.changeRequest || display.services || display.checks !== "hidden" || display.trailing === "activity";
+  return display.changeRequest || display.services || display.checks !== "hidden";
 }
 
 export type CheckState = "passed" | "running" | "failed";
 export type ChangeState = "open" | "draft" | "merged" | "closed";
 
 export interface WorkspaceDetails {
-  activityAt: string | null;
   changeRequest: { number: number; url: string; state: ChangeState } | null;
   checks: CheckState | null;
   service: { name: string; unhealthy: boolean } | null;
 }
 
 interface WorkspaceDetailsSource {
-  activityAt: string | null;
   githubRuntime?: {
     pullRequest?: {
       number?: number;
@@ -79,7 +77,6 @@ export function workspaceDetails(source: WorkspaceDetailsSource): WorkspaceDetai
       : checks.some((check) => check.status === "pending") ? "running" : "passed"
     : summary === "failure" ? "failed" : summary === "pending" ? "running" : summary === "success" ? "passed" : null;
   return {
-    activityAt: source.activityAt,
     changeRequest: pr && Number.isSafeInteger(number) && number > 0 && /^https?:\/\/[^\s/]+/i.test(pr.url)
       ? { number, url: pr.url, state: pr.isMerged || state === "merged" ? "merged" : state === "closed" ? "closed" : pr.isDraft ? "draft" : "open" }
       : null,
@@ -89,7 +86,7 @@ export function workspaceDetails(source: WorkspaceDetailsSource): WorkspaceDetai
 }
 
 export function sameWorkspaceDetails(a: WorkspaceDetails, b: WorkspaceDetails): boolean {
-  return a.activityAt === b.activityAt && a.checks === b.checks &&
+  return a.checks === b.checks &&
     a.changeRequest?.number === b.changeRequest?.number && a.changeRequest?.url === b.changeRequest?.url &&
     a.changeRequest?.state === b.changeRequest?.state && a.service?.name === b.service?.name &&
     a.service?.unhealthy === b.service?.unhealthy;

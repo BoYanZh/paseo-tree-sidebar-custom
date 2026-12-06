@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useAgents, useWorkspaces } from "@getpaseo/plugin/client";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { SidebarSortMode } from "../../shared/sidebar-settings";
-import { parseTimestampMs, type NodeMeta } from "../../shared/sidebar-logic";
+import { chatActivityAt, emptyWorkspaceActivityAt, parseTimestampMs, type NodeMeta } from "../../shared/sidebar-logic";
 import { quantizeActivityMs } from "../../shared/sidebar-perf";
 
 const SEP = "\u001f";
@@ -13,13 +13,15 @@ export function useSidebarIndex({
   inTree,
   visibleAgent,
   sortMode,
+  exactChatActivity,
 }: {
   inTree: (w: PluginWorkspaceSnapshot) => boolean;
   visibleAgent: (a: PluginAgentSnapshot) => boolean;
   sortMode: SidebarSortMode;
+  exactChatActivity: boolean;
 }): ReadonlyMap<string, NodeMeta> {
-  const needTimestamps = sortMode !== "manual";
-  const needActivity = sortMode === "last_activity";
+  const needTimestamps = exactChatActivity || sortMode !== "manual";
+  const needActivity = exactChatActivity || sortMode === "last_activity";
 
   const workspaceWhere = useCallback(
     (w: PluginWorkspaceSnapshot) => (needTimestamps ? inTree(w) : false),
@@ -30,19 +32,20 @@ export function useSidebarIndex({
     [needTimestamps, visibleAgent],
   );
 
-  // Manual mode never subscribes to timestamps (where returns false -> constant []).
   const workspaceGroups = useWorkspaces({
     where: needTimestamps ? workspaceWhere : NEVER,
-    groupBy: (w) => [w.lastPromptAt ?? "", w.createdAt ?? ""].join(SEP),
+    groupBy: (w) => [w.lastPromptAt ?? "", w.createdAt ?? "", exactChatActivity ? emptyWorkspaceActivityAt(w) ?? "" : ""].join(SEP),
   });
 
-  // In `last_prompt` mode, omit `lastActivityAt` entirely so streaming turns never trigger sidebar
-  // re-renders. In `last_activity` mode, quantize `lastActivityAt` to coarse 15s buckets so rapid
-  // token/tool ticks within the same window keep group keys identical.
+  // Status and Project compare the same exact chat timestamps used by the row labels.
+  // Host's optional activity sort still buckets time to avoid churn during streaming.
   const agentGroups = useAgents({
     where: needTimestamps ? agentWhere : NEVER,
     groupBy: needActivity
-      ? (a) => [String(quantizeActivityMs(parseTimestampMs(a.lastActivityAt))), a.createdAt, a.workspace.key].join(SEP)
+      ? (a) => {
+          const ms = parseTimestampMs(chatActivityAt(a));
+          return [String(exactChatActivity ? ms : quantizeActivityMs(ms)), a.createdAt, a.workspace.key].join(SEP);
+        }
       : (a) => a.createdAt,
   });
 
@@ -50,7 +53,7 @@ export function useSidebarIndex({
     if (!needTimestamps) return EMPTY_NODE_META;
 
     const nodeMeta = new Map<string, NodeMeta>();
-    // Track per-workspace max agent activity so workspace rows stay accurate when sorted by last_activity.
+    // Only Host's activity mode uses the aggregate time for occupied workspaces.
     const wsActivity = new Map<string, number>();
 
     for (const group of agentGroups) {
@@ -65,7 +68,7 @@ export function useSidebarIndex({
             lastActivityMs,
             createdMs,
           });
-          if (workspaceKey) {
+          if (!exactChatActivity && workspaceKey) {
             const prev = wsActivity.get(workspaceKey) ?? 0;
             if (lastActivityMs > prev) wsActivity.set(workspaceKey, lastActivityMs);
           }
@@ -83,20 +86,16 @@ export function useSidebarIndex({
     }
 
     for (const group of workspaceGroups) {
-      const [lastPromptAt = "", createdAt = ""] = String(group.key).split(SEP);
+      const [lastPromptAt = "", createdAt = "", emptyActivityAt = ""] = String(group.key).split(SEP);
       const lastPromptMs = parseTimestampMs(lastPromptAt);
       const createdMs = parseTimestampMs(createdAt);
 
       for (const ref of group.items) {
-        const agentActivityMs = needActivity ? (wsActivity.get(ref.key) ?? 0) : 0;
-        nodeMeta.set(ref.key, {
-          lastPromptMs,
-          lastActivityMs: Math.max(agentActivityMs, lastPromptMs, createdMs),
-          createdMs,
-        });
+        const lastActivityMs = exactChatActivity ? parseTimestampMs(emptyActivityAt) : Math.max(wsActivity.get(ref.key) ?? 0, lastPromptMs, createdMs);
+        nodeMeta.set(ref.key, { lastPromptMs, lastActivityMs, createdMs });
       }
     }
 
     return nodeMeta;
-  }, [needTimestamps, needActivity, workspaceGroups, agentGroups]);
+  }, [needTimestamps, needActivity, exactChatActivity, workspaceGroups, agentGroups]);
 }

@@ -517,9 +517,6 @@ export function BatchArchiveModal({
         }
         try {
           if (target.kind === "workspace") {
-            if (target.rootAgent) {
-              await paseo.agents.ref(target.rootAgent).archive();
-            }
             const res = await paseo.workspaces.ref(target.ref).archive();
             if (res.error) throw new Error(res.error);
           } else {
