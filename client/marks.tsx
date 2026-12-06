@@ -5,7 +5,7 @@ import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { WorktreeInfo } from "../shared/project-rpc";
-import { ROW, TITLE_LINE, worktreeColor, type Bucket, type Palette, type WorktreeBadgeSpec } from "./look";
+import { ROW, STATUS_SLOT_WIDTH, TITLE_LINE, worktreeColor, type Bucket, type Palette, type WorktreeBadgeSpec } from "./look";
 import { providerMark } from "./provider-icons";
 import { sidebarText } from "./sidebar-strings";
 
@@ -100,7 +100,7 @@ export function StatusMark({ bucket, p }: { bucket: Bucket; p: Palette }) {
     <View
       accessible
       accessibilityLabel={t(STATUS_LABEL[bucket])}
-      style={{ width: 16, height: TITLE_LINE, alignItems: "center", justifyContent: "center" }}
+      style={{ width: STATUS_SLOT_WIDTH, height: TITLE_LINE, alignItems: "center", justifyContent: "center" }}
     >
       {mark}
     </View>

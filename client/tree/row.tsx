@@ -7,7 +7,7 @@ import { useProject, useTranslation, type ProjectRef } from "@getpaseo/plugin/cl
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type TreeNode } from "../../shared/tree";
 import { HOVER_ACTIONS, type HoverAction } from "../../shared/sidebar-settings";
-import { selectionColors } from "../look";
+import { hoverButtonWidth, selectionColors } from "../look";
 import { useKeyed } from "../keyed-store";
 import { runningSubtasks } from "../../shared/sidebar-perf";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
@@ -462,7 +462,7 @@ export function HoverButton({
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       style={{
-        width: 20,
+        width: hoverButtonWidth(icon),
         height: ctx.g.titleLine,
         borderRadius: 5,
         alignItems: "center",

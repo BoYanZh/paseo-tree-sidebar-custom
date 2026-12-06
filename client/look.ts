@@ -11,6 +11,13 @@ export type Bucket = "needs_input" | "failed" | "running" | "attention" | "done"
 
 /** Title line box; the status slot shares it so marks centre on the first line. */
 export const TITLE_LINE = 20;
+export const STATUS_SLOT_WIDTH = 16;
+
+/** Archive replaces the status mark on hover; keep its center on the same column. */
+export function hoverButtonWidth(icon: string): number {
+  return icon === "Archive" ? STATUS_SLOT_WIDTH : 20;
+}
+
 /** Paseo's own row rhythm. gap: between rows; lineGap: between a row's title and meta lines. */
 export const ROW = { minHeight: 36, paddingVertical: 8, gap: 2, lineGap: 4 } as const;
 /** Project header: gap before its first session, and between project blocks. */

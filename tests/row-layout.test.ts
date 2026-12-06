@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as look from "../client/look.ts";
 import * as rowDisplay from "../shared/row-display.ts";
 import * as hostAppearance from "../shared/host-appearance.ts";
 import * as hostFilter from "../shared/host-filter.ts";
@@ -36,6 +37,34 @@ function preview(layout: sidebarSettings.RowLayout, row: Record<string, unknown>
 }
 
 const named = (tree: unknown, name: string) => findAll(tree, (el) => typeName(el) === name);
+
+test("archive on hover shares the status icon center in the chat row and preview", () => {
+  const row = loadClient("client/tree/row.tsx", [], { modules: { ...modules, "../look": look } });
+  const { StatusMark } = loadClient("client/marks.tsx", [], { modules: { ...modules, "./look": look } });
+  const { HoverButtons } = loadClient("client/sidebar/live-preview.tsx", ["HoverButtons"], {
+    modules: { ...modules, "../look": look, "../tree/row": row },
+  });
+  for (const densityPreset of ["compact", "standard", "relaxed"] as const) {
+    const settings = { ...DEFAULT_SIDEBAR_SETTINGS, densityPreset };
+    const ctx = { settings, g: computeGeometry(settings), p, guard: (fn: unknown) => fn };
+    const items = [{ id: "archive", icon: "Archive", label: "Archive", onPress() {} }];
+    const [action] = named(row.HoverActions({ items, ctx }), "HoverButton");
+    const button = row.HoverButton(action.props);
+    const preview = HoverButtons(ctx);
+    const previewSlot = named(preview, "View").find((el) => el.props.children?.props?.name === "Archive");
+    assert.ok(previewSlot);
+    for (const bucket of ["done", "running"]) {
+      const mark = StatusMark({ bucket, p }).props.style;
+      // These slots have the same trailing edge. Their horizontal midpoint must not jump on hover.
+      for (const { style } of [button.props, previewSlot.props]) {
+        assert.equal(style.width / 2, mark.width / 2, `${densityPreset}: center from trailing edge`);
+        assert.equal(style.height, mark.height);
+        assert.equal(style.alignItems, "center");
+        assert.equal(style.justifyContent, "center");
+      }
+    }
+  }
+});
 
 test("project pins get one divider before the first visible unpinned project, only when both groups exist", () => {
   const { ProjectList } = loadClient("client/tree/project.tsx");
