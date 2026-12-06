@@ -37,6 +37,29 @@ function preview(layout: sidebarSettings.RowLayout, row: Record<string, unknown>
 
 const named = (tree: unknown, name: string) => findAll(tree, (el) => typeName(el) === name);
 
+test("project pins get one divider before the first visible unpinned project, only when both groups exist", () => {
+  const { ProjectList } = loadClient("client/tree/project.tsx");
+  const pins = new Set(["a", "b"]);
+  const ctx = { p, isProjectPinned: (key: string) => pins.has(key) };
+  function rendered(keys: string[]) {
+    const tree = ProjectList({ projects: keys.map(projectKey => ({ projectKey })), ctx });
+    return findAll(tree, el => ["ProjectPinDivider", "ProjectBlock"].includes(typeName(el)))
+      .map(el => typeName(el) === "ProjectPinDivider" ? "|" : el.props.project.projectKey);
+  }
+  assert.deepEqual(rendered(["a", "b", "c", "d"]), ["a", "b", "|", "c", "d"]);
+  assert.deepEqual(rendered(["b", "d"]), ["b", "|", "d"]);
+  for (const visible of [[], ["a", "b"], ["c", "d"]]) assert.deepEqual(rendered(visible), visible);
+  pins.clear();
+  assert.deepEqual(rendered(["b", "d"]), ["b", "d"]);
+});
+
+test("preview shows the project pin divider only between its two project groups", () => {
+  for (const grouping of sidebarSettings.SIDEBAR_GROUPINGS) for (const showGeneral of [false, true]) {
+    const tree = LivePreview({ settings: { ...DEFAULT_SIDEBAR_SETTINGS, grouping, showGeneral }, p });
+    assert.equal(named(tree, "ProjectPinDivider").length, grouping === "project" && showGeneral ? 1 : 0);
+  }
+});
+
 test("Project headers use the owning host’s appearance and keep hide in the menu only", () => {
   const runtime = createReact();
   const { ProjectRow } = loadClient("client/tree/project.tsx", [], {

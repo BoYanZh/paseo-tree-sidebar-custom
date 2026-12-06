@@ -137,7 +137,7 @@ import {
   type Ctx,
 } from "./tree/context";
 import { Node } from "./tree/node";
-import { HostHeader, ProjectBlock } from "./tree/project";
+import { HostHeader, ProjectList } from "./tree/project";
 
 /** Group keys → member keys, plus a key → ref lookup. */
 function index<Ref extends { key: string }>(
@@ -1514,7 +1514,7 @@ export function NestedSidebar(
           setTopPinned={collapse.setTopPinned}
         />
       ) : null}
-      {projectBlocks.map((project) => <ProjectBlock key={project.projectKey} project={project} ctx={ctx} />)}
+      {projectSections ? <ProjectList projects={projectBlocks} ctx={ctx} /> : null}
       {sessionSections.map((section, i) => {
         const { id, rows } = section;
         const newWorkspaceProject = section.kind === "host" ? hostNewWorkspaceProject.get(id) : undefined;

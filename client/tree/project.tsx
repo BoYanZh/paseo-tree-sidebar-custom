@@ -1,5 +1,5 @@
 // A project block: its header and menu, its rows, pointer rows and the folded groups at its end.
-import { memo, useContext, useMemo, useState } from "react";
+import { Fragment, memo, useContext, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgent, useHosts, useProject, useTranslation, useWorkspace, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -180,6 +180,21 @@ export const HostHeader = memo(function HostHeader({ hostId, ctx, expanded, disa
 /** Keep the existing touch target on compact layouts. */
 function projectHeaderHeight(ctx: Ctx): number {
   return ctx.compact ? ctx.g.rowMinHeight : ctx.g.projectHeaderHeight;
+}
+
+export function ProjectPinDivider({ color }: { color: string }) {
+  return <View accessible={false} pointerEvents="none" style={{ height: 1, backgroundColor: color }} />;
+}
+
+export function ProjectList({ projects, ctx }: { projects: readonly ProjectTree[]; ctx: Ctx }) {
+  // These are the visible projects, already ordered with all project pins first.
+  const firstUnpinned = projects.findIndex(({ projectKey }) => !ctx.isProjectPinned(projectKey));
+  return projects.map((project, i) => (
+    <Fragment key={project.projectKey}>
+      {i > 0 && i === firstUnpinned ? <ProjectPinDivider color={ctx.p.guide} /> : null}
+      <ProjectBlock project={project} ctx={ctx} />
+    </Fragment>
+  ));
 }
 
 /** A project: its header, then its rows on the indented rail; an empty project offers a new chat. */

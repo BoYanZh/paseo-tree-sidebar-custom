@@ -7,6 +7,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { HOVER_ACTIONS, computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
 import { selectionColors, type Bucket, type Palette } from "../look";
 import { ProviderMark, StatusMark } from "../marks";
+import { ProjectPinDivider } from "../tree/project";
 import { HOVER_ICON, PinMark } from "../tree/row";
 import { RowFacts, WorkspaceTrailing } from "../tree/row-details";
 import { chatText } from "../chat-strings";
@@ -130,10 +131,13 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
               {renderRows(project)}
             </View>
             {settings.showGeneral ? (
-              <View>
-                <ProjectHeader label={tc("title")} host={t("previewHost")} g={g} p={p} />
-                {renderRows(general)}
-              </View>
+              <>
+                <ProjectPinDivider color={p.guide} />
+                <View>
+                  <ProjectHeader label={tc("title")} host={t("previewHost")} g={g} p={p} />
+                  {renderRows(general)}
+                </View>
+              </>
             ) : null}
           </>
         ) : hostSections ? (
