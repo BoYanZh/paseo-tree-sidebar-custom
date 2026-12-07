@@ -219,6 +219,9 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     let archivePending = false;
     let detachPending = false;
     const detachCalls: Any[] = [];
+    const childChatCalls: Any[] = [];
+    const parentJumps: Any[] = [];
+    let childChatPending = false;
     const baseReact = createReact();
     const customReact = {
       ...baseReact.react,
@@ -231,6 +234,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       label: "Sub-agent Worker",
       title: "Sub-agent Worker",
       provider: "claude",
+      model: "test-model",
+      workspace: { kind: "workspace", key: '["h1","ws_sub1"]', id: "ws_sub1", hostId: "h1" },
       status: "idle",
       requiresAttention: false,
       attentionReason: null,
@@ -277,6 +282,13 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           useDetach: (ref: Any, parentKey: string | null, enabled: boolean) => ({
             available: !!ref && !!parentKey, enabled, confirming: false, pending: detachPending,
             begin: () => detachCalls.push({ ref, parentKey }),
+          }),
+        },
+        "../new-child-chat": {
+          NewChildChatModal: "NewChildChatModal",
+          useNewChildChat: (target: Any, enabled: boolean, openAgent: Any) => ({
+            available: !!target, enabled, editing: false, pending: childChatPending,
+            begin: () => childChatCalls.push({ target, openAgent }),
           }),
         },
         "../rename": {
@@ -337,7 +349,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     const agentKey = '["h1","sub1"]';
     const wsKey = '["h1","ws_sub1"]';
     const ctx: Any = {
-      view: { active: { agent: null, workspace: null }, navigation: { openAgent() {} } },
+      view: { active: { agent: null, workspace: null }, navigation: { openAgent: (ref: Any) => parentJumps.push(ref) } },
       p: palette,
       g: computeGeometry(settings),
       settings,
@@ -432,6 +444,61 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         agentSnap.parentAgent = previousParent;
         agentSnap.status = previousStatus;
       }
+    });
+
+    await t.test("normal rows open the immediate parent and create children on their actual workspace in every grouping", () => {
+      const previousParent = agentSnap.parentAgent;
+      const previousStatus = agentSnap.status;
+      try {
+        for (const grouping of ["project", "status", "host"]) {
+          for (const parent of [null, { kind: "agent", key: '["devbox","parent"]', hostId: "devbox", id: "parent" }]) {
+            agentSnap.parentAgent = parent;
+            agentSnap.status = "running";
+            const props = { depth: 1, open: true, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false, settings: { ...settings, grouping } } };
+            for (const result of [WorkspaceRow({ ...props, node: { kind: "workspace", key: wsKey, agentKey, children: [] } }), AgentRow({ ...props, node, away: wsKey })]) {
+              const row = findAll(result, (el) => el.type === "Row")[0]!;
+              for (const openMenu of [() => row.props.onContextMenu(1, 2), () => row.props.onLongPress()]) {
+                openMenu();
+                const items = menus.at(-1)!.items;
+                const jump = items.find((i: Any) => i.id === "jump-parent");
+                assert.equal(!!jump, !!parent);
+                if (jump) { jump.onPress(); assert.equal(parentJumps.at(-1), parent); }
+                const create = items.find((i: Any) => i.id === "new-child-chat");
+                assert.equal(create.disabled, false, "running parents can create a blank child");
+                create.onPress();
+                assert.equal(childChatCalls.at(-1).target.parent, ctx.agentRefs.get(agentKey));
+                assert.equal(childChatCalls.at(-1).target.workspace, agentSnap.workspace);
+                assert.equal(childChatCalls.at(-1).target.model, agentSnap.model);
+                assert.equal(childChatCalls.at(-1).openAgent, ctx.view.navigation.openAgent);
+                assert.equal(findAll(result, (el) => el.type === "NewChildChatModal")[0]!.props.state.begin, create.onPress);
+              }
+            }
+          }
+        }
+        const result = WorkspaceRow({ depth: 0, open: false, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false },
+          node: { kind: "workspace", key: wsKey, agentKey: null, children: [] } });
+        findAll(result, (el) => el.type === "Row")[0]!.props.onLongPress();
+        assert.equal(menus.at(-1)!.items.some((i: Any) => i.id === "jump-parent" || i.id === "new-child-chat"), false, "empty workspaces are not chats");
+        assert.equal((HOVER_ACTIONS as readonly string[]).includes("new-child-chat"), false);
+        assert.equal((HOVER_ACTIONS as readonly string[]).includes("jump-parent"), false);
+      } finally { agentSnap.parentAgent = previousParent; agentSnap.status = previousStatus; }
+    });
+
+    await t.test("pending child creation disables duplicate creates and archive; pending archive disables creates", () => {
+      const props = { depth: 0, open: false, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false } };
+      try {
+        for (const pending of ["create", "archive"]) {
+          childChatPending = pending === "create";
+          archivePending = pending === "archive";
+          for (const result of [WorkspaceRow({ ...props, node: { kind: "workspace", key: wsKey, agentKey, children: [] } }), AgentRow({ ...props, node, away: wsKey })]) {
+            findAll(result, (el) => el.type === "Row")[0]!.props.onLongPress();
+            const items = menus.at(-1)!.items;
+            assert.equal(items.find((i: Any) => i.id === "new-child-chat").disabled, true);
+            assert.equal(items.find((i: Any) => i.id === "archive").disabled, true);
+            assert.equal(items.find((i: Any) => i.id === "archive-workspace").disabled, true);
+          }
+        }
+      } finally { childChatPending = false; archivePending = false; }
     });
 
     await t.test("pending detach blocks repeat detach and archive without adding a hover action", () => {
@@ -827,14 +894,16 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     assert.doesNotMatch(textOf(desktopTree), /feat\/branch · \+5 -1/);
   });
 
-  test("5b. PointedAgentRow offers jump-parent, detach, mark-read, copy actions, and hover card", () => {
+  test("5b. PointedAgentRow offers jump-parent, child creation, detach, mark-read, copy actions, and hover card", () => {
     const detachCalls: Any[] = [];
+    const childChatCalls: Any[] = [];
+    const workspace = { kind: "workspace", key: '["h1","ws1"]', id: "ws1", hostId: "h1" };
     let parent: { key: string; hostId: string } | null = { key: '["devbox","parent"]', hostId: "devbox" };
     const { PointedAgentRow } = loadClient<Any>("client/tree/project.tsx", [], {
       modules: {
         "@getpaseo/plugin/client": {
           useAgent: (_r: unknown, sel: (a: Any) => Any) =>
-            sel({ title: "Cross-project Worker", provider: "claude", status: "running", requiresAttention: false, attentionReason: null, parentAgent: parent, cwd: "/other/repo" }),
+            sel({ title: "Cross-project Worker", provider: "claude", model: "test-model", workspace, status: "running", requiresAttention: false, attentionReason: null, parentAgent: parent, cwd: "/other/repo" }),
           useWorkspace: (_r: unknown, sel: (w: Any) => Any) => sel({ branch: "feat/cross", additions: 3, deletions: 1 }),
           useHosts: () => [],
           useProject: () => ({ displayName: "Other", rootPath: "/other" }),
@@ -850,6 +919,13 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           useDetach: (ref: Any, parentKey: string | null) => ({
             available: !!ref && !!parentKey, enabled: true, confirming: false, pending: false,
             begin: () => detachCalls.push({ ref, parentKey }),
+          }),
+        },
+        "../new-child-chat": {
+          NewChildChatModal: "NewChildChatModal",
+          useNewChildChat: (target: Any, enabled: boolean, openAgent: Any) => ({
+            available: !!target, enabled, editing: false, pending: false,
+            begin: () => childChatCalls.push({ target, openAgent }),
           }),
         },
         "../keyed-store": { useKeyed: () => undefined },
@@ -896,7 +972,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     row.props.onContextMenu(10, 10);
     assert.ok(capturedMenu.details, "compact details are wired");
     const ids = capturedMenu.items.map((i: Any) => i.id);
-    assert.deepEqual(plain(ids), ["jump-parent", "detach", "mark-read", "copy-path", "copy-ref"]);
+    assert.deepEqual(plain(ids), ["jump-parent", "new-child-chat", "detach", "mark-read", "copy-path", "copy-ref"]);
     capturedMenu.items.find((i: Any) => i.id === "jump-parent").onPress();
     capturedMenu.items.find((i: Any) => i.id === "mark-read").onPress();
     for (const openMenu of [() => row.props.onContextMenu(10, 10), () => row.props.onLongPress()]) {
@@ -907,6 +983,13 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       assert.equal(detachCalls.at(-1).ref, ctx.agentRefs.get(agentKey), "route to the child, not the pointer's parent");
       assert.equal(detachCalls.at(-1).parentKey, parent!.key);
       assert.equal(findAll(result, (el) => el.type === "DetachModal")[0]!.props.state.begin, action.onPress);
+      const create = capturedMenu.items.find((i: Any) => i.id === "new-child-chat");
+      assert.equal(create.disabled, false);
+      create.onPress();
+      assert.equal(childChatCalls.at(-1).target.parent, ctx.agentRefs.get(agentKey));
+      assert.equal(childChatCalls.at(-1).target.workspace, workspace);
+      assert.equal(childChatCalls.at(-1).openAgent, ctx.view.navigation.openAgent);
+      assert.equal(findAll(result, (el) => el.type === "NewChildChatModal")[0]!.props.state.begin, create.onPress);
     }
     parent = null;
     findAll(PointedAgentRow(props), (el) => el.type === "Row")[0]!.props.onLongPress();
@@ -914,6 +997,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     parent = { key: '["devbox","parent"]', hostId: "devbox" };
     findAll(PointedAgentRow({ ...props, ctx: { ...ctx, agentRefs: new Map() } }), (el) => el.type === "Row")[0]!.props.onLongPress();
     assert.equal(capturedMenu.items.some((i: Any) => i.id === "detach"), false, "missing child refs cannot detach");
+    assert.equal(capturedMenu.items.some((i: Any) => i.id === "new-child-chat"), false, "missing chat refs cannot create children");
     assert.deepEqual(revealed, [["proj_root", "node_root"]]);
     assert.deepEqual(marked, [[agentKey]]);
   });

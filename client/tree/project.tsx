@@ -38,6 +38,7 @@ import {
 import { ProjectName, DragItem, Row, titleStyle, Glyph, useDragSource } from "./row";
 import { ArchiveButton } from "../archive";
 import { DetachModal, useDetach } from "../detach";
+import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
@@ -458,9 +459,13 @@ export function PointedAgentRow({
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
     parentAgent: a.parentAgent?.key ?? null,
+    workspace: a.workspace,
+    model: a.model,
     cwd: a.cwd,
   }));
   const detach = useDetach(reference ?? null, agent?.parentAgent ?? null);
+  const newChild = useNewChildChat(reference && agent ? { parent: reference, workspace: agent.workspace, provider: agent.provider, model: agent.model } : null,
+    true, ctx.view.navigation.openAgent);
   const wsKey = ctx.agentWorkspace.get(agentKey) ?? null;
   const wsRef = wsKey ? (ctx.workspaceRefs.get(wsKey) ?? null) : null;
   const ws = useWorkspace(wsRef ?? wsKey ?? agentKey, (w) => ({
@@ -483,6 +488,9 @@ export function PointedAgentRow({
         onPress: () => ctx.reveal(rootProject, rootKey),
       },
     ];
+    if (newChild.available) {
+      items.push({ id: "new-child-chat", label: t("newChildChat"), icon: "GitFork", disabled: !newChild.enabled || newChild.pending, onPress: newChild.begin });
+    }
     if (detach.available) {
       items.push({
         id: "detach",
@@ -539,6 +547,7 @@ export function PointedAgentRow({
   return (
     <>
     <DetachModal state={detach} title={title} p={p} />
+    <NewChildChatModal state={newChild} title={title} p={p} />
     <Row
       depth={1}
       active={active}

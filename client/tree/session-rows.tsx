@@ -21,6 +21,7 @@ import {
 } from "../marks";
 import { ArchiveModal, WorkspaceArchiveModal, useArchive, type ArchiveTarget } from "../archive";
 import { DetachModal, useDetach } from "../detach";
+import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
 import { RenameModal, renameFallback, useAgentRename, useCanRenameAgent, useCarrierRename, useWorkspaceRename } from "../rename";
 import { runAiRetitle } from "../retitle";
 import { sidebarText } from "../sidebar-strings";
@@ -142,7 +143,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     provider: a.provider,
     title: a.title,
     parentHostId: a.parentAgent?.hostId ?? null,
-    parentAgent: a.parentAgent?.key ?? null,
+    parentAgent: a.parentAgent,
+    workspace: a.workspace,
+    model: a.model,
     activeTurn: isAgentTurnActive(a.status),
     activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
     bucket: agentBucket(a, ctx.hasPendingPermission(a.ref)),
@@ -187,7 +190,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const rename = useCarrierRename(reference ?? null, rootAgent ?? null, ws?.title ?? null);
   const renameWorkspace = useWorkspaceRename(ws ? reference ?? null : null, ws?.title ?? null);
-  const detach = useDetach(rootAgent ?? null, root?.parentAgent ?? null, !archive.pending && !archiveWorkspace.pending);
+  const detach = useDetach(rootAgent ?? null, root?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
+  const newChild = useNewChildChat(rootAgent && root ? { parent: rootAgent, workspace: root.workspace, provider: root.provider, model: root.model } : null,
+    !archive.pending && !archiveWorkspace.pending, ctx.view.navigation.openAgent);
   const canRenameRoot = useCanRenameAgent(rootAgent ?? null);
   const renameLabel = t(canRenameRoot ? "renameChatAndWorkspace" : "renameWorkspace");
   const beginRename = rename.begin;
@@ -297,6 +302,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       },
       ...chatPinActions(node.key, rowPinned, togglePin, ctx, te),
     ];
+    if (root?.parentAgent) {
+      items.push({ id: "jump-parent", label: t("jumpToParentChat"), icon: "CornerUpRight", onPress: () => ctx.view.navigation.openAgent(root.parentAgent!) });
+    }
+    if (newChild.available) {
+      items.push({ id: "new-child-chat", label: t("newChildChat"), icon: "GitFork", disabled: !newChild.enabled || newChild.pending, onPress: newChild.begin });
+    }
     if (detach.available) {
       items.push({
         id: "detach",
@@ -373,7 +384,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         label: t(lastChat ? "archiveChatAndWorkspace" : workspaceFromPrimary ? "archiveWorkspace" : "archiveChat"),
         icon: "Archive",
         separatorBefore: true,
-        disabled: !canArchive || archive.pending || archiveWorkspace.pending || detach.pending,
+        disabled: !canArchive || archive.pending || archiveWorkspace.pending || detach.pending || newChild.pending,
         disabledReason: !canArchive ? te("archiveBlocked") : undefined,
         danger: workspaceFromPrimary && workspaceTarget?.worktree,
         onPress: archive.begin,
@@ -384,7 +395,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         id: "archive-workspace",
         label: t("archiveWorkspace"),
         icon: "Archive",
-        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending || detach.pending,
+        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending || detach.pending || newChild.pending,
         disabledReason: !canArchiveWorkspace ? te("archiveBlocked") : undefined,
         danger: explicitWorkspaceTarget.worktree,
         onPress: archiveWorkspace.begin,
@@ -407,6 +418,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     {modal}
     {workspaceArchiveModal}
     <DetachModal state={detach} title={label} p={p} />
+    <NewChildChatModal state={newChild} title={label} p={p} />
     {renameModal}
     <RenameModal
       state={renameWorkspace}
@@ -446,7 +458,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !detach.confirming && !rename.editing && !renameWorkspace.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !detach.confirming && !newChild.editing && !rename.editing && !renameWorkspace.editing;
         const title = (
           <Text
             numberOfLines={1}
@@ -547,7 +559,9 @@ export const AgentRow = memo(function AgentRow({
     status: a.status,
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
-    parentAgent: a.parentAgent?.key ?? null,
+    parentAgent: a.parentAgent,
+    workspace: a.workspace,
+    model: a.model,
     parentHostId: a.parentAgent?.hostId ?? null,
     activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
     cwd: a.cwd,
@@ -617,7 +631,9 @@ export const AgentRow = memo(function AgentRow({
   const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat: lastChatArchive });
   const explicitWorkspaceTarget = ownWorkspace && !lastChat ? workspaceTarget : null;
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
-  const detach = useDetach(reference ?? null, agent?.parentAgent ?? null, !archive.pending && !archiveWorkspace.pending);
+  const detach = useDetach(reference ?? null, agent?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
+  const newChild = useNewChildChat(reference && agent ? { parent: reference, workspace: agent.workspace, provider: agent.provider, model: agent.model } : null,
+    !archive.pending && !archiveWorkspace.pending, ctx.view.navigation.openAgent);
   const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
   const ownTerminals = useKeyed(ctx.workspaceTerminals, ownWorkspace ?? "");
   const hasTerminals = !!ownWorkspace && !!ownTerminals && ownTerminals.scripts.length + ownTerminals.terminals.length > 0;
@@ -685,6 +701,12 @@ export const AgentRow = memo(function AgentRow({
       },
       ...chatPinActions(node.key, pinned, togglePin, ctx, te),
     ];
+    if (agent.parentAgent) {
+      items.push({ id: "jump-parent", label: t("jumpToParentChat"), icon: "CornerUpRight", onPress: () => ctx.view.navigation.openAgent(agent.parentAgent!) });
+    }
+    if (newChild.available) {
+      items.push({ id: "new-child-chat", label: t("newChildChat"), icon: "GitFork", disabled: !newChild.enabled || newChild.pending, onPress: newChild.begin });
+    }
     if (detach.available) {
       items.push({
         id: "detach",
@@ -752,7 +774,7 @@ export const AgentRow = memo(function AgentRow({
         label: t(lastChat ? "archiveChatAndWorkspace" : "archiveChat"),
         icon: "Archive",
         separatorBefore: true,
-        disabled: !canArchive || archive.pending || archiveWorkspace.pending || detach.pending,
+        disabled: !canArchive || archive.pending || archiveWorkspace.pending || detach.pending || newChild.pending,
         disabledReason: !canArchive ? te("archiveBlocked") : undefined,
         danger: lastChat && workspaceTarget?.worktree,
         onPress: archive.begin,
@@ -763,7 +785,7 @@ export const AgentRow = memo(function AgentRow({
         id: "archive-workspace",
         label: t("archiveWorkspace"),
         icon: "Archive",
-        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending || detach.pending,
+        disabled: !canArchiveWorkspace || archive.pending || archiveWorkspace.pending || detach.pending || newChild.pending,
         disabledReason: !canArchiveWorkspace ? te("archiveBlocked") : undefined,
         danger: explicitWorkspaceTarget.worktree,
         onPress: archiveWorkspace.begin,
@@ -788,6 +810,7 @@ export const AgentRow = memo(function AgentRow({
     {modal}
     {workspaceArchiveModal}
     <DetachModal state={detach} title={agent.label} p={p} />
+    <NewChildChatModal state={newChild} title={agent.label} p={p} />
     <RenameModal state={rename} title={t("renameChat")} p={p} />
     {agentWorkspaceFacts ? (
       <RenameModal
@@ -827,7 +850,7 @@ export const AgentRow = memo(function AgentRow({
       ctx={ctx}
     >
       {(hovered) => {
-        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !detach.confirming && !rename.editing && !renameWorkspace.editing;
+        const actions = hovered && !archive.confirming && !archiveWorkspace.confirming && !detach.confirming && !newChild.editing && !rename.editing && !renameWorkspace.editing;
         const title = (
           <Text numberOfLines={1} style={titleStyle(ctx, hovered || active, active)}>
             {agent.label}
