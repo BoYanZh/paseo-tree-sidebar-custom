@@ -206,7 +206,7 @@ test("a nested chat shortcut opens that chat; removing it leaves the workspace's
   assert.equal(remove.icon, "BookmarkMinus");
 });
 
-test("Pinned renders one named section with the newest pins first across hosts", () => {
+test("Pinned renders one named section with the newest pins first across hosts and ignores host filter", () => {
   const refs = [{ key: "a:chat", hostId: "a" }, { key: "b:chat", hostId: "b" }];
   const { PinnedSection } = loadClient("client/sidebar/pinned-section.tsx", [], {
     modules: {
@@ -223,13 +223,53 @@ test("Pinned renders one named section with the newest pins first across hosts",
   const props = { settings: DEFAULT_SIDEBAR_SETTINGS, p, g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS), topPins: refs.map((ref) => ref.key), includesHost: () => true, resolveRootAgent: () => null };
   const section = PinnedSection(props);
   assert.equal(named(section, "Text").find((el) => el.props.accessibilityRole === "header")?.props.children, "pinnedTag");
-  assert.deepEqual(named(section, "PinnedAgentRow").map((row) => row.props.agentRef.key), ["b:chat", "a:chat"]);
-  assert.equal(named(section, "PinnedRow").length, 1);
+  assert.deepEqual(named(section, "PinnedAgentRow").map((row) => [row.props.agentRef.key, row.props.outsideHostFilter]), [["b:chat", false], ["a:chat", false]]);
+  assert.deepEqual(named(section, "PinnedRow").map((row) => [row.props.reference.key, row.props.outsideHostFilter]), [["b:legacy", false]]);
   const filtered = PinnedSection({ ...props, includesHost: (id: string) => id === "a" });
-  assert.deepEqual(named(filtered, "PinnedAgentRow").map((row) => row.props.agentRef.key), ["a:chat"]);
-  assert.equal(named(filtered, "PinnedRow").length, 0);
-  assert.equal(PinnedSection({ ...props, includesHost: () => false }), null);
+  assert.deepEqual(named(filtered, "PinnedAgentRow").map((row) => [row.props.agentRef.key, row.props.outsideHostFilter]), [["b:chat", true], ["a:chat", false]]);
+  assert.deepEqual(named(filtered, "PinnedRow").map((row) => [row.props.reference.key, row.props.outsideHostFilter]), [["b:legacy", true]]);
   assert.equal(PinnedSection({ ...props, settings: { ...props.settings, showPinnedSection: false } }), null);
+});
+
+test("PinnedRow shows a HostBadge and avoids duplicate host details when outside the host filter", () => {
+  const runtime = createReact();
+  const workspace = { key: "devbox:ws", hostId: "devbox", id: "ws" };
+  const agent = { key: "devbox:chat", hostId: "devbox", id: "chat" };
+  const { PinnedRow } = loadClient("client/sidebar/pinned-section.tsx", ["PinnedRow"], {
+    react: runtime.react,
+    modules: {
+      ...modules,
+      "@getpaseo/plugin/client": {
+        ...translations,
+        useAgent: (ref: typeof agent, pick: Function) => pick({ ref, workspace, title: "Remote chat" }),
+        useWorkspace: (_ref: unknown, pick: Function) => pick({ name: "ws", pinnedAt: null, labels: [] }),
+        usePaseo: () => ({}),
+      },
+      "../look": { selectionColors: () => ({ borderColor: "transparent" }) },
+      "../tree/hover-card": { useRowCard: () => ({ open() {}, close() {} }) },
+      "../retitle": { useRetitleAvailable: () => () => false },
+      "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
+      "../tree/row-details": { HostBadge: "HostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
+    },
+  });
+  const baseProps = {
+    reference: workspace,
+    rootRef: agent,
+    agentPinned: "agent" as const,
+    p,
+    g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS),
+    settings: DEFAULT_SIDEBAR_SETTINGS,
+    hasPendingPermission: () => false,
+    view: { active: {}, layout: { compact: false }, navigation: {} },
+    setTopPinned: () => {},
+    onOpenContextMenu: () => {},
+  };
+  const inside = runtime.mount(PinnedRow, { ...baseProps, outsideHostFilter: false }).tree();
+  assert.equal(named(inside, "HostBadge").length, 0);
+  assert.equal(named(inside, "WorkspaceRowDetails")[0].props.hideHost, false);
+  const outside = runtime.mount(PinnedRow, { ...baseProps, outsideHostFilter: true }).tree();
+  assert.equal(named(outside, "HostBadge")[0].props.hostId, "devbox");
+  assert.equal(named(outside, "WorkspaceRowDetails")[0].props.hideHost, true);
 });
 
 test("new and legacy default layouts show details; new explicit Minimal stays Minimal", () => {

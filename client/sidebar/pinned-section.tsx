@@ -21,7 +21,7 @@ import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
 import { HoverButton } from "../tree/row";
-import { WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
+import { HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
 import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
@@ -55,14 +55,15 @@ export const PinnedSection = memo(function PinnedSection({
   const { t } = useTranslation(extText);
   const show = settings.showPinnedSection;
   const pinnedRefs = useWorkspaces({
-    where: show ? (w) => visiblePinned(w) && includesHost(w.ref.hostId) : NEVER,
+    where: show ? visiblePinned : NEVER,
     orderBy: ["pinnedAt", "desc"],
   });
   // Agents pinned by this sidebar, newest pin first; a pin whose agent is gone shows nothing.
+  // Shortcuts intentionally stay visible across hosts even when Filter by host is active.
   const pinOrder = useMemo(() => new Map(topPins.map((key, i) => [key, i] as const)), [topPins]);
   const wherePinnedAgent = useCallback(
-    (a: PluginAgentSnapshot) => !a.background && includesHost(a.ref.hostId) && pinOrder.has(a.ref.key),
-    [includesHost, pinOrder],
+    (a: PluginAgentSnapshot) => !a.background && pinOrder.has(a.ref.key),
+    [pinOrder],
   );
   const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
@@ -92,6 +93,7 @@ export const PinnedSection = memo(function PinnedSection({
         <PinnedAgentRow
           key={ref.key}
           agentRef={ref}
+          outsideHostFilter={!includesHost(ref.hostId)}
           resolveRootAgent={resolveRootAgent}
           view={view}
           p={p}
@@ -107,6 +109,7 @@ export const PinnedSection = memo(function PinnedSection({
           key={ref.key}
           reference={ref}
           rootRef={resolveRootAgent(ref.key)}
+          outsideHostFilter={!includesHost(ref.hostId)}
           view={view}
           p={p}
           g={g}
@@ -126,6 +129,8 @@ type PinnedRowProps = {
   /** Pinned on the agent (unpinning clears the agent's pin). "agent" reads as the agent's name;
    *  "carrier", the agent its workspace row stands for, reads as that row: workspace title first. */
   agentPinned?: false | "agent" | "carrier";
+  /** True when Filter by host excludes this shortcut's host, so the row always names its host. */
+  outsideHostFilter?: boolean;
   view: PluginSidebarViewProps;
   p: Palette;
   g: SidebarGeometry;
@@ -155,6 +160,7 @@ const PinnedRow = memo(function PinnedRow({
   reference,
   rootRef,
   agentPinned = false,
+  outsideHostFilter = false,
   view,
   p,
   g,
@@ -209,7 +215,7 @@ const PinnedRow = memo(function PinnedRow({
   const sel = selectionColors(p, settings.selectionStyle);
   const layout = settings.rowLayout;
   const facts = layout === "quiet" ? null : <WorkspaceRowDetails
-    settings={settings} p={p} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
+    settings={settings} p={p} hideHost={outsideHostFilter} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
   />;
   const diff = ws.additions === null || ws.deletions === null ? null : { additions: ws.additions, deletions: ws.deletions };
   const mark =
@@ -351,6 +357,7 @@ const PinnedRow = memo(function PinnedRow({
                 {label}
               </Text>
             </View>
+            {outsideHostFilter ? <HostBadge settings={settings} p={p} hostId={reference.hostId} /> : null}
             {layout === "single" ? facts : null}
             {hovered && !view.layout.compact ? (
               <HoverButton icon="BookmarkMinus" label={te("unpin")} onPress={unpin} ctx={{ p, g }} />

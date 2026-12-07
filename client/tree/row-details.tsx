@@ -38,6 +38,29 @@ export function WorkspaceRowDetails({ settings, p, fields, worktree, extra, incl
 }
 
 /** Keep execution location clear even in the minimal row layout. */
+export function HostBadge({ settings, p, hostId }: {
+  settings: SidebarSettings;
+  p: Palette;
+  hostId: string;
+}) {
+  const { t } = useTranslation(rowDisplayText);
+  const hosts = useHosts();
+  const host = hosts.find((entry) => entry.serverId === hostId)?.label || t("remoteHost");
+  const { icon, color } = resolveHostAppearance(settings.hostAppearance, hostId);
+  return (
+    <View style={{ maxWidth: "45%", flexShrink: 1, minWidth: 0 }}>
+      <Fact
+        icon={HOST_ICON_LUCIDE[icon]}
+        label={host}
+        accessibilityLabel={t("runningOn", { host })}
+        color={hostColorForeground(color, p.dark ? "dark" : "light")}
+        p={p}
+      />
+    </View>
+  );
+}
+
+/** Keep execution location clear even in the minimal row layout. */
 export function CrossHostBadge({ settings, p, hostId, parentHostId }: {
   settings: SidebarSettings;
   p: Palette;
