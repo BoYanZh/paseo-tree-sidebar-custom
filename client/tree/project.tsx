@@ -353,7 +353,8 @@ export function FoldGroupRow({
 
 /**
  * Stands in a project for its sessions that sit under another project's row (they follow the
- * session that started them). Pressing it jumps to that row; its chevron lists the sessions here.
+ * session that started them). Pressing it opens a sole session or toggles the list for several.
+ * The chevron always toggles the list; the context menu can still jump to the parent row.
  */
 export function PointerRow({ pointer, projectKey, ctx }: { pointer: TreePointer; projectKey: string; ctx: Ctx }) {
   const { t } = useTranslation(sidebarText);
@@ -365,13 +366,32 @@ export function PointerRow({ pointer, projectKey, ctx }: { pointer: TreePointer;
   const workspaceTitle = useWorkspace(rootWorkspace ?? "", (w) => workspaceCustomTitle(w)) ?? null;
   const rootLabel = workspaceTitle || agentLabel;
   const projectRef = ctx.projectRefs.get(pointer.rootProject);
-  const label = t("pointerRow", { n: pointer.agents.length, root: rootLabel });
+  const singleRef = pointer.agents.length === 1 ? ctx.agentRefs.get(pointer.agents[0]) : undefined;
   const listKey = `${pointer.key}\u0000${projectKey}`;
   const open = ctx.isGroupOpen(listKey);
+  const label = singleRef
+    ? t("pointerOpen", { root: rootLabel })
+    : open ? t("pointerHide") : t("pointerRow", { n: pointer.agents.length, root: rootLabel });
+  const openMenu = (x: number, y: number) => ctx.openContextMenu(label, x, y, [
+    {
+      id: "jump-parent",
+      label: t("pointerJumpToParent"),
+      icon: "CornerUpRight",
+      onPress: () => ctx.reveal(pointer.rootProject, pointer.rootKey),
+    },
+  ]);
   const trail = useContext(TrailContext);
   return (
     <>
-      <Row depth={0} active={false} label={label} onPress={() => ctx.reveal(pointer.rootProject, pointer.rootKey)} ctx={ctx}>
+      <Row
+        depth={0}
+        active={false}
+        label={label}
+        onPress={() => singleRef ? ctx.view.navigation.openAgent(singleRef) : ctx.toggleGroup(listKey)}
+        onLongPress={() => openMenu(16, 16)}
+        onContextMenu={openMenu}
+        ctx={ctx}
+      >
         {(hovered) => (
           <>
             <Pressable
