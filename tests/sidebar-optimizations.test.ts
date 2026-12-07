@@ -27,7 +27,7 @@ import {
   sameTerminalBucket,
   shareUnchanged,
 } from "../shared/sidebar-perf.ts";
-import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS } from "../shared/sidebar-settings.ts";
+import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, HOVER_ACTIONS } from "../shared/sidebar-settings.ts";
 import { EMPTY_KEYED_STORE } from "../client/keyed-store.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
@@ -216,6 +216,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     const descriptors = new Map<string, Any>();
     const workspaceRenames: Array<{ ref: Any; current: string | null }> = [];
     let capturedEffects: Array<() => void> = [];
+    let archivePending = false;
     const baseReact = createReact();
     const customReact = {
       ...baseReact.react,
@@ -267,7 +268,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../archive": {
           ArchiveModal: "ArchiveModal",
           WorkspaceArchiveModal: "WorkspaceArchiveModal",
-          useArchive: (target: Any, options: Any) => ({ confirming: false, pending: false, target, options, begin() {}, cancel() {}, confirm() {} }),
+          useArchive: (target: Any, options: Any) => ({ confirming: false, pending: archivePending, target, options, begin() {}, cancel() {}, confirm() {} }),
         },
         "../rename": {
           RenameModal: "RenameModal",
@@ -346,6 +347,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       branchesBelow: storeOf([]),
       isTopPinned: () => true,
       isLevelPinned: () => false,
+      includesHost: () => true,
+      guard: (fn: Any) => fn,
       hasPendingPermission: () => true,
       unreadUnder: () => [],
       markRead() {},
@@ -608,6 +611,71 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       } finally {
         agentSnap.status = "idle";
         wsSnap.indicator = "idle";
+      }
+    });
+
+    await t.test("idle parents retain their status on hover when a running descendant blocks archive", () => {
+      const { HoverActions } = loadClient("client/tree/row.tsx", [], { modules: {
+        "../../shared/sidebar-settings": { HOVER_ACTIONS },
+      } });
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+        settings: { ...settings, hoverActions: ["archive"] },
+        descendantSummary: storeOf([
+          [agentKey, { totalCount: 1, hasActiveDescendants: true }],
+          [wsKey, { totalCount: 1, hasActiveDescendants: true }],
+        ]),
+      };
+      const props = { depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
+      for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+        const row = findAll(result, el => el.type === "Row")[0]!;
+        assert.equal(findAll(row.props.children(false), el => el.type === "StatusMark")[0]?.props.bucket, "done");
+        const hovered = row.props.children(true);
+        const actions = findAll(hovered, el => el.type === "HoverActions")[0]!;
+        const archive = actions.props.items.find((item: Any) => item.id === "archive");
+        assert.equal(archive.disabled, true, "running descendants must still prevent archive");
+        assert.equal(findAll(HoverActions(actions.props), el => typeName(el) === "HoverButton" && el.props.icon === "Archive").length, 0);
+        assert.equal(findAll(hovered, el => el.type === "StatusMark")[0]?.props.bucket, "done",
+          "hover must not leave an empty status slot when archive is unavailable");
+      }
+    });
+
+    await t.test("idle status is replaced only by a visible archive hover button", () => {
+      const { HoverActions } = loadClient("client/tree/row.tsx", [], { modules: {
+        "../../shared/sidebar-settings": { HOVER_ACTIONS },
+      } });
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const cases = [
+        { name: "available", hoverActions: ["archive"], indicator: "idle", linked: false, pending: false, archiveVisible: true },
+        { name: "hover disabled", hoverActions: [], indicator: "idle", linked: false, pending: false, archiveVisible: false },
+        { name: "copy only", hoverActions: ["copy-ref"], indicator: "idle", linked: false, pending: false, archiveVisible: false },
+        { name: "busy workspace", hoverActions: ["archive"], indicator: "running", linked: false, pending: false, archiveVisible: false },
+        { name: "remote child running", hoverActions: ["archive"], indicator: "idle", linked: true, pending: false, archiveVisible: false },
+        { name: "archive pending", hoverActions: ["archive"], indicator: "idle", linked: false, pending: true, archiveVisible: false },
+      ];
+      try {
+        for (const c of cases) {
+          wsSnap.indicator = c.indicator;
+          archivePending = c.pending;
+          const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+            settings: { ...settings, hoverActions: c.hoverActions },
+            soleArchiveChats: storeOf([[wsKey, agentKey]]),
+            activeArchiveAncestors: storeOf(c.linked ? [[agentKey, true]] : []),
+          };
+          const props = { depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
+          for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+            const row = findAll(result, el => el.type === "Row")[0]!;
+            assert.equal(findAll(row.props.children(false), el => el.type === "StatusMark")[0]?.props.bucket, "done", c.name);
+            const hovered = row.props.children(true);
+            const actions = findAll(hovered, el => el.type === "HoverActions")[0]!;
+            const buttons = findAll(HoverActions(actions.props), el => typeName(el) === "HoverButton");
+            assert.equal(buttons.some(el => el.props.icon === "Archive"), c.archiveVisible, c.name);
+            assert.equal(findAll(hovered, el => el.type === "StatusMark").length, c.archiveVisible ? 0 : 1, c.name);
+          }
+        }
+      } finally {
+        wsSnap.indicator = "idle";
+        archivePending = false;
       }
     });
 

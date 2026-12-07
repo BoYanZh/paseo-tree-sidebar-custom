@@ -447,10 +447,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           </Text>
         );
         const pins = actions ? null : <PinMark shortcut={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const menuItems = actions ? buildMenuItems() : [];
+        // Only a visible archive button replaces the idle mark, not hover itself.
+        const archiveVisible = settings.hoverActions.includes("archive")
+          && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <>
-            {actions ? <HoverActions items={buildMenuItems()} ctx={ctx} /> : null}
-            {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
+            {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
+            {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
         );
@@ -806,10 +810,14 @@ export const AgentRow = memo(function AgentRow({
           </Text>
         );
         const pins = actions ? null : <PinMark shortcut={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
+        const menuItems = actions ? buildMenuItems() : [];
+        // Only a visible archive button replaces the idle mark, not hover itself.
+        const archiveVisible = settings.hoverActions.includes("archive")
+          && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <>
-            {actions ? <HoverActions items={buildMenuItems()} ctx={ctx} /> : null}
-            {!actions || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
+            {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
+            {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </>
         );
