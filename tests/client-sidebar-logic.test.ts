@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { hiddenProjectKey } from "../shared/project-rpc.ts";
 import { displayedOrder, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
+import { orderProjectBlocks } from "../shared/host-sessions.ts";
 import { loadClient, plain } from "./helpers/client-sandbox.ts";
 import * as sidebarLogic from "../shared/sidebar-logic.ts";
 import type { TreeNode } from "../shared/tree.ts";
@@ -24,6 +25,51 @@ test("empty project filter follows workspace ownership even when no rows are in 
   assert.deepEqual(shown(), ["nested", "idle", "general"]);
   workspaceProject.set("new-workspace", "empty");
   assert.deepEqual(shown(), ["empty", "nested", "idle", "general"]);
+});
+
+test("pinned remote projects stay visible and ordered while workspace snapshots resync", () => {
+  const remoteKey = JSON.stringify(["remote", "prj-remote"]);
+  const localKey = JSON.stringify(["local", "prj-local"]);
+  const emptyKey = JSON.stringify(["remote", "prj-empty"]);
+  const blocks = [localKey, emptyKey, remoteKey].map((projectKey) => ({ projectKey, roots: [] }));
+  const refs = new Map([
+    [remoteKey, { hostId: "remote", id: "prj-remote" }],
+    [localKey, { hostId: "local", id: "prj-local" }],
+    [emptyKey, { hostId: "remote", id: "prj-empty" }],
+  ]);
+  // Pin identity is host + root, not the transient project ref; the local root is the same.
+  const rootKeys = new Map([
+    [remoteKey, projectOrderKey("remote", "/repo")],
+    [localKey, projectOrderKey("local", "/repo")],
+    [emptyKey, projectOrderKey("remote", "/empty")],
+  ]);
+  const pins = new Map([[projectOrderKey("remote", "/repo"), 0]]);
+  const pinIndex = (key: string) => pins.get(rootKeys.get(key) ?? key);
+  const isPinned = (key: string) => pinIndex(key) !== undefined;
+  const hidden = new Set<string>();
+  const workspaceProject = new Map([["local-ws", localKey]]);
+  const shown = () => orderProjectBlocks(
+    filterEmptyProjectBlocks(visibleProjectBlocks(blocks, refs, hidden), workspaceProject, () => false, isPinned),
+    new Map([[localKey, { priority: 0, lastPromptMs: 999 }]]),
+    pinIndex,
+  ).map((block) => block.projectKey);
+
+  assert.deepEqual(shown(), [remoteKey, localKey], "a pin beats urgency before remote workspaces arrive");
+  workspaceProject.set("remote-ws", remoteKey);
+  assert.deepEqual(shown(), [remoteKey, localKey]);
+  workspaceProject.delete("remote-ws");
+  assert.deepEqual(shown(), [remoteKey, localKey], "resync does not hide or move the pinned project");
+  workspaceProject.clear();
+  assert.deepEqual(shown(), [remoteKey], "an empty unpinned project on the same root still hides");
+  hidden.add(hiddenProjectKey("remote", "prj-remote"));
+  assert.deepEqual(shown(), [], "explicitly hidden projects stay hidden even when pinned");
+  hidden.clear();
+  pins.clear();
+  assert.deepEqual(shown(), [], "unpinning restores the empty-project filter");
+});
+
+test("Project grouping passes project pins to the empty-project filter", () => {
+  assert.match(source("client/nested-sidebar.tsx"), /filterEmptyProjectBlocks\(blocks, workspaceProject, isChatProject, isProjectPinned\)/);
 });
 
 test("exact chat recency uses the row times even with a saved manual sort preference", () => {

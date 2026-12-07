@@ -733,9 +733,9 @@ export function NestedSidebar(
   );
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
-    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject);
+    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject, isProjectPinned);
     return orderProjectBlocks(shown, projectRanks, projectPinIndex);
-  }, [blocks, projectRanks, projectPinIndex, settings.showEmptyProjects, workspaceProject, isChatProject]);
+  }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, workspaceProject, isChatProject]);
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
     if (isProjectPinned(key)) return PROJECTS;

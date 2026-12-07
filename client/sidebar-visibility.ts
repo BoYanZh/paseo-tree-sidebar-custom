@@ -25,14 +25,15 @@ export function visibleProjectBlocks<B extends { projectKey: string }>(
   });
 }
 
-/** Use workspace ownership, not rendered roots: pins, nesting and folds can move the rows. */
+/** Use workspace ownership, not rendered roots; project pins also survive empty/resyncing workspaces. */
 export function filterEmptyProjectBlocks<B extends { projectKey: string }>(
   blocks: readonly B[],
   workspaceProject: ReadonlyMap<string, string>,
   isChatProject: (key: string) => boolean,
+  isProjectPinned: (key: string) => boolean = () => false,
 ): B[] {
   const occupied = new Set(workspaceProject.values());
-  return blocks.filter(({ projectKey }) => occupied.has(projectKey) || isChatProject(projectKey));
+  return blocks.filter(({ projectKey }) => occupied.has(projectKey) || isChatProject(projectKey) || isProjectPinned(projectKey));
 }
 
 /**
