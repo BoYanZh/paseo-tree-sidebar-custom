@@ -5,7 +5,7 @@ import type { SidebarGrouping } from "../shared/sidebar-settings.ts";
 import { sortSessionTreeByActivity, type NodeMeta } from "../shared/sidebar-logic.ts";
 import { computeDescendantSummaries, type AgentStatusEntry } from "../shared/sidebar-perf.ts";
 import { buildTree, type TreeNode } from "../shared/tree.ts";
-import { resolveHostFilter } from "../shared/host-filter.ts";
+import { filterBlocksByHost, hostIdFromKey, hostsFromKeys, isAgentKeptByHostFilter, isWorkspaceKeptByHostFilter, resolveHostFilter } from "../shared/host-filter.ts";
 import { projectOrderKey } from "../shared/project-order.ts";
 
 function delegatedSessions(grouping: SidebarGrouping, hidden: string | null = null, parentPresent = true, hostFilters: string[] = []) {
@@ -319,4 +319,99 @@ test("pickHostNewWorkspaceProject prefers active non-chat project, falls back to
   assert.equal(pickHostNewWorkspaceProject(projects, "other-host-proj", isChat)?.key, "alpha");
   assert.equal(pickHostNewWorkspaceProject([{ key: "chat" }], null, isChat)?.key, "chat");
   assert.equal(pickHostNewWorkspaceProject([], null, isChat), null);
+});
+
+test("hostIdFromKey and hostsFromKeys extract host IDs from encoded ref and project keys", () => {
+  assert.equal(hostIdFromKey(JSON.stringify(["devbox", "wks_1"])), "devbox");
+  assert.equal(hostIdFromKey(JSON.stringify(["devbox", "/repo"])), "devbox");
+  assert.equal(hostIdFromKey("plain-key"), null);
+  assert.equal(hostIdFromKey(JSON.stringify(["", "wks_1"])), null);
+  assert.deepEqual(
+    [...hostsFromKeys([JSON.stringify(["devbox", "wks_1"]), JSON.stringify(["mac", "/repo"]), JSON.stringify(["devbox", "wks_2"]), "invalid"])],
+    ["devbox", "mac"],
+  );
+});
+
+test("filterBlocksByHost keeps pinned projects and level-pinned subtrees across filtered-out hosts", () => {
+  const key = (host: string, id: string) => JSON.stringify([host, id]);
+  const ws = (host: string, id: string, children: readonly TreeNode[] = []): TreeNode => ({
+    kind: "workspace", key: key(host, id), agentKey: key(host, `ag-${id}`), children,
+  });
+  const ag = (host: string, id: string, children: readonly TreeNode[] = []): TreeNode => ({
+    kind: "agent", key: key(host, id), ownsWorkspace: false, children,
+  });
+
+  const grandchild = ag("devbox", "grandchild");
+  const child = ag("devbox", "child", [grandchild]);
+  const pinnedRoot = ws("devbox", "pinned-root", [child]);
+  const unpinnedSibling = ws("devbox", "unpinned-sibling", [ag("devbox", "unpinned-child")]);
+  const nestedPinned = ag("devbox", "nested-pinned", [ag("devbox", "nested-sub")]);
+  const unpinnedWrapper = ws("devbox", "unpinned-wrapper", [nestedPinned]);
+  const macRoot = ws("mac", "mac-root");
+
+  const blocks = [
+    { projectKey: key("mac", "prj-mac"), roots: [macRoot] },
+    { projectKey: key("devbox", "prj-pinned"), roots: [ws("devbox", "proj-chat", [ag("devbox", "proj-sub")])] },
+    { projectKey: key("devbox", "prj-mixed"), roots: [pinnedRoot, unpinnedSibling, unpinnedWrapper] },
+    { projectKey: key("devbox", "prj-unpinned"), roots: [ws("devbox", "other")] },
+  ];
+
+  const base = {
+    includesHost: (id: string) => id === "mac",
+    hostOfProject: hostIdFromKey,
+    isProjectPinned: (projectKey: string) => projectKey === key("devbox", "prj-pinned"),
+    isLevelPinned: (nodeKey: string) => nodeKey === pinnedRoot.key || nodeKey === nestedPinned.key,
+  };
+
+  // In Project grouping: included host + pinned project (full) + level-pinned branches (with full descendants).
+  const inProject = filterBlocksByHost(blocks, { ...base, grouping: "project" });
+  assert.deepEqual(inProject.map((b) => b.projectKey), [key("mac", "prj-mac"), key("devbox", "prj-pinned"), key("devbox", "prj-mixed")]);
+  assert.deepEqual(inProject[1].roots.map((r) => r.key), [key("devbox", "proj-chat")]);
+  assert.deepEqual(inProject[1].roots[0].children.map((c) => c.key), [key("devbox", "proj-sub")]);
+  assert.deepEqual(inProject[2].roots.map((r) => r.key), [pinnedRoot.key, nestedPinned.key]);
+  assert.deepEqual(inProject[2].roots[0].children[0].children.map((c) => c.key), [grandchild.key]);
+  assert.deepEqual(inProject[2].roots[1].children.map((c) => c.key), [key("devbox", "nested-sub")]);
+
+  // In Status and Host groupings: projectPins don't apply, but level-pinned subtrees still stay visible.
+  for (const grouping of ["status", "host"] as const) {
+    const filtered = filterBlocksByHost(blocks, { ...base, grouping });
+    assert.deepEqual(filtered.map((b) => b.projectKey), [key("mac", "prj-mac"), key("devbox", "prj-mixed")]);
+    assert.deepEqual(filtered[1].roots.map((r) => r.key), [pinnedRoot.key, nestedPinned.key]);
+  }
+});
+
+test("isAgentKeptByHostFilter and isWorkspaceKeptByHostFilter preserve pinned subtrees and pinned projects", () => {
+  const opts = {
+    grouping: "project" as const,
+    includesHost: (id: string) => id === "mac",
+    hostOfAgent: (k: string) => (k.startsWith("mac:") ? "mac" : "devbox"),
+    agentWorkspace: new Map([
+      ["devbox:super", "devbox:wks-super"],
+      ["devbox:sub", "devbox:wks-sub"],
+      ["devbox:proj-a", "devbox:wks-proj"],
+      ["devbox:plain", "devbox:wks-plain"],
+    ]),
+    workspaceProject: new Map([
+      ["devbox:wks-super", "devbox:prj-okr"],
+      ["devbox:wks-sub", "devbox:prj-other"],
+      ["devbox:wks-proj", "devbox:prj-pinned"],
+      ["devbox:wks-plain", "devbox:prj-plain"],
+    ]),
+    agentParent: new Map<string, string | null>([
+      ["devbox:super", null],
+      ["devbox:sub", "devbox:super"],
+      ["devbox:proj-a", null],
+      ["devbox:plain", null],
+    ]),
+    isProjectPinned: (p: string) => p === "devbox:prj-pinned",
+    isLevelPinned: (k: string) => k === "devbox:wks-super",
+  };
+
+  assert.equal(isAgentKeptByHostFilter("devbox:super", opts), true);
+  assert.equal(isAgentKeptByHostFilter("devbox:sub", opts), true);
+  assert.equal(isAgentKeptByHostFilter("devbox:proj-a", opts), true);
+  assert.equal(isAgentKeptByHostFilter("devbox:plain", opts), false);
+  assert.equal(isAgentKeptByHostFilter("devbox:proj-a", { ...opts, grouping: "status" }), false);
+  assert.equal(isWorkspaceKeptByHostFilter("devbox:wks-empty-child", "devbox", "devbox:super", opts), true);
+  assert.equal(isWorkspaceKeptByHostFilter("devbox:wks-plain", "devbox", "devbox:plain", opts), false);
 });

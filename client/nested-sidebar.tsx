@@ -13,7 +13,13 @@ import {
 import type { PluginAgentSnapshot, PluginProjectSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { checkoutKey, worktreeKey } from "../shared/project-rpc";
 import { resolveHostAppearance, updateHostAppearanceMap, type ResolvedHostAppearance } from "../shared/host-appearance";
-import { resolveHostFilter } from "../shared/host-filter";
+import {
+  filterBlocksByHost,
+  hostsFromKeys,
+  isAgentKeptByHostFilter,
+  isWorkspaceKeptByHostFilter,
+  resolveHostFilter,
+} from "../shared/host-filter";
 import { DEFAULT_PROJECT_SESSION_RANK, orderHostSessionRoots, orderProjectBlocks, orderSessionRoots, pickHostNewWorkspaceProject, projectSessionRanks, sectionSessionRootsByStatus, sessionTreeParents } from "../shared/host-sessions";
 import {
   branchesBelow,
@@ -167,6 +173,9 @@ export function NestedSidebar(
   const openPanel = useOptionalOpenPanel(view.openPanel);
   // The free chat folder is a project like the others, drawn as "General" (see `isChatProject`).
   const { settings, saving: savingSettings, ready: settingsReady, patch } = useSidebarSettingsValues();
+  const collapse = useSidebarCollapse(settings.defaultCollapseSubagents);
+  const levelPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.levelPins), [collapse.state.levelPins]);
+  const projectPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.projectPins ?? []), [collapse.state.projectPins]);
   const hosts = useHosts();
   const knownHostIds = useMemo(() => orderedHostIds(hosts.map((host) => host.serverId), settings.hostOrder), [hosts, settings.hostOrder]);
   const hostFilter = useMemo(() => resolveHostFilter(settings.hostFilters, knownHostIds), [settings.hostFilters, knownHostIds]);
@@ -189,9 +198,16 @@ export function NestedSidebar(
     void patch("hostOrder", keepHiddenSlots(moved, knownHostIds, filteredOut));
   }, [hostIds, knownHostIds, includesHost, patch, settings.hostOrder]);
   const { grouping, collapsedHostIds } = settings;
+  const isHostExpanded = useCallback(
+    (hostId: string) => isHostSectionExpanded(grouping, collapsedHostIds, hostId),
+    [grouping, collapsedHostIds],
+  );
+  // Subscribe to included hosts, plus filtered-out hosts only when they have a relevant pin.
   const isHostVisible = useCallback(
-    (hostId: string) => includesHost(hostId) && isHostSectionExpanded(grouping, collapsedHostIds, hostId),
-    [includesHost, grouping, collapsedHostIds],
+    (hostId: string) =>
+      isHostExpanded(hostId) &&
+      (includesHost(hostId) || levelPinnedHosts.has(hostId) || (projectSections && projectPinnedHosts.has(hostId))),
+    [isHostExpanded, includesHost, levelPinnedHosts, projectSections, projectPinnedHosts],
   );
   const toggleHost = useCallback((hostId: string) => {
     void patch("collapsedHostIds", toggleHostSection(settings, hostId));
@@ -302,6 +318,23 @@ export function NestedSidebar(
     }
     return map;
   }, [byRoot]);
+  const rootOf = useCallback((key: string) => projectRoot.get(key)?.orderKey ?? key, [projectRoot]);
+  // Rows pinned within their level go first among their siblings (pin order, or the manual order).
+  const levelPinOrder = useMemo(
+    () => new Map(collapse.state.levelPins.map((key, i) => [key, i] as const)),
+    [collapse.state.levelPins],
+  );
+  const isLevelPinned = useCallback((key: string) => levelPinOrder.has(key), [levelPinOrder]);
+  const topPinSet = useMemo(() => new Set(collapse.state.topPins), [collapse.state.topPins]);
+  const isTopPinned = useCallback((key: string) => topPinSet.has(key), [topPinSet]);
+  // Whole-project pins have their own persisted order, independent of chats and host order.
+  const projectPinOrder = useMemo(
+    () => new Map((collapse.state.projectPins ?? []).map((key, i) => [key, i] as const)),
+    [collapse.state.projectPins],
+  );
+  const projectPinIndex = useCallback((key: string) => projectPinOrder.get(rootOf(key)), [projectPinOrder, rootOf]);
+  const isProjectPinned = useCallback((key: string) => projectPinIndex(key) !== undefined, [projectPinIndex]);
+  const toggleProjectPin = useCallback((key: string) => collapse.toggleProjectPin(rootOf(key)), [collapse.toggleProjectPin, rootOf]);
   const order = useProjectOrder();
   const hiddenKeys = useMemo(() => hiddenKeySet(order.hidden), [order.hidden]);
   const filteredHiddenProjects = useMemo(() => order.hidden.filter((project) => includesHost(project.hostId)), [order.hidden, includesHost]);
@@ -325,24 +358,46 @@ export function NestedSidebar(
       const ref = projectKey ? projectRefs.get(projectKey) : undefined;
       return !!ref && !isHiddenProject(ref, hiddenKeys) && (settings.showGeneral || !isChatProject(ref.key));
     };
-    // A hidden or not-yet-loaded parent must not swallow a visible session on another host.
+    const hostLinkOpts = hostFilter.size === 0 ? null : {
+      grouping,
+      includesHost,
+      hostOfAgent: (key: string) => workspace.refs.get(key)?.hostId ?? null,
+      agentWorkspace,
+      workspaceProject,
+      agentParent: parent.owner,
+      isProjectPinned,
+      isLevelPinned,
+    };
+    // A hidden, filtered-out, or not-yet-loaded parent must not swallow a visible session on another host.
     return {
       tree: buildTree({
         workspaces: workspaceOrder.map((r) => r.key),
         agents: agentOrder.map((r) => r.key),
         workspaceProject,
         workspaceParentAgent: sessionTreeParents(grouping, creator.owner, project.refs, workspace.refs,
-          (ws, parent) => workspaceVisible(ws) && workspaceVisible(agentWorkspace.get(parent))),
+          (ws, parentAgent) =>
+            workspaceVisible(ws) &&
+            workspaceVisible(agentWorkspace.get(parentAgent)) &&
+            (!hostLinkOpts || (
+              isAgentKeptByHostFilter(parentAgent, hostLinkOpts) &&
+              isWorkspaceKeptByHostFilter(ws, project.refs.get(ws)?.hostId ?? null, parentAgent, hostLinkOpts)
+            ))),
         agentWorkspace,
         agentParent: sessionTreeParents(grouping, parent.owner, workspace.refs, workspace.refs,
-          (child, parent) => workspaceVisible(agentWorkspace.get(child)) && workspaceVisible(agentWorkspace.get(parent))),
+          (child, parentAgent) =>
+            workspaceVisible(agentWorkspace.get(child)) &&
+            workspaceVisible(agentWorkspace.get(parentAgent)) &&
+            (!hostLinkOpts || (
+              isAgentKeptByHostFilter(parentAgent, hostLinkOpts) &&
+              isAgentKeptByHostFilter(child, hostLinkOpts)
+            ))),
       }),
       workspaceRefs: project.refs,
       agentRefs: workspace.refs,
       agentWorkspace,
       workspaceProject,
     };
-  }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject]);
+  }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isProjectPinned, isLevelPinned]);
 
   const focusedRunningRaw = useFocusedRunningTabKey(workspaceLayout, view.active.workspace, ownHost);
   const focusedRunning = useMemo(() => parseFocusedRunningTab(focusedRunningRaw), [focusedRunningRaw]);
@@ -524,7 +579,6 @@ export function NestedSidebar(
     add(workspacesByDir);
     return map;
   }, [agentsByCwd, workspacesByDir, worktrees]);
-  const rootOf = useCallback((key: string) => projectRoot.get(key)?.orderKey ?? key, [projectRoot]);
   // Agents by the day of their last activity, for the "Inactive" groups: a coarse key, so streaming
   // does not re-render. Only General's agents unless the setting covers every project.
   const olderScope = settings.olderSessions;
@@ -554,7 +608,6 @@ export function NestedSidebar(
     [order.nodes, rootGroup, projectRoot],
   );
 
-  const collapse = useSidebarCollapse(settings.defaultCollapseSubagents);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const canDragSessions = hostSections && settings.sortMode === "manual";
   const canDragSessionsRef = useRef(canDragSessions);
@@ -595,20 +648,19 @@ export function NestedSidebar(
     () => unsavedLast(displayedOrder(allBlocks.map((b) => rootOf(b.projectKey)), savedOrder), (k) => k, chatOrderKeys, savedOrder),
     [allBlocks, savedOrder, rootOf, chatOrderKeys],
   );
-  // Rows pinned within their level go first among their siblings (pin order, or the manual order).
-  const levelPinOrder = useMemo(
-    () => new Map(collapse.state.levelPins.map((key, i) => [key, i] as const)),
-    [collapse.state.levelPins],
-  );
-  const isLevelPinned = useCallback((key: string) => levelPinOrder.has(key), [levelPinOrder]);
-  const topPinSet = useMemo(() => new Set(collapse.state.topPins), [collapse.state.topPins]);
-  const isTopPinned = useCallback((key: string) => topPinSet.has(key), [topPinSet]);
   const blocks = useMemo(() => {
     // Hidden from this sidebar (project.hide): by host and id, since ids can repeat across hosts.
     // With General turned off its folder's project is left out, like a hidden project.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys).filter((b) => settings.showGeneral || !isChatProject(b.projectKey));
+    const hostFiltered = hostFilter.size === 0 ? shown : filterBlocksByHost(shown, {
+      grouping,
+      includesHost,
+      hostOfProject: hostOf,
+      isProjectPinned,
+      isLevelPinned,
+    });
     // Start with the saved project order, which breaks exact prompt-time and urgency ties.
-    const baseline = unsavedLast(applyOrder(shown, savedOrder, (b) => rootOf(b.projectKey), "last"), (b) => rootOf(b.projectKey), chatOrderKeys, savedOrder);
+    const baseline = unsavedLast(applyOrder(hostFiltered, savedOrder, (b) => rootOf(b.projectKey), "last"), (b) => rootOf(b.projectKey), chatOrderKeys, savedOrder);
     const ordered = baseline.map((b) => {
       const manual = !projectSections && settings.sortMode === "manual";
       const roots = projectSections
@@ -618,8 +670,8 @@ export function NestedSidebar(
           : sortTreeNodesByMode(b.roots, settings.sortMode, nodeMeta);
       return { ...b, roots: hoistLevelPins(roots, levelPinOrder, manual) };
     });
-    return sectionByHost(ordered, (b) => hostOf(b.projectKey), hostIds);
-  }, [allBlocks, projectRefs, hiddenKeys, savedOrder, rootOf, rootGroup, nodeOrders, hostIds, hostOf, projectSections, settings.sortMode, nodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
+    return sectionByHost(ordered, (b) => hostOf(b.projectKey), knownHostIds);
+  }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isProjectPinned, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, nodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
 
   const sessionSections = useMemo(() => {
     if (projectSections) return [];
@@ -639,11 +691,18 @@ export function NestedSidebar(
         for (const node of block.idle ?? []) rows.push({ node, projectKey: block.projectKey });
       }
     }
+    if (hostSections) {
+      for (const id of knownHostIds) {
+        if (!byHost.has(id) && levelPinnedHosts.has(id) && !isHostExpanded(id)) {
+          byHost.set(id, []);
+        }
+      }
+    }
     const order = { sortMode: settings.sortMode, nodeMeta, levelPinOrder };
     return hostSections
       ? [...byHost].map(([id, rows]) => ({ kind: "host" as const, id, rows: orderHostSessionRoots(rows, { ...order, status: agentStatus, summaries: descendantSummary }) }))
       : sectionSessionRootsByStatus(orderSessionRoots(all, order), agentStatus, descendantSummary, nodeMeta).map(([id, rows]) => ({ kind: "status" as const, id, rows }));
-  }, [projectSections, hostSections, blocks, hostIds, hostOf, isHostVisible, isChatProject, agentStatus, descendantSummary, settings.sortMode, nodeMeta, levelPinOrder]);
+  }, [projectSections, hostSections, blocks, hostIds, knownHostIds, levelPinnedHosts, isHostExpanded, hostOf, isHostVisible, isChatProject, agentStatus, descendantSummary, settings.sortMode, nodeMeta, levelPinOrder]);
 
   // Top-level rows where nothing, the row's own agent or any below it, was active for the set days.
   const olderRoots = useMemo(() => {
@@ -668,14 +727,6 @@ export function NestedSidebar(
     [blocks, view.active.workspace?.key, view.active.agent?.key, focusedSubagentParentKey],
   );
 
-  // Whole-project pins have their own persisted order, independent of chats and host order.
-  const projectPinOrder = useMemo(
-    () => new Map((collapse.state.projectPins ?? []).map((key, i) => [key, i] as const)),
-    [collapse.state.projectPins],
-  );
-  const projectPinIndex = useCallback((key: string) => projectPinOrder.get(rootOf(key)), [projectPinOrder, rootOf]);
-  const isProjectPinned = useCallback((key: string) => projectPinIndex(key) !== undefined, [projectPinIndex]);
-  const toggleProjectPin = useCallback((key: string) => collapse.toggleProjectPin(rootOf(key)), [collapse.toggleProjectPin, rootOf]);
   const projectRanks = useMemo(
     () => projectSections ? projectSessionRanks(blocks, agentStatus, nodeMeta, agentWorkspace) : null,
     [projectSections, blocks, agentStatus, nodeMeta, agentWorkspace],
@@ -1042,8 +1093,8 @@ export function NestedSidebar(
     return keys;
   }, [allBlocks]);
   const onlineHostsSet = useMemo(
-    () => new Set(hosts.filter((h) => h.status === "online" && isHostVisible(h.serverId)).map((h) => h.serverId)),
-    [hosts, isHostVisible],
+    () => new Set(hosts.filter((h) => h.status === "online" && includesHost(h.serverId) && isHostExpanded(h.serverId)).map((h) => h.serverId)),
+    [hosts, includesHost, isHostExpanded],
   );
   const pruneNodes = order.pruneNodes;
   useEffect(() => {
@@ -1304,6 +1355,7 @@ export function NestedSidebar(
       focusedSubagentEntryKey,
       hasFocusedSubagentTab,
       hostLabel,
+      includesHost,
       lanes: lanesStore,
       branchesBelow: branchesBelowStore,
       projectsGroup: projectsGroupOf,
@@ -1379,6 +1431,7 @@ export function NestedSidebar(
       focusedSubagentEntryKey,
       hasFocusedSubagentTab,
       hostLabel,
+      includesHost,
       lanesStore,
       branchesBelowStore,
       projectsGroupOf,
@@ -1515,10 +1568,13 @@ export function NestedSidebar(
         />
       ) : null}
       {projectSections ? <ProjectList projects={projectBlocks} ctx={ctx} /> : null}
-      {sessionSections.map((section, i) => {
+      {sessionSections.map((section) => {
         const { id, rows } = section;
+        const hostExpanded = section.kind === "host" && isHostExpanded(id);
+        const hostIdx = section.kind === "host" ? hostIds.indexOf(id) : -1;
+        const canReorderHost = hostIdx >= 0;
         const newWorkspaceProject = section.kind === "host" ? hostNewWorkspaceProject.get(id) : undefined;
-        const showGeneral = section.kind === "host" && !reorderingHosts && settings.showGeneral && id === ownHost && isHostVisible(id);
+        const showGeneral = section.kind === "host" && !reorderingHosts && settings.showGeneral && id === ownHost && includesHost(id) && hostExpanded;
         const hasBody = !reorderingHosts && (rows.length > 0 || showGeneral);
         return (
           <View key={`${section.kind}:${id}`}>
@@ -1527,17 +1583,17 @@ export function NestedSidebar(
                 <HostHeader
                   hostId={id}
                   ctx={ctx}
-                  expanded={isHostVisible(id)}
+                  expanded={hostExpanded}
                   disabled={reorderingHosts || savingSettings || !settingsReady}
                   onToggle={toggleHost}
-                  move={reorderingHosts && i < hostIds.length ? {
-                    canMoveUp: i > 0 && !savingSettings && settingsReady,
-                    canMoveDown: i < hostIds.length - 1 && !savingSettings && settingsReady,
+                  move={reorderingHosts && canReorderHost ? {
+                    canMoveUp: hostIdx > 0 && !savingSettings && settingsReady,
+                    canMoveDown: hostIdx < hostIds.length - 1 && !savingSettings && settingsReady,
                     onMove: moveHost,
                   } : undefined}
-                  menu={multiHost && !reorderingHosts && i < hostIds.length ? {
-                    canMoveUp: i > 0 && !savingSettings && settingsReady,
-                    canMoveDown: i < hostIds.length - 1 && !savingSettings && settingsReady,
+                  menu={multiHost && !reorderingHosts && canReorderHost ? {
+                    canMoveUp: hostIdx > 0 && !savingSettings && settingsReady,
+                    canMoveDown: hostIdx < hostIds.length - 1 && !savingSettings && settingsReady,
                     onMove: moveHost,
                     onStartReorder: startHostReorder,
                   } : undefined}

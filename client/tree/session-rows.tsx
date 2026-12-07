@@ -8,7 +8,7 @@ import { type Lane, type TreeNode } from "../../shared/tree";
 import { shownBranches } from "../../shared/sidebar-perf";
 import { worktreeBadge, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
-import { CrossHostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
+import { CrossHostBadge, HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
 import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 import {
   ProviderMark,
@@ -248,6 +248,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const { p, g, settings } = ctx;
   const parentHostId = rootAgent ? root?.parentHostId ?? null : ws.parentHostId;
   const crossHost = !!parentHostId && parentHostId !== reference.hostId;
+  const outsideHostFilter = settings.grouping === "status" && !ctx.includesHost(reference.hostId);
   // The status mark belongs to this chat. The capsule reports activity below it.
   const bucket = root?.bucket ?? "done";
   const modal = target?.kind === "agent" ? (
@@ -459,7 +460,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         const facts = layout !== "quiet" ? (
           <WorkspaceRowDetails
             settings={settings} p={p} fields={workspaceFields}
-            hideHost={crossHost && settings.grouping !== "host"}
+            hideHost={(crossHost && settings.grouping !== "host") || outsideHostFilter}
             worktree={worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
             extra={hasTerminals ? <TerminalChips workspaceKey={node.key} height={SUB_LINE} ctx={ctx} /> : null}
           />
@@ -469,7 +470,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
               {title}{pins}{iconBadge}
-              {crossHost ? <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} /> : null}
+              {crossHost ? (
+                <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} />
+              ) : outsideHostFilter ? (
+                <HostBadge settings={settings} p={p} hostId={reference.hostId} />
+              ) : null}
               {layout === "single" ? facts : null}
               {status}{trailing}
             </View>
@@ -639,6 +644,7 @@ export const AgentRow = memo(function AgentRow({
   const { p, g, settings } = ctx;
   const parentHostId = agent.parentHostId;
   const crossHost = !!parentHostId && parentHostId !== reference.hostId;
+  const outsideHostFilter = settings.grouping === "status" && !ctx.includesHost(reference.hostId);
   const badge = worktreeBadge(worktree);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
@@ -816,7 +822,7 @@ export const AgentRow = memo(function AgentRow({
           <WorkspaceRowDetails
             settings={settings} p={p}
             fields={{ reference: agentWsRef, branch: worktree?.branch ?? agentWorkspaceFacts.branch, project: agentWorkspaceFacts.project, labels: agentWorkspaceFacts.labels }}
-            hideHost={crossHost && settings.grouping !== "host"}
+            hideHost={(crossHost && settings.grouping !== "host") || outsideHostFilter}
             worktree={fullBadge}
             includeRuntime={ownWorkspace !== null}
             extra={hasTerminals && ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} height={SUB_LINE} ctx={ctx} /> : null}
@@ -832,7 +838,11 @@ export const AgentRow = memo(function AgentRow({
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
               {title}{pins}{iconBadge}
-              {crossHost ? <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} /> : null}
+              {crossHost ? (
+                <CrossHostBadge settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId} />
+              ) : outsideHostFilter ? (
+                <HostBadge settings={settings} p={p} hostId={reference.hostId} />
+              ) : null}
               {layout === "single" ? facts : null}
               {status}{trailing}
             </View>

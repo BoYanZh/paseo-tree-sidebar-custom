@@ -106,6 +106,8 @@ export interface Ctx {
   hasFocusedSubagentTab: boolean;
   /** The configured host name, with the host ID as a fallback. */
   hostLabel(hostId: string): string;
+  /** Whether the active host filter includes this host (true when no host filter is active). */
+  includesHost(hostId: string): boolean;
   /**
    * How a row's checkout (worktree folder and branch) meets the rows drawn right above and below it.
    * Consecutive rows in one checkout form a run: the badge shows on its first row, the color bar runs
