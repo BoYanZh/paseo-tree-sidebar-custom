@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 import { hiddenProjectKey } from "../shared/project-rpc.ts";
-import { displayedOrder, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
+import { displayedOrder, filterDelegatedProjectBlocks, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
 import { orderProjectBlocks } from "../shared/host-sessions.ts";
 import { loadClient, plain } from "./helpers/client-sandbox.ts";
 import * as sidebarLogic from "../shared/sidebar-logic.ts";
-import type { TreeNode } from "../shared/tree.ts";
+import { buildTree, type ProjectTree, type TreeNode } from "../shared/tree.ts";
 import * as naming from "../client/workspace-naming.ts";
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -70,6 +70,79 @@ test("pinned remote projects stay visible and ordered while workspace snapshots 
 
 test("Project grouping passes project pins to the empty-project filter", () => {
   assert.match(source("client/nested-sidebar.tsx"), /filterEmptyProjectBlocks\(blocks, workspaceProject, isChatProject, isProjectPinned\)/);
+});
+
+describe("delegated project visibility", () => {
+  const workspaceProject = new Map([
+    ["supervisor-ws", "supervisor"],
+    ["worker-ws", "delegated"],
+    ["idle-ws", "delegated"],
+    ["mixed-ws", "mixed"],
+  ]);
+  const agentWorkspace = new Map([
+    ["parent", "supervisor-ws"],
+    ["worker", "worker-ws"],
+    ["grandchild", "worker-ws"],
+    ["other-worker", "mixed-ws"],
+    ["independent", "mixed-ws"],
+  ]);
+  const makeTree = (workerParent: string | null = "parent") => buildTree({
+    workspaces: [...workspaceProject.keys()],
+    agents: [...agentWorkspace.keys()],
+    workspaceProject,
+    agentWorkspace,
+    workspaceParentAgent: new Map(),
+    agentParent: new Map([
+      ["worker", workerParent],
+      ["grandchild", "worker"],
+      ["other-worker", "parent"],
+    ]),
+  });
+  const keys = (blocks: readonly ProjectTree[]) => blocks.map((block) => block.projectKey);
+
+  test("hides a fully delegated project, not a project with an independent session", () => {
+    const blocks = makeTree();
+    const delegated = blocks.find((block) => block.projectKey === "delegated")!;
+    assert.equal(delegated.roots.length, 0);
+    assert.deepEqual(delegated.pointers?.flatMap((pointer) => pointer.agents), ["worker", "grandchild"]);
+    assert.equal(delegated.idle?.length, 1, "an agent-less workspace does not count as an independent session");
+
+    const shown = filterDelegatedProjectBlocks(blocks);
+    assert.deepEqual(keys(shown), ["supervisor", "mixed"]);
+    const supervisor = shown[0];
+    assert.equal(supervisor, blocks[0], "filtering sections never modifies the parent subtree");
+    assert.equal(supervisor.roots[0].children[0].key, "worker");
+    assert.equal(supervisor.roots[0].children[0].children[0].key, "grandchild");
+    assert.ok(blocks.includes(delegated), "the full tree remains available for navigation and other groupings");
+  });
+
+  test("restores the project when its parent is missing or the session becomes independent", () => {
+    for (const parent of ["missing-parent", null]) {
+      assert.deepEqual(keys(filterDelegatedProjectBlocks(makeTree(parent))), ["supervisor", "delegated", "mixed"]);
+    }
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(makeTree())), ["supervisor", "mixed"]);
+  });
+
+  test("explicit project pins survive delegation and unpinning hides the section again", () => {
+    const blocks = makeTree();
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(blocks, (key) => key === "delegated")), keys(blocks));
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(blocks)), ["supervisor", "mixed"]);
+  });
+
+  test("does not replace the empty-project setting or General and pin exceptions", () => {
+    const blocks: ProjectTree[] = [...makeTree(), { projectKey: "empty", roots: [] }, { projectKey: "general", roots: [] }];
+    const isGeneral = (key: string) => key === "general";
+    const isPinned = (key: string) => key === "empty";
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(blocks)), ["supervisor", "mixed", "empty", "general"]);
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(filterEmptyProjectBlocks(blocks, workspaceProject, isGeneral))), ["supervisor", "mixed", "general"]);
+    assert.deepEqual(keys(filterDelegatedProjectBlocks(filterEmptyProjectBlocks(blocks, workspaceProject, isGeneral, isPinned), isPinned)), ["supervisor", "mixed", "empty", "general"]);
+  });
+
+  test("Project grouping filters delegated sections even when Show empty projects is enabled", () => {
+    const sidebar = source("client/nested-sidebar.tsx");
+    assert.match(sidebar, /const projectBlocks = useMemo\(\(\) => \{\s*if \(!projectRanks\) return \[\];\s*const shown = settings\.showEmptyProjects \? blocks : filterEmptyProjectBlocks/);
+    assert.match(sidebar, /orderProjectBlocks\(filterDelegatedProjectBlocks\(shown, isProjectPinned\), projectRanks, projectPinIndex\)/);
+  });
 });
 
 test("exact chat recency uses the row times even with a saved manual sort preference", () => {

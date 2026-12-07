@@ -2,6 +2,7 @@
 // React or react-native, so tests import it directly.
 import { legacyRoot } from "../shared/project-order";
 import { hiddenProjectKey, type HiddenProject } from "../shared/project-rpc";
+import type { ProjectTree } from "../shared/tree";
 
 /** Host-scoped keys of the hidden projects: ids alone can repeat across hosts. */
 export function hiddenKeySet(hidden: readonly HiddenProject[]): ReadonlySet<string> {
@@ -23,6 +24,18 @@ export function visibleProjectBlocks<B extends { projectKey: string }>(
     const ref = projectRefs.get(b.projectKey);
     return ref !== undefined && !isHiddenProject(ref, hiddenKeys);
   });
+}
+
+/** Project grouping hides sections whose agents all live under roots in other projects.
+ *  Pointers prove delegation; a temporarily empty snapshot must not hide an explicit project pin.
+ *  Idle (agent-less) workspaces do not turn a delegated project into an independent session. */
+export function filterDelegatedProjectBlocks<B extends Pick<ProjectTree, "projectKey" | "roots" | "pointers">>(
+  blocks: readonly B[],
+  isProjectPinned: (key: string) => boolean = () => false,
+): B[] {
+  return blocks.filter((block) =>
+    isProjectPinned(block.projectKey) || block.roots.length > 0 || (block.pointers?.length ?? 0) === 0,
+  );
 }
 
 /** Use workspace ownership, not rendered roots; project pins also survive empty/resyncing workspaces. */

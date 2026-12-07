@@ -117,6 +117,7 @@ import { TerminalIndexWatcher, type TerminalIndex, type WorkspaceTerminals } fro
 import { useWorktrees } from "./worktrees";
 import {
   displayedOrder,
+  filterDelegatedProjectBlocks,
   filterEmptyProjectBlocks,
   hiddenKeySet,
   keepHiddenSlots,
@@ -734,7 +735,8 @@ export function NestedSidebar(
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
     const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject, isProjectPinned);
-    return orderProjectBlocks(shown, projectRanks, projectPinIndex);
+    // Keep the full tree for navigation and other grouping modes; omit only delegated project headers.
+    return orderProjectBlocks(filterDelegatedProjectBlocks(shown, isProjectPinned), projectRanks, projectPinIndex);
   }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, workspaceProject, isChatProject]);
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
