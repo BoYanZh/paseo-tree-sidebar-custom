@@ -193,6 +193,7 @@ describe("2. node-order group capping and archived-session pruning", () => {
 });
 
 describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, and PointedAgentRow menu", () => {
+  const statusMarks = loadClient<typeof import("../client/marks")>("client/marks.tsx");
   const palette = {
     muted: "m",
     foreground: "f",
@@ -238,7 +239,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       workspace: { kind: "workspace", key: '["h1","ws_sub1"]', id: "ws_sub1", hostId: "h1" },
       status: "idle",
       requiresAttention: false,
-      attentionReason: null,
+      attentionReason: null as "finished" | null,
       parentAgent: { key: '["h1","parent"]', hostId: "h1" } as { key: string; hostId: string } | null,
       cwd: "/repo-wt-1",
       lastActivityAt: "2026-12-05T00:30:00Z",
@@ -311,8 +312,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           WorktreeBar: "WorktreeBar",
           WorktreeBranchText: "WorktreeBranchText",
           WorktreeMark: "WorktreeMark",
-          agentBucket: (a: Any, pending: boolean) => pending ? "needs_input" : a.status === "running" ? "running" : "done",
-          isAgentTurnActive: (s: string) => s === "running",
+          agentBucket: statusMarks.agentBucket,
+          isAgentTurnActive: statusMarks.isAgentTurnActive,
         },
         "../look": {
           worktreeBadge: (info: Any) => (info ? { label: info.branch, folder: "wt-1", detached: false, tone: "linked" } : null),
@@ -357,6 +358,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       workspaceRefs: new Map([[wsKey, { key: wsKey, id: "ws_sub1", hostId: "h1" }]]),
       projectRefs: new Map(),
       agentWorkspace: new Map([[agentKey, wsKey]]),
+      statusAgentWorkspaces: new Map([['["h1","parent"]', wsKey]]),
       descendantSummary: storeOf([]),
       archiveChildCounts: storeOf([]),
       activeArchiveAncestors: storeOf([]),
@@ -740,6 +742,36 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       }
     });
 
+    await t.test("workspace and agent rows show delegated unread results until marked read", () => {
+      const workspaceNode = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+        settings: { ...settings, hoverActions: [] }, statusAgentWorkspaces: new Map([[agentSnap.parentAgent!.key, "other-workspace"]]) };
+      const buckets = () => [
+        WorkspaceRow({ node: workspaceNode, depth: 0, open: true, lane: null, runningBadge: null, ctx: statusCtx }),
+        AgentRow({ node, depth: 1, open: true, away: wsKey, lane: null, runningBadge: null, ctx: statusCtx }),
+      ].map(result => {
+        const row = findAll(result, element => element.type === "Row")[0]!;
+        return findAll(row.props.children(false), element => element.type === "StatusMark")[0]?.props.bucket;
+      });
+      try {
+        agentSnap.status = "closed";
+        agentSnap.requiresAttention = true;
+        agentSnap.attentionReason = "finished";
+        assert.deepEqual(buckets(), ["attention", "attention"]);
+        statusCtx.statusAgentWorkspaces = new Map([[agentSnap.parentAgent!.key, wsKey]]);
+        assert.deepEqual(buckets(), ["done", "done"]);
+        statusCtx.statusAgentWorkspaces = new Map();
+        assert.deepEqual(buckets(), ["attention", "attention"]);
+        agentSnap.requiresAttention = false;
+        agentSnap.attentionReason = null;
+        assert.deepEqual(buckets(), ["done", "done"]);
+      } finally {
+        agentSnap.status = "idle";
+        agentSnap.requiresAttention = false;
+        agentSnap.attentionReason = null;
+      }
+    });
+
     await t.test("idle parents retain their status on hover when a running descendant blocks archive", () => {
       const { HoverActions } = loadClient("client/tree/row.tsx", [], { modules: {
         "../../shared/sidebar-settings": { HOVER_ACTIONS },
@@ -899,11 +931,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     const childChatCalls: Any[] = [];
     const workspace = { kind: "workspace", key: '["h1","ws1"]', id: "ws1", hostId: "h1" };
     let parent: { key: string; hostId: string } | null = { key: '["devbox","parent"]', hostId: "devbox" };
+    let unread = false;
     const { PointedAgentRow } = loadClient<Any>("client/tree/project.tsx", [], {
       modules: {
         "@getpaseo/plugin/client": {
           useAgent: (_r: unknown, sel: (a: Any) => Any) =>
-            sel({ title: "Cross-project Worker", provider: "claude", model: "test-model", workspace, status: "running", requiresAttention: false, attentionReason: null, parentAgent: parent, cwd: "/other/repo" }),
+            sel({ title: "Cross-project Worker", provider: "claude", model: "test-model", workspace, status: "closed", requiresAttention: unread, attentionReason: unread ? "finished" : null, parentAgent: parent, cwd: "/other/repo" }),
           useWorkspace: (_r: unknown, sel: (w: Any) => Any) => sel({ branch: "feat/cross", additions: 3, deletions: 1 }),
           useHosts: () => [],
           useProject: () => ({ displayName: "Other", rootPath: "/other" }),
@@ -929,7 +962,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           }),
         },
         "../keyed-store": { useKeyed: () => undefined },
-        "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark", agentBucket: () => "done" },
+        "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark", agentBucket: statusMarks.agentBucket },
         "../look": { worktreeBadge: () => null },
         "../hide-project": { DeleteProjectModal: "D", HideProjectModal: "H", useDeleteProject: () => ({}), useHideProject: () => ({}) },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
@@ -954,6 +987,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       view: { active: { agent: null }, navigation: { openAgent() {} } },
       agentRefs: new Map([[agentKey, { key: agentKey, id: "pointed", hostId: "h1" }]]),
       agentWorkspace: new Map([[agentKey, '["h1","ws1"]']]),
+      statusAgentWorkspaces: new Map([[parent.key, '["devbox","ws1"]']]),
       workspaceRefs: new Map([['["h1","ws1"]', { key: '["h1","ws1"]', id: "ws1", hostId: "h1" }]]),
       worktrees: EMPTY_KEYED_STORE,
       hasPendingPermission: () => false,
@@ -1000,6 +1034,14 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     assert.equal(capturedMenu.items.some((i: Any) => i.id === "new-child-chat"), false, "missing chat refs cannot create children");
     assert.deepEqual(revealed, [["proj_root", "node_root"]]);
     assert.deepEqual(marked, [[agentKey]]);
+    const bucket = () => {
+      const pointedRow = findAll(PointedAgentRow(props), element => element.type === "Row")[0]!;
+      return findAll(pointedRow.props.children(false), element => element.type === "StatusMark")[0]?.props.bucket;
+    };
+    unread = true;
+    assert.equal(bucket(), "attention");
+    unread = false;
+    assert.equal(bucket(), "done");
   });
 });
 

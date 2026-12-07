@@ -7,6 +7,10 @@ features or behavior changes go in a minor release (0.2.0).
 
 ## [Unreleased]
 
+### Fixed
+
+- Finished unread sessions in separate workspaces or hosts, including sessions with archived parents, now keep their unread marks in the tree, shortcuts, and status groups. Project headers retain workspace unread indicators instead of hiding reminders that still count toward Paseo's Dock badge.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

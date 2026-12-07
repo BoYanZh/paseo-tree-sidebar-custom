@@ -14,36 +14,70 @@ const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind
 const exports: typeof import("../client/marks.tsx") = {} as never;
 runInNewContext(js, { exports, require: () => ({}), Object });
 const { agentBucket, isAgentTurnActive } = exports;
+const workspace = { kind: "workspace", hostId: "host", id: "workspace", key: '["host","workspace"]' } as const;
+const parentAgent = { kind: "agent", hostId: "host", id: "parent", key: '["host","parent"]' } as const;
+const agentWorkspaces = new Map([[parentAgent.key, workspace.key]]);
 
 test("permission waiting has priority over an active turn's running mark", () => {
-  const permission = { status: "running", requiresAttention: true, attentionReason: "permission", parentAgent: null } as const;
-  const bucket = agentBucket(permission);
+  const permission = { status: "running", requiresAttention: true, attentionReason: "permission", parentAgent: null, workspace } as const;
+  const bucket = agentBucket(permission, false, agentWorkspaces);
   assert.equal(bucket, "needs_input");
-  assert.equal([permission].filter((agent) => agentBucket(agent) === "running").length, 0);
+  assert.equal([permission].filter((agent) => agentBucket(agent, false, agentWorkspaces) === "running").length, 0);
   assert.equal(isAgentTurnActive(permission.status), true); // active turn remains ineligible for archive
-  assert.equal(agentBucket({ ...permission, status: "error" }), "failed");
-  assert.equal(agentBucket({ ...permission, requiresAttention: false }), "running");
+  assert.equal(agentBucket({ ...permission, status: "error" }, false, agentWorkspaces), "failed");
+  assert.equal(agentBucket({ ...permission, requiresAttention: false }, false, agentWorkspaces), "running");
   const subagent = { ...permission, requiresAttention: false };
-  assert.equal(agentBucket(subagent, true), "needs_input");
-  assert.equal(agentBucket(subagent, false), "running");
+  assert.equal(agentBucket(subagent, true, agentWorkspaces), "needs_input");
+  assert.equal(agentBucket(subagent, false, agentWorkspaces), "running");
   assert.equal(isAgentTurnActive("initializing"), true);
   assert.equal(isAgentTurnActive("idle"), false);
 });
 
-test("a finished sub-agent is not unread; its failures and questions still show", () => {
-  const finished = { status: "idle", requiresAttention: true, attentionReason: "finished" } as const;
-  assert.equal(agentBucket({ ...finished, parentAgent: null }), "attention");
-  assert.equal(agentBucket({ ...finished, parentAgent: "agent:parent" }), "done");
-  assert.equal(agentBucket({ ...finished, attentionReason: "error", parentAgent: "agent:parent" }), "failed");
-  assert.equal(agentBucket({ ...finished, attentionReason: "permission", parentAgent: "agent:parent" }), "needs_input");
-  assert.equal(agentBucket({ ...finished, status: "running", parentAgent: "agent:parent" }), "running");
+test("a finished same-workspace sub-agent is quiet; its failures and questions still show", () => {
+  const finished = { status: "idle", requiresAttention: true, attentionReason: "finished", workspace, parentAgent } as const;
+  assert.equal(agentBucket({ ...finished, parentAgent: null }, false, agentWorkspaces), "attention");
+  assert.equal(agentBucket(finished, false, agentWorkspaces), "done");
+  assert.equal(agentBucket({ ...finished, attentionReason: "error" }, false, agentWorkspaces), "failed");
+  assert.equal(agentBucket({ ...finished, attentionReason: "permission" }, false, agentWorkspaces), "needs_input");
+  assert.equal(agentBucket({ ...finished, status: "running" }, false, agentWorkspaces), "running");
+});
+
+test("an unread delegated workspace stays visible after its runtime closes", () => {
+  const workspace = { kind: "workspace", hostId: "devbox", id: "copp", key: '["devbox","copp"]' } as const;
+  const parentAgent = { kind: "agent", hostId: "devbox", id: "parent", key: '["devbox","parent"]' } as const;
+  const agent = { status: "closed", requiresAttention: true, attentionReason: "finished", workspace, parentAgent } as const;
+  const workspaces = new Map([[parentAgent.key, '["devbox","parent-workspace"]']]);
+  const bucket = agentBucket(agent, false, workspaces);
+  assert.equal(bucket, "attention");
+  const [block] = buildTree({ workspaces: [workspace.key], agents: ["copp-agent"], workspaceProject: new Map([[workspace.key, "copp-project"]]),
+    workspaceParentAgent: new Map(), agentWorkspace: new Map([["copp-agent", workspace.key]]), agentParent: new Map([["copp-agent", parentAgent.key]]) });
+  const rows = block.roots.map(node => ({ node }));
+  const status = new Map<string, AgentStatusEntry>([["copp-agent", { bucket, activeTurn: false }]]);
+  assert.equal(sectionSessionRootsByStatus(rows, status, computeDescendantSummaries([block], status))[0][0], "review");
+  assert.equal(agentBucket({ ...agent, requiresAttention: false, attentionReason: null }, false, workspaces), "done");
+});
+
+test("finished agents stay unread when their parent is archived or on another host", () => {
+  const finished = { status: "idle", requiresAttention: true, attentionReason: "finished", workspace, parentAgent } as const;
+  assert.equal(agentBucket(finished, false, new Map()), "attention");
+  const remoteParent = { ...parentAgent, hostId: "remote", key: '["remote","parent"]' };
+  const remoteWorkspaces = new Map([[remoteParent.key, '["remote","workspace"]']]);
+  assert.equal(agentBucket({ ...finished, parentAgent: remoteParent }, false, remoteWorkspaces), "attention");
+  assert.equal(agentBucket({ ...finished, parentAgent: null }, false, agentWorkspaces), "attention");
+});
+
+test("workspace moves update completion visibility without changing the unread flag", () => {
+  const finished = { status: "idle", requiresAttention: true, attentionReason: "finished", workspace, parentAgent } as const;
+  assert.equal(agentBucket(finished, false, agentWorkspaces), "done");
+  assert.equal(agentBucket(finished, false, new Map([[parentAgent.key, "other-workspace"]])), "attention");
+  assert.equal(agentBucket(finished, false, agentWorkspaces), "done");
 });
 
 test("a finished unread root stays in Running until the last subtask stops, but input and errors take priority", () => {
   const [block] = buildTree({ workspaces: ["ws"], agents: ["root"], workspaceProject: new Map([["ws", "proj"]]),
     workspaceParentAgent: new Map(), agentWorkspace: new Map([["root", "ws"]]), agentParent: new Map() });
   const rows = block.roots.map(node => ({ node }));
-  const own = agentBucket({ status: "idle", requiresAttention: true, attentionReason: "finished", parentAgent: null });
+  const own = agentBucket({ status: "idle", requiresAttention: true, attentionReason: "finished", parentAgent: null, workspace }, false, agentWorkspaces);
   const status = new Map<string, AgentStatusEntry>([["root", { bucket: own, activeTurn: false }]]);
   const group = (active: number) => sectionSessionRootsByStatus(rows, status,
     computeDescendantSummaries([block], status, new Map([["root", active]])))[0][0];

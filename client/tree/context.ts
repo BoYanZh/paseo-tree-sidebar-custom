@@ -135,6 +135,7 @@ export interface Ctx {
   /** Provider sub-agents (Claude Agent/Task/Workflow, Codex sub-threads) per host. */
   subagents: ProviderSubagents;
   agentWorkspace: ReadonlyMap<string, string>;
+  statusAgentWorkspaces: ReadonlyMap<string, string>;
   workspaceProject: ReadonlyMap<string, string>;
   /** Open terminals and scripts per workspace key; rows subscribe to their own workspace key. */
   workspaceTerminals: KeyedStore<WorkspaceTerminals>;

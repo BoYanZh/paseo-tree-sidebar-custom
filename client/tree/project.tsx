@@ -458,12 +458,12 @@ export function PointedAgentRow({
     status: a.status,
     requiresAttention: a.requiresAttention,
     attentionReason: a.attentionReason,
-    parentAgent: a.parentAgent?.key ?? null,
+    parentAgent: a.parentAgent,
     workspace: a.workspace,
     model: a.model,
     cwd: a.cwd,
   }));
-  const detach = useDetach(reference ?? null, agent?.parentAgent ?? null);
+  const detach = useDetach(reference ?? null, agent?.parentAgent?.key ?? null);
   const newChild = useNewChildChat(reference && agent ? { parent: reference, workspace: agent.workspace, provider: agent.provider, model: agent.model } : null,
     true, ctx.view.navigation.openAgent);
   const wsKey = ctx.agentWorkspace.get(agentKey) ?? null;
@@ -573,7 +573,7 @@ export function PointedAgentRow({
           <Text numberOfLines={1} style={titleStyle(ctx, hovered, active)}>
             {title}
           </Text>
-          {agent && reference ? <StatusMark bucket={agentBucket(agent, ctx.hasPendingPermission(reference))} p={p} /> : null}
+          {agent && reference ? <StatusMark bucket={agentBucket(agent, ctx.hasPendingPermission(reference), ctx.statusAgentWorkspaces)} p={p} /> : null}
         </>
       )}
     </Row>

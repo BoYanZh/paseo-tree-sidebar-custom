@@ -148,7 +148,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     model: a.model,
     activeTurn: isAgentTurnActive(a.status),
     activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
-    bucket: agentBucket(a, ctx.hasPendingPermission(a.ref)),
+    bucket: agentBucket(a, ctx.hasPendingPermission(a.ref), ctx.statusAgentWorkspaces),
   }));
   // One name per row: the workspace's own title when it has one (usually the better, AI-made
   // one), else the agent's name, else the name Paseo derives. Renaming here sets both.
@@ -794,7 +794,7 @@ export const AgentRow = memo(function AgentRow({
     return items;
   };
 
-  const bucket = agentBucket(agent, ctx.hasPendingPermission(reference));
+  const bucket = agentBucket(agent, ctx.hasPendingPermission(reference), ctx.statusAgentWorkspaces);
   const detailLines = (
     <>
       <CardProject projectKey={node.foreignProject} ctx={ctx} />

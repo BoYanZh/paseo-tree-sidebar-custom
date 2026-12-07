@@ -425,7 +425,7 @@ export function NestedSidebar(
     where: visibleAgent,
     groupBy: (a) => {
       const pendingPerm = hasPendingPermission(a.ref);
-      return `${agentBucket(a, pendingPerm)}|${isAgentTurnActive(a.status) ? "1" : "0"}|${pendingPerm ? "1" : "0"}`;
+      return `${agentBucket(a, pendingPerm, archive.agentWorkspaces)}|${isAgentTurnActive(a.status) ? "1" : "0"}|${pendingPerm ? "1" : "0"}`;
     },
   });
   const agentStatus = useMemo(() => {
@@ -1372,6 +1372,7 @@ export function NestedSidebar(
       projectRefs,
       agentRefs,
       agentWorkspace,
+      statusAgentWorkspaces: archive.agentWorkspaces,
       workspaceProject,
       workspaceTerminals: terminalsStore,
       descendantSummary: summaryStore,
@@ -1447,6 +1448,7 @@ export function NestedSidebar(
       projectRefs,
       agentRefs,
       agentWorkspace,
+      archive.agentWorkspaces,
       workspaceProject,
       terminalsStore,
       summaryStore,
@@ -1564,6 +1566,7 @@ export function NestedSidebar(
           includesHost={includesHost}
           resolveRootAgent={resolveRootAgent}
           hasPendingPermission={hasPendingPermission}
+          agentWorkspaces={archive.agentWorkspaces}
           onOpenContextMenu={openContextMenu}
           topPins={collapse.state.topPins}
           setTopPinned={collapse.setTopPinned}

@@ -36,6 +36,7 @@ export const PinnedSection = memo(function PinnedSection({
   includesHost,
   resolveRootAgent,
   hasPendingPermission,
+  agentWorkspaces,
   onOpenContextMenu,
   topPins,
   setTopPinned,
@@ -47,6 +48,7 @@ export const PinnedSection = memo(function PinnedSection({
   includesHost(hostId: string): boolean;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
   hasPendingPermission(ref: AgentRef): boolean;
+  agentWorkspaces: ReadonlyMap<string, string>;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
   /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
   topPins: readonly string[];
@@ -100,6 +102,7 @@ export const PinnedSection = memo(function PinnedSection({
           g={g}
           settings={settings}
           hasPendingPermission={hasPendingPermission}
+          agentWorkspaces={agentWorkspaces}
           onOpenContextMenu={onOpenContextMenu}
           setTopPinned={setTopPinned}
         />
@@ -115,6 +118,7 @@ export const PinnedSection = memo(function PinnedSection({
           g={g}
           settings={settings}
           hasPendingPermission={hasPendingPermission}
+          agentWorkspaces={agentWorkspaces}
           onOpenContextMenu={onOpenContextMenu}
           setTopPinned={setTopPinned}
         />
@@ -136,6 +140,7 @@ type PinnedRowProps = {
   g: SidebarGeometry;
   settings: SidebarSettings;
   hasPendingPermission(ref: AgentRef): boolean;
+  agentWorkspaces: ReadonlyMap<string, string>;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
 };
@@ -166,6 +171,7 @@ const PinnedRow = memo(function PinnedRow({
   g,
   settings,
   hasPendingPermission,
+  agentWorkspaces,
   onOpenContextMenu,
   setTopPinned,
 }: PinnedRowProps) {
@@ -193,7 +199,7 @@ const PinnedRow = memo(function PinnedRow({
     provider: a.provider,
     title: a.title,
     activityAt: settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
-    bucket: agentBucket(a, hasPendingPermission(a.ref)),
+    bucket: agentBucket(a, hasPendingPermission(a.ref), agentWorkspaces),
   }));
 
   if (!ws) return null;

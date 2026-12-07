@@ -186,4 +186,7 @@ test("a running linked grandchild blocks its ancestors' workspaces, not unrelate
   assert.equal(scope.workspaceChats.get("unrelated"), null, "counts hidden chats across parent groups");
   assert.equal(scope.workspaceChats.get("branch"), "child", "a chat in another workspace does not count as a sibling");
   assert.equal(scope.workspaceChats.get("empty"), undefined);
+  assert.equal(scope.agentWorkspaces.get("child"), "branch");
+  assert.equal(scope.agentWorkspaces.get("not-in-sidebar"), "unrelated");
+  assert.equal(scope.agentWorkspaces.get("other-parent"), undefined);
 });

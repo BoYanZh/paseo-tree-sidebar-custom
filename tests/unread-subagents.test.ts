@@ -6,8 +6,6 @@ import { computeDescendantSummaries, mergeProjectUrgency, type AgentStatusEntry 
 const done: AgentStatusEntry = { bucket: "done", activeTurn: false };
 const unread: AgentStatusEntry = { bucket: "attention", activeTurn: false };
 
-// A sub-agent's finished turn is "done" by the time it reaches the status map (agentBucket), but
-// Paseo's workspace indicator still says "attention" for the workspace it ran in.
 const blocks: ProjectTree[] = [
   {
     projectKey: "hub",
@@ -24,11 +22,22 @@ const blocks: ProjectTree[] = [
 ];
 
 describe("mergeProjectUrgency", () => {
-  test("drops workspace attention that only a finished sub-agent raised", () => {
+  test("preserves workspace attention when the unread chat is not in the project's tree", () => {
     const status = new Map([["parent", done], ["child", done], ["chip-root", done]]);
     const merged = mergeProjectUrgency(new Map([["hub", "attention"], ["chip", "attention"]]), blocks, status, computeDescendantSummaries(blocks, status));
-    assert.equal(merged.get("hub"), undefined);
-    assert.equal(merged.get("chip"), undefined);
+    assert.equal(merged.get("hub"), "attention");
+    assert.equal(merged.get("chip"), "attention");
+  });
+
+  test("same-workspace sub-agents do not make a read workspace unread", () => {
+    const status = new Map([["parent", done], ["child", done], ["chip-root", done]]);
+    const merged = mergeProjectUrgency(new Map(), blocks, status, computeDescendantSummaries(blocks, status));
+    assert.equal(merged.size, 0);
+  });
+
+  test("preserves attention on a cross-project pointer with no root rows", () => {
+    const merged = mergeProjectUrgency(new Map([["chip", "attention"]]), [{ projectKey: "chip", roots: [] }], new Map(), new Map());
+    assert.equal(merged.get("chip"), "attention");
   });
 
   test("keeps attention for an unread top-level row and for unread rows below it", () => {

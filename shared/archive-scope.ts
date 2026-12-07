@@ -30,5 +30,5 @@ export function archiveScope(groups: readonly AgentGroup[], active: readonly { k
       parent = parents.get(parent);
     }
   }
-  return { childCounts, activeAncestors, activeWorkspaces, workspaceChats };
+  return { childCounts, activeAncestors, activeWorkspaces, workspaceChats, agentWorkspaces: workspaces };
 }

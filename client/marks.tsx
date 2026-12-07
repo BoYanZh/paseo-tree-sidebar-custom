@@ -111,18 +111,17 @@ export function isAgentTurnActive(status: PluginAgentSnapshot["status"]) {
   return status === "running" || status === "initializing";
 }
 
-/**
- * A row's state. A sub-agent's "finished" is not unread: the agent that started it takes its
- * result, so only failures, questions and running turns surface from below.
- */
 export function agentBucket(
-  a: Pick<PluginAgentSnapshot, "status" | "requiresAttention" | "attentionReason"> & { readonly parentAgent: unknown },
-  hasPendingPermission = false,
+  agent: Pick<PluginAgentSnapshot, "status" | "requiresAttention" | "attentionReason" | "parentAgent" | "workspace">,
+  hasPendingPermission: boolean,
+  agentWorkspaces: ReadonlyMap<string, string>,
 ): Bucket {
-  if (a.status === "error" || a.attentionReason === "error") return "failed";
-  if (hasPendingPermission || (a.requiresAttention && a.attentionReason === "permission")) return "needs_input";
-  if (isAgentTurnActive(a.status)) return "running";
-  if (a.requiresAttention && a.attentionReason === "finished" && a.parentAgent === null) return "attention";
+  if (agent.status === "error" || agent.attentionReason === "error") return "failed";
+  if (hasPendingPermission || (agent.requiresAttention && agent.attentionReason === "permission")) return "needs_input";
+  if (isAgentTurnActive(agent.status)) return "running";
+  const sameWorkspaceParent = agent.parentAgent !== null
+    && agentWorkspaces.get(agent.parentAgent.key) === agent.workspace.key;
+  if (agent.requiresAttention && agent.attentionReason === "finished" && !sameWorkspaceParent) return "attention";
   return "done";
 }
 
