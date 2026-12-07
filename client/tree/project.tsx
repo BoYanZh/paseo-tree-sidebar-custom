@@ -37,6 +37,7 @@ import {
 } from "./context";
 import { ProjectName, DragItem, Row, titleStyle, Glyph, useDragSource } from "./row";
 import { ArchiveButton } from "../archive";
+import { DetachModal, useDetach } from "../detach";
 import { Node } from "./node";
 
 /** The head of one host's section, shown when more than one host is configured. */
@@ -459,6 +460,7 @@ export function PointedAgentRow({
     parentAgent: a.parentAgent?.key ?? null,
     cwd: a.cwd,
   }));
+  const detach = useDetach(reference ?? null, agent?.parentAgent ?? null);
   const wsKey = ctx.agentWorkspace.get(agentKey) ?? null;
   const wsRef = wsKey ? (ctx.workspaceRefs.get(wsKey) ?? null) : null;
   const ws = useWorkspace(wsRef ?? wsKey ?? agentKey, (w) => ({
@@ -481,6 +483,15 @@ export function PointedAgentRow({
         onPress: () => ctx.reveal(rootProject, rootKey),
       },
     ];
+    if (detach.available) {
+      items.push({
+        id: "detach",
+        label: t("detach"),
+        icon: "Unlink",
+        disabled: !detach.enabled || detach.pending,
+        onPress: detach.begin,
+      });
+    }
     const unread = ctx.unreadUnder(agentKey);
     if (unread.length > 0) {
       items.push({
@@ -526,6 +537,8 @@ export function PointedAgentRow({
   ) : undefined;
 
   return (
+    <>
+    <DetachModal state={detach} title={title} p={p} />
     <Row
       depth={1}
       active={active}
@@ -555,6 +568,7 @@ export function PointedAgentRow({
         </>
       )}
     </Row>
+    </>
   );
 }
 
