@@ -35,13 +35,21 @@ function meta(lastActivityMs: number, lastPromptMs = 0, createdMs = 100): NodeMe
   return { lastPromptMs, lastActivityMs, createdMs };
 }
 
-test("status grouping: holds clicked unread session in review until switching away or exiting", () => {
+test("status grouping: holds active project across same-project chat switches and releases when switching projects or exiting", () => {
   const rows: { node: TreeNode }[] = [
     { node: { kind: "workspace", key: "ws-a", agentKey: "agent-a", children: [] } },
     { node: { kind: "workspace", key: "ws-b", agentKey: "agent-b", children: [] } },
     { node: { kind: "workspace", key: "ws-c", agentKey: "agent-c", children: [] } },
   ];
-  const blocks: ProjectTree[] = [{ projectKey: "p1", roots: rows.map((r) => r.node) }];
+  const blocks: ProjectTree[] = [
+    { projectKey: "p1", roots: [rows[0]!.node, rows[1]!.node] },
+    { projectKey: "p2", roots: [rows[2]!.node] },
+  ];
+  const agentWorkspace = new Map([
+    ["agent-a", "ws-a"],
+    ["agent-b", "ws-b"],
+    ["agent-c", "ws-c"],
+  ]);
 
   const live0 = makeLive({
     nodeMeta: {
@@ -71,8 +79,8 @@ test("status grouping: holds clicked unread session in review until switching aw
     ["done", ["ws-c"]],
   ]);
 
-  // Click into agent-a: Paseo clears attention -> done in the very same render.
-  const targetA: ActiveSessionTarget = { agentKey: "agent-a", workspaceKey: "ws-a" };
+  // Click into agent-a (p1): Paseo clears attention -> done in the very same render.
+  const targetA: ActiveSessionTarget = { agentKey: "agent-a", workspaceKey: "ws-a", projectKey: "p1" };
   const live1 = makeLive({
     nodeMeta: {
       "agent-a": meta(2000),
@@ -89,7 +97,14 @@ test("status grouping: holds clicked unread session in review until switching aw
     },
   });
 
-  let freeze: ActiveSessionFreeze | null = reconcileActiveSessionFreeze(null, live0, targetA, live1);
+  let freeze: ActiveSessionFreeze | null = reconcileActiveSessionFreeze(
+    null,
+    live0,
+    targetA,
+    live1,
+    blocks,
+    agentWorkspace,
+  );
   assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live1, freeze)), [
     ["review", ["ws-a", "ws-b"]],
     ["done", ["ws-c"]],
@@ -111,15 +126,15 @@ test("status grouping: holds clicked unread session in review until switching aw
       "agent-c": { bucket: "done", activeTurn: false },
     },
   });
-  freeze = reconcileActiveSessionFreeze(freeze, live1, targetA, live2);
+  freeze = reconcileActiveSessionFreeze(freeze, live1, targetA, live2, blocks, agentWorkspace);
   assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live2, freeze)), [
     ["review", ["ws-a", "ws-b"]],
     ["done", ["ws-c"]],
   ]);
 
-  // Switch to agent-b (and agent-b clears attention -> done in the same render):
-  // agent-a immediately moves to running, while agent-b stays in review!
-  const targetB: ActiveSessionTarget = { agentKey: "agent-b", workspaceKey: "ws-b" };
+  // Switch to agent-b in the SAME project p1 (and agent-b clears attention -> done):
+  // BOTH agent-a and agent-b stay frozen in review!
+  const targetB: ActiveSessionTarget = { agentKey: "agent-b", workspaceKey: "ws-b", projectKey: "p1" };
   const live3 = makeLive({
     nodeMeta: {
       "agent-a": meta(5000),
@@ -135,29 +150,53 @@ test("status grouping: holds clicked unread session in review until switching aw
       "agent-c": { bucket: "done", activeTurn: false },
     },
   });
-  freeze = reconcileActiveSessionFreeze(freeze, live2, targetB, live3);
+  freeze = reconcileActiveSessionFreeze(freeze, live2, targetB, live3, blocks, agentWorkspace);
   assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live3, freeze)), [
-    ["review", ["ws-b"]],
-    ["running", ["ws-a"]],
+    ["review", ["ws-a", "ws-b"]],
     ["done", ["ws-c"]],
   ]);
 
-  // Exit agent-b (no active session): agent-b now moves to done!
-  freeze = reconcileActiveSessionFreeze(freeze, live3, null, live3);
-  assert.equal(freeze, null);
-  assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live3, freeze)), [
+  // Switch to agent-c in a DIFFERENT project p2 (and agent-c starts running):
+  // p1 is immediately released (agent-a moves to running, agent-b moves to done), while agent-c stays in done!
+  const targetC: ActiveSessionTarget = { agentKey: "agent-c", workspaceKey: "ws-c", projectKey: "p2" };
+  const live4 = makeLive({
+    nodeMeta: {
+      "agent-a": meta(5000),
+      "ws-a": meta(5000, 5000),
+      "agent-b": meta(1000),
+      "ws-b": meta(1000, 1000),
+      "agent-c": meta(6000),
+      "ws-c": meta(6000, 6000),
+    },
+    agentStatus: {
+      "agent-a": { bucket: "running", activeTurn: true },
+      "agent-b": { bucket: "done", activeTurn: false },
+      "agent-c": { bucket: "running", activeTurn: true },
+    },
+  });
+  freeze = reconcileActiveSessionFreeze(freeze, live3, targetC, live4, blocks, agentWorkspace);
+  assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live4, freeze)), [
     ["running", ["ws-a"]],
     ["done", ["ws-c", "ws-b"]],
   ]);
+
+  // Exit agent-c (no active session): p2 is released and agent-c moves to running!
+  freeze = reconcileActiveSessionFreeze(freeze, live4, null, live4, blocks, agentWorkspace);
+  assert.equal(freeze, null);
+  assert.deepEqual(sectionsFor(applyActiveSessionFreeze(live4, freeze)), [
+    ["running", ["ws-c", "ws-a"]],
+    ["done", ["ws-b"]],
+  ]);
 });
 
-test("project grouping: holds both row order within project and project rank until leaving session", () => {
+test("project grouping: keeps entire active project order and rank frozen across chat switches and sibling updates", () => {
   const blocks: ProjectTree[] = [
     {
       projectKey: "proj-1",
       roots: [
         { kind: "workspace", key: "ws-1a", agentKey: "a1", children: [] },
         { kind: "workspace", key: "ws-1b", agentKey: "a2", children: [] },
+        { kind: "workspace", key: "ws-1c", agentKey: "a3", children: [] },
       ],
     },
     {
@@ -168,6 +207,7 @@ test("project grouping: holds both row order within project and project rank unt
   const agentWorkspace = new Map([
     ["a1", "ws-1a"],
     ["a2", "ws-1b"],
+    ["a3", "ws-1c"],
     ["b1", "ws-2a"],
   ]);
 
@@ -175,14 +215,17 @@ test("project grouping: holds both row order within project and project rank unt
     nodeMeta: {
       a1: meta(3000),
       "ws-1a": meta(3000, 3000),
-      a2: meta(1000),
-      "ws-1b": meta(1000, 1000),
-      b1: meta(2000),
-      "ws-2a": meta(2000, 2000),
+      a2: meta(2000),
+      "ws-1b": meta(2000, 2000),
+      a3: meta(1000),
+      "ws-1c": meta(1000, 1000),
+      b1: meta(2500),
+      "ws-2a": meta(2500, 2500),
     },
     agentStatus: {
       a1: { bucket: "done", activeTurn: false },
       a2: { bucket: "done", activeTurn: false },
+      a3: { bucket: "done", activeTurn: false },
       b1: { bucket: "running", activeTurn: true },
     },
   });
@@ -196,51 +239,89 @@ test("project grouping: holds both row order within project and project rank unt
     return orderProjectBlocks(sortedBlocks, ranks).map((b) => [b.projectKey, b.roots.map((r) => r.key)] as const);
   };
 
-  // Before clicking: proj-2 is first (running), proj-1 has [ws-1a, ws-1b].
+  // Before clicking: proj-2 is first (running), proj-1 has [ws-1a, ws-1b, ws-1c].
   assert.deepEqual(layoutFor(live0), [
     ["proj-2", ["ws-2a"]],
-    ["proj-1", ["ws-1a", "ws-1b"]],
+    ["proj-1", ["ws-1a", "ws-1b", "ws-1c"]],
   ]);
 
   // Click into a2 (ws-1b) and send a prompt -> live a2 becomes running at 9000.
-  const targetA2: ActiveSessionTarget = { agentKey: "a2", workspaceKey: "ws-1b" };
+  const targetA2: ActiveSessionTarget = { agentKey: "a2", workspaceKey: "ws-1b", projectKey: "proj-1" };
   const live1 = makeLive({
     nodeMeta: {
       a1: meta(3000),
       "ws-1a": meta(3000, 3000),
       a2: meta(9000),
       "ws-1b": meta(9000, 9000),
-      b1: meta(2000),
-      "ws-2a": meta(2000, 2000),
+      a3: meta(1000),
+      "ws-1c": meta(1000, 1000),
+      b1: meta(2500),
+      "ws-2a": meta(2500, 2500),
     },
     agentStatus: {
       a1: { bucket: "done", activeTurn: false },
       a2: { bucket: "running", activeTurn: true },
+      a3: { bucket: "done", activeTurn: false },
       b1: { bucket: "running", activeTurn: true },
     },
   });
 
-  let freeze = reconcileActiveSessionFreeze(null, live0, targetA2, live1);
-  // While inside a2: proj-2 stays first and ws-1b stays second inside proj-1!
+  let freeze = reconcileActiveSessionFreeze(null, live0, targetA2, live1, blocks, agentWorkspace);
   assert.deepEqual(layoutFor(applyActiveSessionFreeze(live1, freeze)), [
     ["proj-2", ["ws-2a"]],
-    ["proj-1", ["ws-1a", "ws-1b"]],
+    ["proj-1", ["ws-1a", "ws-1b", "ws-1c"]],
   ]);
 
-  // Leave a2 -> proj-1 jumps above proj-2 (both running, higher lastPromptMs) and ws-1b moves to top of proj-1!
-  freeze = reconcileActiveSessionFreeze(freeze, live1, null, live1);
-  assert.deepEqual(layoutFor(applyActiveSessionFreeze(live1, freeze)), [
-    ["proj-1", ["ws-1b", "ws-1a"]],
+  // Switch to a1 in the SAME proj-1, AND unvisited sibling a3 gets attention at 10000:
+  // Order inside proj-1 and proj-1's rank STILL do not change!
+  const targetA1: ActiveSessionTarget = { agentKey: "a1", workspaceKey: "ws-1a", projectKey: "proj-1" };
+  const live2 = makeLive({
+    nodeMeta: {
+      a1: meta(3000),
+      "ws-1a": meta(3000, 3000),
+      a2: meta(9000),
+      "ws-1b": meta(9000, 9000),
+      a3: meta(10000),
+      "ws-1c": meta(10000, 10000),
+      b1: meta(2500),
+      "ws-2a": meta(2500, 2500),
+    },
+    agentStatus: {
+      a1: { bucket: "done", activeTurn: false },
+      a2: { bucket: "running", activeTurn: true },
+      a3: { bucket: "attention", activeTurn: false },
+      b1: { bucket: "running", activeTurn: true },
+    },
+  });
+  freeze = reconcileActiveSessionFreeze(freeze, live1, targetA1, live2, blocks, agentWorkspace);
+  assert.deepEqual(layoutFor(applyActiveSessionFreeze(live2, freeze)), [
+    ["proj-2", ["ws-2a"]],
+    ["proj-1", ["ws-1a", "ws-1b", "ws-1c"]],
+  ]);
+
+  // Switch to b1 in proj-2 -> proj-1 immediately unfreezes: proj-1 jumps above proj-2 (attention)
+  // and its rows reorder to [ws-1c, ws-1b, ws-1a]!
+  const targetB1: ActiveSessionTarget = { agentKey: "b1", workspaceKey: "ws-2a", projectKey: "proj-2" };
+  freeze = reconcileActiveSessionFreeze(freeze, live2, targetB1, live2, blocks, agentWorkspace);
+  assert.deepEqual(layoutFor(applyActiveSessionFreeze(live2, freeze)), [
+    ["proj-1", ["ws-1c", "ws-1b", "ws-1a"]],
     ["proj-2", ["ws-2a"]],
   ]);
 });
 
-test("host grouping: holds priority and timestamp order while active", () => {
+test("host grouping: holds priority and timestamp order while active in same project", () => {
   const rows: { node: TreeNode }[] = [
     { node: { kind: "workspace", key: "ws-a", agentKey: "agent-a", children: [] } },
     { node: { kind: "workspace", key: "ws-b", agentKey: "agent-b", children: [] } },
   ];
-  const blocks: ProjectTree[] = [{ projectKey: "p1", roots: rows.map((r) => r.node) }];
+  const blocks: ProjectTree[] = [
+    { projectKey: "p1", roots: [rows[0]!.node] },
+    { projectKey: "p2", roots: [rows[1]!.node] },
+  ];
+  const agentWorkspace = new Map([
+    ["agent-a", "ws-a"],
+    ["agent-b", "ws-b"],
+  ]);
   const levelPinOrder = new Map<string, number>();
 
   const live0 = makeLive({
@@ -270,7 +351,7 @@ test("host grouping: holds priority and timestamp order while active", () => {
   assert.deepEqual(orderFor(live0), ["ws-a", "ws-b"]);
 
   // Click agent-a -> attention clears to done.
-  const targetA: ActiveSessionTarget = { agentKey: "agent-a", workspaceKey: "ws-a" };
+  const targetA: ActiveSessionTarget = { agentKey: "agent-a", workspaceKey: "ws-a", projectKey: "p1" };
   const live1 = makeLive({
     nodeMeta: {
       "agent-a": meta(1000),
@@ -283,20 +364,48 @@ test("host grouping: holds priority and timestamp order while active", () => {
       "agent-b": { bucket: "running", activeTurn: true },
     },
   });
-  let freeze = reconcileActiveSessionFreeze(null, live0, targetA, live1);
+  let freeze = reconcileActiveSessionFreeze(null, live0, targetA, live1, blocks, agentWorkspace);
   assert.deepEqual(orderFor(applyActiveSessionFreeze(live1, freeze)), ["ws-a", "ws-b"]);
 
   // Leave agent-a -> drops below running ws-b.
-  freeze = reconcileActiveSessionFreeze(freeze, live1, null, live1);
+  freeze = reconcileActiveSessionFreeze(freeze, live1, null, live1, blocks, agentWorkspace);
   assert.deepEqual(orderFor(applyActiveSessionFreeze(live1, freeze)), ["ws-b", "ws-a"]);
 });
 
-test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focused-subagent views", () => {
+test("resolveActiveSessionTarget unifies workspace-only, primary-agent, focused-subagent, and delegated-child views", () => {
   const rowAgentByWorkspace = new Map([["ws-1", "agent-1"]]);
   const agentWorkspace = new Map([
     ["agent-1", "ws-1"],
     ["child-1", "ws-1"],
+    ["delegated-child", "ws-2"],
+    ["agent-2", "ws-2"],
   ]);
+  const workspaceProject = new Map([
+    ["ws-1", "proj-1"],
+    ["ws-2", "proj-2"],
+    ["ws-empty", "proj-1"],
+  ]);
+  const tree: ProjectTree[] = [
+    {
+      projectKey: "proj-1",
+      roots: [
+        {
+          kind: "workspace",
+          key: "ws-1",
+          agentKey: "agent-1",
+          children: [
+            { kind: "agent", key: "child-1", ownsWorkspace: false, children: [] },
+            { kind: "agent", key: "delegated-child", ownsWorkspace: false, foreignProject: "proj-2", children: [] },
+          ],
+        },
+      ],
+      idle: [{ kind: "workspace", key: "ws-empty", agentKey: null, children: [] }],
+    },
+    {
+      projectKey: "proj-2",
+      roots: [{ kind: "workspace", key: "ws-2", agentKey: "agent-2", children: [] }],
+    },
+  ];
 
   assert.equal(
     resolveActiveSessionTarget({
@@ -305,6 +414,8 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
       focusedSubagentParentKey: null,
       rowAgentByWorkspace,
       agentWorkspace,
+      workspaceProject,
+      tree,
     }),
     null,
   );
@@ -316,6 +427,8 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
     focusedSubagentParentKey: null,
     rowAgentByWorkspace,
     agentWorkspace,
+    workspaceProject,
+    tree,
   });
   const fromAgent = resolveActiveSessionTarget({
     activeAgentKey: "agent-1",
@@ -323,6 +436,8 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
     focusedSubagentParentKey: null,
     rowAgentByWorkspace,
     agentWorkspace,
+    workspaceProject,
+    tree,
   });
   const fromSubagentTab = resolveActiveSessionTarget({
     activeAgentKey: null,
@@ -330,12 +445,14 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
     focusedSubagentParentKey: "agent-1",
     rowAgentByWorkspace,
     agentWorkspace,
+    workspaceProject,
+    tree,
   });
-  assert.deepEqual(fromWs, { agentKey: "agent-1", workspaceKey: "ws-1" });
+  assert.deepEqual(fromWs, { agentKey: "agent-1", workspaceKey: "ws-1", projectKey: "proj-1" });
   assert.deepEqual(fromAgent, fromWs);
   assert.deepEqual(fromSubagentTab, fromWs);
 
-  // Child agent resolves to itself plus its shared workspace.
+  // Child agent resolves to itself plus its shared workspace and project.
   assert.deepEqual(
     resolveActiveSessionTarget({
       activeAgentKey: "child-1",
@@ -343,11 +460,27 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
       focusedSubagentParentKey: null,
       rowAgentByWorkspace,
       agentWorkspace,
+      workspaceProject,
+      tree,
     }),
-    { agentKey: "child-1", workspaceKey: "ws-1" },
+    { agentKey: "child-1", workspaceKey: "ws-1", projectKey: "proj-1" },
   );
 
-  // Empty workspace resolves with agentKey: null.
+  // Cross-project delegated child nested under proj-1 resolves to proj-1 (where it is drawn).
+  assert.deepEqual(
+    resolveActiveSessionTarget({
+      activeAgentKey: "delegated-child",
+      activeWorkspaceKey: "ws-2",
+      focusedSubagentParentKey: null,
+      rowAgentByWorkspace,
+      agentWorkspace,
+      workspaceProject,
+      tree,
+    }),
+    { agentKey: "delegated-child", workspaceKey: "ws-2", projectKey: "proj-1" },
+  );
+
+  // Empty workspace resolves with agentKey: null and its projectKey.
   assert.deepEqual(
     resolveActiveSessionTarget({
       activeAgentKey: null,
@@ -355,30 +488,45 @@ test("resolveActiveSessionTarget unifies workspace-only, primary-agent, and focu
       focusedSubagentParentKey: null,
       rowAgentByWorkspace,
       agentWorkspace,
+      workspaceProject,
+      tree,
     }),
-    { agentKey: null, workspaceKey: "ws-empty" },
+    { agentKey: null, workspaceKey: "ws-empty", projectKey: "proj-1" },
   );
 });
 
-test("backfills late-loaded metadata on mount and reuses live map references when unchanged", () => {
-  const targetA: ActiveSessionTarget = { agentKey: "a", workspaceKey: "ws-a" };
+test("backfills late-loaded metadata and projectKey on mount, prunes removed chats, and reuses live map references when unchanged", () => {
+  const targetUnloaded: ActiveSessionTarget = { agentKey: "a", workspaceKey: "ws-a", projectKey: null };
+  const targetLoaded: ActiveSessionTarget = { agentKey: "a", workspaceKey: "ws-a", projectKey: "p1" };
+  const treeWithOne: ProjectTree[] = [
+    { projectKey: "p1", roots: [{ kind: "workspace", key: "ws-a", agentKey: "a", children: [] }] },
+  ];
+  const agentWorkspace = new Map([["a", "ws-a"]]);
 
-  // Initial mount while session metadata has not loaded yet.
+  // Initial mount while session metadata and project mapping have not loaded yet.
   const emptyFreeze = reconcileActiveSessionFreeze(
     null,
     EMPTY_LIVE_SESSION_SORT_INPUTS,
-    targetA,
+    targetUnloaded,
     EMPTY_LIVE_SESSION_SORT_INPUTS,
   );
   assert.equal(applyActiveSessionFreeze(EMPTY_LIVE_SESSION_SORT_INPUTS, emptyFreeze), EMPTY_LIVE_SESSION_SORT_INPUTS);
 
-  // Metadata arrives for the first time -> backfilled, and live maps are reused because they match.
+  // Metadata and projectKey arrive -> upgraded in place, and live maps are reused because they match.
   const loaded = makeLive({
     nodeMeta: { a: meta(1000), "ws-a": meta(1000, 1000) },
     agentStatus: { a: { bucket: "done", activeTurn: false } },
     providerCounts: {},
   });
-  const backfilled = reconcileActiveSessionFreeze(emptyFreeze, EMPTY_LIVE_SESSION_SORT_INPUTS, targetA, loaded);
+  const backfilled = reconcileActiveSessionFreeze(
+    emptyFreeze,
+    EMPTY_LIVE_SESSION_SORT_INPUTS,
+    targetLoaded,
+    loaded,
+    treeWithOne,
+    agentWorkspace,
+  );
+  assert.equal(backfilled?.target.projectKey, "p1");
   assert.equal(applyActiveSessionFreeze(loaded, backfilled), loaded);
 
   // Subsequent provider subagent spawn while still active is frozen until leaving.
@@ -387,9 +535,32 @@ test("backfills late-loaded metadata on mount and reuses live map references whe
     agentStatus: { a: { bucket: "done", activeTurn: false } },
     providerCounts: { a: 2 },
   });
-  const stillFrozen = reconcileActiveSessionFreeze(backfilled, loaded, targetA, spawned);
+  const stillFrozen = reconcileActiveSessionFreeze(backfilled, loaded, targetLoaded, spawned, treeWithOne, agentWorkspace);
+  assert.equal(stillFrozen, backfilled);
   const applied = applyActiveSessionFreeze(spawned, stillFrozen);
   assert.equal(applied.nodeMeta, spawned.nodeMeta);
   assert.equal(applied.agentStatus, spawned.agentStatus);
   assert.equal(applied.providerCounts.get("a"), undefined);
+
+  // If another chat in p1 is archived (leaves tree), it is pruned from freeze so live maps stay reusable.
+  const treeWithTwo: ProjectTree[] = [
+    {
+      projectKey: "p1",
+      roots: [
+        { kind: "workspace", key: "ws-a", agentKey: "a", children: [] },
+        { kind: "workspace", key: "ws-b", agentKey: "b", children: [] },
+      ],
+    },
+  ];
+  const liveTwo = makeLive({
+    nodeMeta: { a: meta(1000), "ws-a": meta(1000, 1000), b: meta(2000), "ws-b": meta(2000, 2000) },
+    agentStatus: {
+      a: { bucket: "done", activeTurn: false },
+      b: { bucket: "done", activeTurn: false },
+    },
+    providerCounts: {},
+  });
+  const freezeTwo = reconcileActiveSessionFreeze(null, liveTwo, targetLoaded, liveTwo, treeWithTwo, agentWorkspace);
+  const freezeAfterArchive = reconcileActiveSessionFreeze(freezeTwo, liveTwo, targetLoaded, loaded, treeWithOne, agentWorkspace);
+  assert.equal(applyActiveSessionFreeze(loaded, freezeAfterArchive), loaded);
 });

@@ -16,12 +16,14 @@ import {
 } from "../../shared/active-session-freeze";
 
 /**
- * Holds the active session's sorting inputs at their pre-entry snapshot until the user
- * exits that session or switches to another one, while leaving visual row status live.
+ * Holds the active project's sorting inputs at their pre-entry snapshot while the user
+ * stays in any chat of that project, releasing once they switch to another project or
+ * exit the session, while leaving visual row status live.
  */
 export function useActiveSessionPositionFreeze({
   activeTarget,
   tree,
+  agentWorkspace,
   nodeMeta,
   agentStatus,
   providerCounts,
@@ -29,6 +31,7 @@ export function useActiveSessionPositionFreeze({
 }: {
   activeTarget: ActiveSessionTarget | null;
   tree: readonly ProjectTree[];
+  agentWorkspace: ReadonlyMap<string, string>;
   nodeMeta: ReadonlyMap<string, NodeMeta>;
   agentStatus: ReadonlyMap<string, AgentStatusEntry>;
   providerCounts: ReadonlyMap<string, number>;
@@ -47,8 +50,16 @@ export function useActiveSessionPositionFreeze({
   );
 
   const freeze = useMemo(
-    () => reconcileActiveSessionFreeze(prevFreezeRef.current, prevLiveRef.current, activeTarget, live),
-    [activeTarget, live],
+    () =>
+      reconcileActiveSessionFreeze(
+        prevFreezeRef.current,
+        prevLiveRef.current,
+        activeTarget,
+        live,
+        tree,
+        agentWorkspace,
+      ),
+    [activeTarget, live, tree, agentWorkspace],
   );
 
   useEffect(() => {

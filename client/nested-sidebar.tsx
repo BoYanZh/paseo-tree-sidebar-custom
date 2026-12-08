@@ -647,12 +647,15 @@ export function NestedSidebar(
         focusedSubagentParentKey,
         rowAgentByWorkspace,
         agentWorkspace,
+        workspaceProject,
+        tree,
       }),
-    [view.active.agent?.key, view.active.workspace?.key, focusedSubagentParentKey, rowAgentByWorkspace, agentWorkspace],
+    [view.active.agent?.key, view.active.workspace?.key, focusedSubagentParentKey, rowAgentByWorkspace, agentWorkspace, workspaceProject, tree],
   );
   const { sortNodeMeta, sortAgentStatus, sortDescendantSummary } = useActiveSessionPositionFreeze({
     activeTarget: activeSessionTarget,
     tree,
+    agentWorkspace,
     nodeMeta,
     agentStatus,
     providerCounts: counts,
