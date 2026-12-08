@@ -51,9 +51,15 @@ export function projectSessionRanks(
         const bucket = chatBucket(node, status);
         // Nested failures are shown on the child and capsule, not promoted to project urgency.
         if (isRoot || bucket !== "failed") priority = Math.min(priority, SESSION_PRIORITY[bucket]);
-        // The SDK exposes last user input on the workspace, not on individual chats.
+        // The SDK exposes last user input on the workspace, not on individual chats. A delegated
+        // sub-agent running in the same shared workspace can advance the workspace's `lastPromptAt`
+        // past this chat's own activity, so cap each chat's contribution at its own activity time.
         const ws = node.kind === "workspace" ? node.key : agentWorkspace.get(node.key);
-        if (ws) lastPromptMs = Math.max(lastPromptMs, nodeMeta.get(ws)?.lastPromptMs ?? 0);
+        if (ws) {
+          const wsPromptMs = nodeMeta.get(ws)?.lastPromptMs ?? 0;
+          const chatMs = sessionActivityMs(node, nodeMeta);
+          lastPromptMs = Math.max(lastPromptMs, chatMs > 0 ? Math.min(wsPromptMs, chatMs) : wsPromptMs);
+        }
       }
       for (const child of node.children) visit(child, false);
     };

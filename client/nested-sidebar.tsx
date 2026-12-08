@@ -34,6 +34,7 @@ import {
 } from "../shared/tree";
 import { computeGeometry, isHostSectionExpanded, toggleHostSection } from "../shared/sidebar-settings";
 import { computeActivePath, latestActivityDay, parseTimestampMs, projectSessionRows, sortSessionTreeByActivity, sortTreeNodesByMode } from "../shared/sidebar-logic";
+import { effectiveChatActivityAt } from "../shared/activity-freeze";
 import {
   PROJECT_INDICATOR_SEP,
   computeDescendantSummaries,
@@ -98,6 +99,7 @@ import {
 import { extText } from "./sidebar/ext-strings";
 import { PinnedSection } from "./sidebar/pinned-section";
 import { useSidebarIndex } from "./sidebar/use-sidebar-index";
+import { useActivityFreeze } from "./sidebar/use-activity-freeze";
 import { useSidebarCollapse, useSidebarSettingsValues } from "./sidebar/use-sidebar-prefs";
 import { WorkspaceDisplayMenu } from "./sidebar/row-display-menu";
 import { rowDisplayText } from "./sidebar/row-display-strings";
@@ -580,6 +582,11 @@ export function NestedSidebar(
     add(workspacesByDir);
     return map;
   }, [agentsByCwd, workspacesByDir, worktrees]);
+  const activityFreezes = useActivityFreeze(
+    visibleAgent,
+    collapse.state.activityFreezes,
+    collapse.setActivityFreezes,
+  );
   // Agents by the day of their last activity, for the "Inactive" groups: a coarse key, so streaming
   // does not re-render. Only General's agents unless the setting covers every project.
   const olderScope = settings.olderSessions;
@@ -589,7 +596,7 @@ export function NestedSidebar(
   );
   const agentDays = useAgents({
     where: olderScope === "off" ? NEVER : whereDated,
-    groupBy: (a) => String(Math.floor(parseTimestampMs(a.lastActivityAt || a.createdAt) / DAY_MS)),
+    groupBy: (a) => String(Math.floor(parseTimestampMs(effectiveChatActivityAt(a.ref.key, a, activityFreezes)) / DAY_MS)),
   });
   const agentDay = useMemo(() => {
     const map = new Map<string, number>();
@@ -628,6 +635,7 @@ export function NestedSidebar(
     visibleAgent,
     sortMode: settings.sortMode,
     exactChatActivity: !hostSections,
+    activityFreezes,
   });
 
   // Projects with sessions in tree order (most recent work first), then empty ones by name.
@@ -1400,6 +1408,7 @@ export function NestedSidebar(
       isChatProject,
       isOlderRoot,
       flashing: flashingStore,
+      activityFreezes,
       reveal,
       scrollToRow,
       openContextMenu,
@@ -1476,6 +1485,7 @@ export function NestedSidebar(
       isChatProject,
       isOlderRoot,
       flashingStore,
+      activityFreezes,
       reveal,
       scrollToRow,
       openContextMenu,
@@ -1570,6 +1580,7 @@ export function NestedSidebar(
           onOpenContextMenu={openContextMenu}
           topPins={collapse.state.topPins}
           setTopPinned={collapse.setTopPinned}
+          activityFreezes={activityFreezes}
         />
       ) : null}
       {projectSections ? <ProjectList projects={projectBlocks} ctx={ctx} /> : null}

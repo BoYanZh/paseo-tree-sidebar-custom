@@ -11,6 +11,7 @@ import { type WorktreeInfo } from "../../shared/project-rpc";
 import { type Lane, type TreeNode, type TreePointer } from "../../shared/tree";
 import { type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
 import { type ActivePath } from "../../shared/sidebar-logic";
+import { type ActivityFreezeMap } from "../../shared/activity-freeze";
 import { type NodeDescendantSummary } from "../../shared/sidebar-perf";
 import { type Palette } from "../look";
 import type { Bucket } from "../look";
@@ -179,6 +180,8 @@ export interface Ctx {
   isOlderRoot(nodeKey: string): boolean;
   /** True for the row briefly highlighted after a jump to it (a pointer row's root). */
   flashing: KeyedStore<boolean>;
+  /** Pre-clear activity timestamps kept while Paseo #11648 stamps updatedAt on read. */
+  activityFreezes?: ActivityFreezeMap;
   /** Opens the project, highlights the row and scrolls it into view. */
   reveal(projectKey: string, rowKey: string): void;
   /** Scrolls the list so the row's own line shows, when it is out of view. */

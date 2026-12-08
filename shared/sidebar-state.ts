@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { defineRpc } from "@getpaseo/plugin";
+import { normalizeActivityFreezes, type ActivityFreezeMap } from "./activity-freeze";
 
 export const MAX_SAVED_NODE_OVERRIDES = 500;
+
+const ActivityFreezeSchema = z.object({
+  frozenAt: z.string(),
+  serverAt: z.string(),
+});
 
 export const SidebarCollapseStateSchema = z.object({
   /** Stable host + root keys of pinned project blocks, in the user's chosen order. */
@@ -18,6 +24,8 @@ export const SidebarCollapseStateSchema = z.object({
   topPins: z.array(z.string()).default([]),
   /** Set once the server moved pins saved in agent metadata (before 0.8.2) into `topPins`. */
   agentPinsMigrated: z.boolean().default(false),
+  /** Pre-clear activity timestamps kept across reloads while Paseo #11648 stamps updatedAt on read. */
+  activityFreezes: z.record(z.string(), ActivityFreezeSchema).optional(),
 });
 
 export type SidebarCollapseState = z.infer<typeof SidebarCollapseStateSchema>;
@@ -61,7 +69,8 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
   const expanded = new Set(state.expandedNodes);
   // A key cannot be both expanded and collapsed; collapsed list is filtered against expanded.
   const collapsedNodes = state.collapsedNodes.filter((k) => !expanded.has(k));
-  return {
+  const activityFreezes = normalizeActivityFreezes(state.activityFreezes);
+  const normalized: SidebarCollapseState = {
     projectPins: dedupeCap(state.projectPins ?? [], MAX_SAVED_NODE_OVERRIDES),
     collapsedProjects: dedupeCap(state.collapsedProjects, MAX_SAVED_NODE_OVERRIDES),
     expandedNodes: dedupeCap(state.expandedNodes, MAX_SAVED_NODE_OVERRIDES),
@@ -70,6 +79,14 @@ export function normalizeCollapseState(state: SidebarCollapseState): SidebarColl
     topPins: dedupeCap(state.topPins ?? [], MAX_SAVED_NODE_OVERRIDES),
     agentPinsMigrated: state.agentPinsMigrated ?? false,
   };
+  if (Object.keys(activityFreezes).length > 0) {
+    normalized.activityFreezes = activityFreezes;
+  }
+  return normalized;
+}
+
+export function setActivityFreezes(state: SidebarCollapseState, activityFreezes: ActivityFreezeMap): SidebarCollapseState {
+  return normalizeCollapseState({ ...state, activityFreezes });
 }
 
 /** Pins a complete project after existing pins, or restores its automatic ranking. */

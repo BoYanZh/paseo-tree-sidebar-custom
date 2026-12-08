@@ -22,7 +22,7 @@ import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
 import { HoverButton } from "../tree/row";
 import { HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
-import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
+import { effectiveChatActivityAt, emptyWorkspaceActivityAt, type ActivityFreezeMap } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
 
@@ -40,6 +40,7 @@ export const PinnedSection = memo(function PinnedSection({
   onOpenContextMenu,
   topPins,
   setTopPinned,
+  activityFreezes,
 }: {
   view: PluginSidebarViewProps;
   p: Palette;
@@ -53,6 +54,7 @@ export const PinnedSection = memo(function PinnedSection({
   /** Agent ref keys pinned here, oldest pin first (saved in the sidebar state). */
   topPins: readonly string[];
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
+  activityFreezes?: ActivityFreezeMap;
 }) {
   const { t } = useTranslation(extText);
   const show = settings.showPinnedSection;
@@ -105,6 +107,7 @@ export const PinnedSection = memo(function PinnedSection({
           agentWorkspaces={agentWorkspaces}
           onOpenContextMenu={onOpenContextMenu}
           setTopPinned={setTopPinned}
+          activityFreezes={activityFreezes}
         />
       ))}
       {legacy.map((ref) => (
@@ -121,6 +124,7 @@ export const PinnedSection = memo(function PinnedSection({
           agentWorkspaces={agentWorkspaces}
           onOpenContextMenu={onOpenContextMenu}
           setTopPinned={setTopPinned}
+          activityFreezes={activityFreezes}
         />
       ))}
     </View>
@@ -143,6 +147,7 @@ type PinnedRowProps = {
   agentWorkspaces: ReadonlyMap<string, string>;
   onOpenContextMenu(title: string, x: number, y: number, items: readonly ContextMenuItem[], details?: ReactNode): void;
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
+  activityFreezes?: ActivityFreezeMap;
 };
 
 /** An agent pinned by this sidebar, drawn as a pinned row of its workspace that opens it. */
@@ -174,6 +179,7 @@ const PinnedRow = memo(function PinnedRow({
   agentWorkspaces,
   onOpenContextMenu,
   setTopPinned,
+  activityFreezes,
 }: PinnedRowProps) {
   const paseo = usePaseo();
   const toast = useToast();
@@ -198,7 +204,7 @@ const PinnedRow = memo(function PinnedRow({
   const rootAgent = useAgent(rootRef ?? reference.key, (a) => ({
     provider: a.provider,
     title: a.title,
-    activityAt: settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
+    activityAt: settings.rowDisplay.trailing === "activity" ? effectiveChatActivityAt(rootRef?.key ?? reference.key, a, activityFreezes) : null,
     bucket: agentBucket(a, hasPendingPermission(a.ref), agentWorkspaces),
   }));
 

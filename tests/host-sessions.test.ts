@@ -298,6 +298,30 @@ test("Project rank uses the latest input across chat workspaces, including pinne
   assert.deepEqual(orderProjectBlocks(visible, projectSessionRanks(projects, status, meta, agentWorkspace)).map((p) => p.projectKey), ["urgent", "recent", "same-time", "old"]);
 });
 
+test("delegated sub-agent prompting in a shared workspace does not bump an older done project above newer ones", () => {
+  const workspace = (key: string, agentKey: string): TreeNode => ({ kind: "workspace", key, agentKey, children: [] });
+  const projects = [
+    { projectKey: "paseo-ops", roots: [workspace("ops-ws", "ops-old-chat")] },
+    { projectKey: "other", roots: [workspace("other-ws", "other-recent-chat")] },
+  ];
+  const status = new Map<string, AgentStatusEntry>([
+    ["ops-old-chat", { bucket: "done", activeTurn: false }],
+    ["other-recent-chat", { bucket: "done", activeTurn: false }],
+  ]);
+  // A cross-host sub-agent ran in ops-ws at t=900, advancing ops-ws.lastPromptMs to 900,
+  // while paseo-ops's own root chat finished long ago at t=100.
+  const meta = new Map<string, NodeMeta>([
+    ["ops-ws", { lastPromptMs: 900, lastActivityMs: 0, createdMs: 10 }],
+    ["ops-old-chat", { lastPromptMs: 0, lastActivityMs: 100, createdMs: 10 }],
+    ["other-ws", { lastPromptMs: 500, lastActivityMs: 0, createdMs: 20 }],
+    ["other-recent-chat", { lastPromptMs: 0, lastActivityMs: 510, createdMs: 20 }],
+  ]);
+  const ranks = projectSessionRanks(projects, status, meta, new Map());
+  assert.equal(ranks.get("paseo-ops")?.lastPromptMs, 100);
+  assert.equal(ranks.get("other")?.lastPromptMs, 500);
+  assert.deepEqual(orderProjectBlocks(projects, ranks).map((p) => p.projectKey), ["other", "paseo-ops"]);
+});
+
 test("Project sorts sibling chats by the time on their own rows, including workspace carriers", () => {
   const agent = (key: string): TreeNode => ({ kind: "agent", key, ownsWorkspace: false, children: [] });
   const carrier: TreeNode = { kind: "workspace", key: "shared-workspace", agentKey: "old-chat", children: [agent("old-child"), agent("new-child")] };

@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useAgents, useWorkspaces } from "@getpaseo/plugin/client";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { SidebarSortMode } from "../../shared/sidebar-settings";
-import { chatActivityAt, emptyWorkspaceActivityAt, parseTimestampMs, type NodeMeta } from "../../shared/sidebar-logic";
+import { effectiveChatActivityAt, emptyWorkspaceActivityAt, parseTimestampMs, type ActivityFreezeMap, type NodeMeta } from "../../shared/sidebar-logic";
 import { quantizeActivityMs } from "../../shared/sidebar-perf";
 
 const SEP = "\u001f";
@@ -14,11 +14,13 @@ export function useSidebarIndex({
   visibleAgent,
   sortMode,
   exactChatActivity,
+  activityFreezes,
 }: {
   inTree: (w: PluginWorkspaceSnapshot) => boolean;
   visibleAgent: (a: PluginAgentSnapshot) => boolean;
   sortMode: SidebarSortMode;
   exactChatActivity: boolean;
+  activityFreezes?: ActivityFreezeMap;
 }): ReadonlyMap<string, NodeMeta> {
   const needTimestamps = exactChatActivity || sortMode !== "manual";
   const needActivity = exactChatActivity || sortMode === "last_activity";
@@ -43,7 +45,7 @@ export function useSidebarIndex({
     where: needTimestamps ? agentWhere : NEVER,
     groupBy: needActivity
       ? (a) => {
-          const ms = parseTimestampMs(chatActivityAt(a));
+          const ms = parseTimestampMs(effectiveChatActivityAt(a.ref.key, a, activityFreezes));
           return [String(exactChatActivity ? ms : quantizeActivityMs(ms)), a.createdAt, a.workspace.key].join(SEP);
         }
       : (a) => a.createdAt,

@@ -9,7 +9,7 @@ import { shownBranches } from "../../shared/sidebar-perf";
 import { worktreeBadge, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { CrossHostBadge, HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
-import { chatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
+import { effectiveChatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 import {
   ProviderMark,
   StatusMark,
@@ -147,7 +147,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     workspace: a.workspace,
     model: a.model,
     activeTurn: isAgentTurnActive(a.status),
-    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
+    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? effectiveChatActivityAt(rootAgent?.key ?? node.key, a, ctx.activityFreezes) : null,
     bucket: agentBucket(a, ctx.hasPendingPermission(a.ref), ctx.statusAgentWorkspaces),
   }));
   // One name per row: the workspace's own title when it has one (usually the better, AI-made
@@ -563,7 +563,7 @@ export const AgentRow = memo(function AgentRow({
     workspace: a.workspace,
     model: a.model,
     parentHostId: a.parentAgent?.hostId ?? null,
-    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? chatActivityAt(a) : null,
+    activityAt: ctx.settings.rowDisplay.trailing === "activity" ? effectiveChatActivityAt(node.key, a, ctx.activityFreezes) : null,
     cwd: a.cwd,
   }));
   const active = ctx.view.active.agent?.key === node.key;

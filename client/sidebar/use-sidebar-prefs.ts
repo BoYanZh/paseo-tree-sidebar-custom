@@ -23,7 +23,9 @@ import {
   toggleGroupOpen,
   toggleLevelPin as toggleLevelPinIn,
   setTopPins,
+  setActivityFreezes as setActivityFreezesIn,
 } from "../../shared/sidebar-state";
+import type { ActivityFreezeMap } from "../../shared/activity-freeze";
 import { extText } from "./ext-strings";
 import { replaceProjectOrderSlots } from "../sidebar-visibility";
 import { markToggle } from "../tree/reveal";
@@ -86,6 +88,8 @@ export interface SidebarCollapseController {
   toggleLevelPin(nodeKey: string): void;
   /** Pins agents (by ref key) to the pinned section, or unpins them. */
   setTopPinned(agentKeys: readonly string[], pinned: boolean): void;
+  /** Persists pre-clear activity timestamps (workaround for getpaseo/paseo#11648). */
+  setActivityFreezes(freezes: ActivityFreezeMap): void;
 }
 
 export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCollapseController {
@@ -168,9 +172,18 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
     (agentKeys: readonly string[], pinned: boolean) => commit((prev) => setTopPins(prev, agentKeys, pinned)),
     [commit],
   );
+  const setActivityFreezes = useCallback(
+    (freezes: ActivityFreezeMap) => {
+      const previous = queryClient.getQueryData<SidebarCollapseState>(STATE_KEY) ?? EMPTY_COLLAPSE_STATE;
+      const next = setActivityFreezesIn(previous, freezes);
+      queryClient.setQueryData<SidebarCollapseState>(STATE_KEY, next);
+      set(next).catch(() => {});
+    },
+    [queryClient, set],
+  );
 
   return useMemo(
-    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned }),
-    [current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned],
+    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, setActivityFreezes }),
+    [current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, setActivityFreezes],
   );
 }

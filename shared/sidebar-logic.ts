@@ -2,6 +2,7 @@
 // and timestamp/manual sorting.
 import type { TreeNode, ProjectTree } from "./tree";
 import type { SidebarSortMode } from "./sidebar-settings";
+export { effectiveChatActivityAt, type ActivityFreeze, type ActivityFreezeMap } from "./activity-freeze";
 
 export interface NodeMeta {
   readonly lastPromptMs: number;
