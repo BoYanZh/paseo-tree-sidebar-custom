@@ -35,6 +35,7 @@ import {
 import { computeGeometry, isHostSectionExpanded, toggleHostSection } from "../shared/sidebar-settings";
 import { computeActivePath, latestActivityDay, parseTimestampMs, projectSessionRows, sortSessionTreeByActivity, sortTreeNodesByMode } from "../shared/sidebar-logic";
 import { effectiveChatActivityAt } from "../shared/activity-freeze";
+import { resolveActiveSessionTarget } from "../shared/active-session-freeze";
 import {
   PROJECT_INDICATOR_SEP,
   computeDescendantSummaries,
@@ -100,6 +101,7 @@ import { extText } from "./sidebar/ext-strings";
 import { PinnedSection } from "./sidebar/pinned-section";
 import { useSidebarIndex } from "./sidebar/use-sidebar-index";
 import { useActivityFreeze } from "./sidebar/use-activity-freeze";
+import { useActiveSessionPositionFreeze } from "./sidebar/use-active-session-freeze";
 import { useSidebarCollapse, useSidebarSettingsValues } from "./sidebar/use-sidebar-prefs";
 import { WorkspaceDisplayMenu } from "./sidebar/row-display-menu";
 import { rowDisplayText } from "./sidebar/row-display-strings";
@@ -637,6 +639,25 @@ export function NestedSidebar(
     exactChatActivity: !hostSections,
     activityFreezes,
   });
+  const activeSessionTarget = useMemo(
+    () =>
+      resolveActiveSessionTarget({
+        activeAgentKey: view.active.agent?.key ?? null,
+        activeWorkspaceKey: view.active.workspace?.key ?? null,
+        focusedSubagentParentKey,
+        rowAgentByWorkspace,
+        agentWorkspace,
+      }),
+    [view.active.agent?.key, view.active.workspace?.key, focusedSubagentParentKey, rowAgentByWorkspace, agentWorkspace],
+  );
+  const { sortNodeMeta, sortAgentStatus, sortDescendantSummary } = useActiveSessionPositionFreeze({
+    activeTarget: activeSessionTarget,
+    tree,
+    nodeMeta,
+    agentStatus,
+    providerCounts: counts,
+    descendantSummary,
+  });
 
   // Projects with sessions in tree order (most recent work first), then empty ones by name.
   const allBlocks = useMemo(() => {
@@ -673,14 +694,14 @@ export function NestedSidebar(
     const ordered = baseline.map((b) => {
       const manual = !projectSections && settings.sortMode === "manual";
       const roots = projectSections
-        ? sortSessionTreeByActivity(b.roots, nodeMeta)
+        ? sortSessionTreeByActivity(b.roots, sortNodeMeta)
         : manual
           ? orderTree(b.roots, rootGroup(b.projectKey), nodeOrders(b.projectKey))
-          : sortTreeNodesByMode(b.roots, settings.sortMode, nodeMeta);
+          : sortTreeNodesByMode(b.roots, settings.sortMode, sortNodeMeta);
       return { ...b, roots: hoistLevelPins(roots, levelPinOrder, manual) };
     });
     return sectionByHost(ordered, (b) => hostOf(b.projectKey), knownHostIds);
-  }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isProjectPinned, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, nodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
+  }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isProjectPinned, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, sortNodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
 
   const sessionSections = useMemo(() => {
     if (projectSections) return [];
@@ -707,11 +728,11 @@ export function NestedSidebar(
         }
       }
     }
-    const order = { sortMode: settings.sortMode, nodeMeta, levelPinOrder };
+    const order = { sortMode: settings.sortMode, nodeMeta: sortNodeMeta, levelPinOrder };
     return hostSections
-      ? [...byHost].map(([id, rows]) => ({ kind: "host" as const, id, rows: orderHostSessionRoots(rows, { ...order, status: agentStatus, summaries: descendantSummary }) }))
-      : sectionSessionRootsByStatus(orderSessionRoots(all, order), agentStatus, descendantSummary, nodeMeta).map(([id, rows]) => ({ kind: "status" as const, id, rows }));
-  }, [projectSections, hostSections, blocks, hostIds, knownHostIds, levelPinnedHosts, isHostExpanded, hostOf, isHostVisible, isChatProject, agentStatus, descendantSummary, settings.sortMode, nodeMeta, levelPinOrder]);
+      ? [...byHost].map(([id, rows]) => ({ kind: "host" as const, id, rows: orderHostSessionRoots(rows, { ...order, status: sortAgentStatus, summaries: sortDescendantSummary }) }))
+      : sectionSessionRootsByStatus(orderSessionRoots(all, order), sortAgentStatus, sortDescendantSummary, sortNodeMeta).map(([id, rows]) => ({ kind: "status" as const, id, rows }));
+  }, [projectSections, hostSections, blocks, hostIds, knownHostIds, levelPinnedHosts, isHostExpanded, hostOf, isHostVisible, isChatProject, sortAgentStatus, sortDescendantSummary, settings.sortMode, sortNodeMeta, levelPinOrder]);
 
   // Top-level rows where nothing, the row's own agent or any below it, was active for the set days.
   const olderRoots = useMemo(() => {
@@ -737,8 +758,8 @@ export function NestedSidebar(
   );
 
   const projectRanks = useMemo(
-    () => projectSections ? projectSessionRanks(blocks, agentStatus, nodeMeta, agentWorkspace) : null,
-    [projectSections, blocks, agentStatus, nodeMeta, agentWorkspace],
+    () => projectSections ? projectSessionRanks(blocks, sortAgentStatus, sortNodeMeta, agentWorkspace) : null,
+    [projectSections, blocks, sortAgentStatus, sortNodeMeta, agentWorkspace],
   );
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
