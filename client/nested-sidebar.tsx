@@ -1282,8 +1282,7 @@ export function NestedSidebar(
         return;
       }
       setGroupArchive(null);
-      groupArchiveOpen.current = true;
-      openArchiveRef.current();
+      groupArchiveOpen.current = openArchiveRef.current();
     };
     timer = setTimeout(check, 0);
     return () => clearTimeout(timer);
@@ -1680,6 +1679,7 @@ export function NestedSidebar(
     <BatchArchiveModal
       open={batch.archiveOpen}
       items={selectedItems}
+      initialState={batch.archiveInitialState}
       onClose={closeBatchArchive}
       onArchivedKeys={removeSelectedKeys}
       p={p}

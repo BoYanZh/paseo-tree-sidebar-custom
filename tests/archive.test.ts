@@ -80,25 +80,54 @@ test("a parent chat requires a live confirmation and cannot start after cancella
   assert.equal(h.view().confirming, false);
 });
 
-for (const worktree of [false, true]) {
-  test(`${worktree ? "a clean worktree" : "an ordinary workspace"} always confirms and invokes only workspace archive`, async () => {
-    const h = mountArchive({ ...workspace, worktree }, {
-      lastChat: { key: chat.ref.key, byWorkspace: new Map([[workspace.ref.key, chat.ref.key]]) },
-    });
-    h.view().begin();
-    assert.equal(h.view().confirming, true);
-    assert.deepEqual(h.calls, []);
-    h.view().confirm();
-    await setImmediate();
-    assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
-    assert.deepEqual(h.notifications, [["ok", "archiveDone"]]);
-  });
-}
+test("a clean non-worktree last chat archives its workspace immediately without confirmation", async () => {
+  const members = new Map<string, string | null>([[workspace.ref.key, chat.ref.key]]);
+  const h = mountArchive(workspace, { lastChat: { key: chat.ref.key, byWorkspace: members } });
+  h.view().begin();
+  assert.equal(h.view().confirming, false);
+  await setImmediate();
+  assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
+  assert.deepEqual(h.notifications, [["ok", "archiveDone"]]);
+});
 
-test("a last-chat confirmation is invalid if a sibling appears, even before the row rerenders", async () => {
+test("a clean non-worktree last chat with children, uncommitted changes, or an explicit workspace archive still confirms", async () => {
   const members = new Map<string, string | null>([[workspace.ref.key, chat.ref.key]]);
   const lastChat = { key: chat.ref.key, byWorkspace: members };
-  const h = mountArchive(workspace, { lastChat });
+
+  const withChildren = mountArchive(workspace, { descendants: 1, lastChat });
+  withChildren.view().begin();
+  assert.equal(withChildren.view().confirming, true);
+  assert.deepEqual(withChildren.calls, []);
+
+  const dirty = mountArchive({ ...workspace, hasChanges: true }, { lastChat });
+  dirty.view().begin();
+  assert.equal(dirty.view().confirming, true);
+  assert.deepEqual(dirty.calls, []);
+
+  const explicit = mountArchive(workspace);
+  explicit.view().begin();
+  assert.equal(explicit.view().confirming, true);
+  assert.deepEqual(explicit.calls, []);
+});
+
+test("a clean worktree last chat still confirms and invokes only workspace archive", async () => {
+  const h = mountArchive({ ...workspace, worktree: true }, {
+    lastChat: { key: chat.ref.key, byWorkspace: new Map([[workspace.ref.key, chat.ref.key]]) },
+  });
+  h.view().begin();
+  assert.equal(h.view().confirming, true);
+  assert.deepEqual(h.calls, []);
+  h.view().confirm();
+  await setImmediate();
+  assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
+  assert.deepEqual(h.notifications, [["ok", "archiveDone"]]);
+});
+
+test("a last-chat confirmation is invalid if a sibling appears, even before the row rerenders", async () => {
+  const worktreeWorkspace = { ...workspace, worktree: true };
+  const members = new Map<string, string | null>([[workspace.ref.key, chat.ref.key]]);
+  const lastChat = { key: chat.ref.key, byWorkspace: members };
+  const h = mountArchive(worktreeWorkspace, { lastChat });
   h.view().begin();
   assert.equal(h.view().confirming, true);
   const staleConfirm = h.view().confirm;
@@ -109,7 +138,7 @@ test("a last-chat confirmation is invalid if a sibling appears, even before the 
   h.update({ target: chat, lastChat: undefined });
   assert.equal(h.view().confirming, false);
   members.set(workspace.ref.key, chat.ref.key);
-  h.update({ target: workspace, lastChat });
+  h.update({ target: worktreeWorkspace, lastChat });
   assert.equal(h.view().confirming, false, "membership changes discard the old dialog permanently");
   h.view().begin();
   staleConfirm();
@@ -120,8 +149,9 @@ test("a last-chat confirmation is invalid if a sibling appears, even before the 
 });
 
 test("a last-chat confirmation cannot archive the workspace on behalf of a replacement chat", () => {
+  const worktreeWorkspace = { ...workspace, worktree: true };
   const members = new Map([[workspace.ref.key, chat.ref.key]]);
-  const h = mountArchive(workspace, { lastChat: { key: chat.ref.key, byWorkspace: members } });
+  const h = mountArchive(worktreeWorkspace, { lastChat: { key: chat.ref.key, byWorkspace: members } });
   h.view().begin();
   const staleConfirm = h.view().confirm;
   const replacement = ref("agent", "replacement").key;

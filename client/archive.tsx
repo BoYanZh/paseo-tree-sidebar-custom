@@ -29,7 +29,18 @@ type ArchiveOptions = {
   lastChat?: { key: string; byWorkspace: Pick<KeyedStore<string | null>, "get"> };
 };
 
-/** Archive a leaf chat directly; require confirmation for branches and whole workspaces. */
+/** Archive leaf chats and clean non-worktree last-chat workspaces directly; confirm everything else. */
+export function shouldArchiveImmediately(
+  target: ArchiveTarget,
+  descendants: number,
+  isLastChat: boolean,
+): boolean {
+  if (descendants > 0) return false;
+  if (target.kind === "agent") return true;
+  return isLastChat && !target.worktree && !target.hasChanges;
+}
+
+/** Archive a leaf chat or clean non-worktree last-chat workspace directly; require confirmation otherwise. */
 export function useArchive(target: ArchiveTarget | null, { enabled, descendants, lastChat }: ArchiveOptions): ArchiveState {
   const paseo = usePaseo();
   const toast = useToast();
@@ -94,7 +105,7 @@ export function useArchive(target: ArchiveTarget | null, { enabled, descendants,
       if (targetKey === null || openConfirmation.current?.key === targetKey) return;
       const target = currentTarget(targetKey);
       if (!target) return;
-      if (target.kind === "agent" && latest.current.descendants === 0) {
+      if (shouldArchiveImmediately(target, latest.current.descendants, latest.current.lastChatKey !== undefined)) {
         run(targetKey);
       } else {
         const next = { key: targetKey };

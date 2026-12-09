@@ -199,15 +199,17 @@ export interface ArchivePartition<T> {
   readonly runningSkipped: readonly T[];
   readonly worktreeCount: number;
   readonly withChangesCount: number;
+  readonly withDescendantsCount: number;
 }
 
 export function partitionArchiveCandidates<
-  T extends { canArchive: boolean; worktree: boolean; hasChanges: boolean },
+  T extends { canArchive: boolean; worktree: boolean; hasChanges: boolean; descendants?: number },
 >(items: readonly T[]): ArchivePartition<T> {
   const archivable: T[] = [];
   const runningSkipped: T[] = [];
   let worktreeCount = 0;
   let withChangesCount = 0;
+  let withDescendantsCount = 0;
   for (const item of items) {
     if (!item.canArchive) {
       runningSkipped.push(item);
@@ -216,6 +218,18 @@ export function partitionArchiveCandidates<
     archivable.push(item);
     if (item.worktree) worktreeCount += 1;
     if (item.hasChanges) withChangesCount += 1;
+    if ((item.descendants ?? 0) > 0) withDescendantsCount += 1;
   }
-  return { archivable, runningSkipped, worktreeCount, withChangesCount };
+  return { archivable, runningSkipped, worktreeCount, withChangesCount, withDescendantsCount };
+}
+
+/** True when a batch archive only targets clean, non-worktree, childless items with nothing skipped. */
+export function shouldBatchArchiveImmediately<T>(partition: ArchivePartition<T>): boolean {
+  return (
+    partition.archivable.length > 0 &&
+    partition.runningSkipped.length === 0 &&
+    partition.worktreeCount === 0 &&
+    partition.withChangesCount === 0 &&
+    partition.withDescendantsCount === 0
+  );
 }

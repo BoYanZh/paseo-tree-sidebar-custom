@@ -16,6 +16,7 @@ import {
   formatBatchReferences,
   partitionArchiveCandidates,
   resolveBatchPinTarget,
+  shouldBatchArchiveImmediately,
 } from "../../shared/sidebar-selection";
 import type { ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
@@ -30,6 +31,7 @@ export interface SelectedRowDescriptor {
   readonly canArchive: boolean;
   readonly worktree: boolean;
   readonly hasChanges: boolean;
+  readonly descendants?: number;
   readonly archiveTarget: ArchiveTarget | null;
   readonly activeTurn: boolean;
   readonly copyRefId: string;
@@ -40,6 +42,51 @@ export interface BatchItemResult {
   readonly label: string;
   readonly status: "ok" | "error" | "skipped";
   readonly error?: string;
+}
+
+export interface BatchArchiveInitialState {
+  readonly items: readonly SelectedRowDescriptor[];
+  readonly results: BatchItemResult[];
+}
+
+async function executeBatchArchive(
+  paseo: ReturnType<typeof usePaseo>,
+  targets: readonly SelectedRowDescriptor[],
+  labels: { missingTarget: string; archiveFailed: string },
+): Promise<{ results: BatchItemResult[]; succeededKeys: string[]; hasErrors: boolean }> {
+  const results: BatchItemResult[] = [];
+  const succeededKeys: string[] = [];
+
+  for (const item of targets) {
+    const target = item.archiveTarget;
+    if (!target) {
+      results.push({ key: item.key, label: item.label, status: "skipped", error: labels.missingTarget });
+      continue;
+    }
+    try {
+      if (target.kind === "workspace") {
+        const res = await paseo.workspaces.ref(target.ref).archive();
+        if (res.error) throw new Error(res.error);
+      } else {
+        await paseo.agents.ref(target.ref).archive();
+      }
+      succeededKeys.push(item.key);
+      results.push({ key: item.key, label: item.label, status: "ok" });
+    } catch (error) {
+      results.push({
+        key: item.key,
+        label: item.label,
+        status: "error",
+        error: error instanceof Error ? error.message : labels.archiveFailed,
+      });
+    }
+  }
+
+  return {
+    results,
+    succeededKeys,
+    hasErrors: results.some((r) => r.status === "error"),
+  };
 }
 
 function uniqueWorkspaceItems(
@@ -96,6 +143,7 @@ async function runWithConcurrency<T, R>(
 export interface BatchController {
   readonly busy: boolean;
   readonly archiveOpen: boolean;
+  readonly archiveInitialState: BatchArchiveInitialState | null;
   readonly broadcastOpen: boolean;
   readonly workspaceItems: readonly SelectedRowDescriptor[];
   /** Selected workspaces whose host has a title plugin to answer AI rename. */
@@ -103,7 +151,7 @@ export interface BatchController {
   /** Selected chats or empty workspaces that can be added to or removed from Shortcuts. */
   readonly pinItems: readonly SelectedRowDescriptor[];
   readonly pinTarget: boolean;
-  openArchive(): void;
+  openArchive(): boolean;
   closeArchive(): void;
   openBroadcast(): void;
   closeBroadcast(): void;
@@ -119,13 +167,14 @@ export function useBatchController(options: {
   clearSelection(): void;
   removeKeys(keys: readonly string[]): void;
 }): BatchController {
-  const { selectedItems, clearSelection, setTopPinned } = options;
+  const { selectedItems, clearSelection, setTopPinned, removeKeys } = options;
   const paseo = usePaseo();
   const toast = useToast();
   const { t: te } = useTranslation(extText);
   const { t: ts } = useTranslation(sidebarText);
   const [busy, setBusy] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveInitialState, setArchiveInitialState] = useState<BatchArchiveInitialState | null>(null);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
 
   const workspaceItems = useMemo(() => uniqueWorkspaceItems(selectedItems), [selectedItems]);
@@ -213,9 +262,32 @@ export function useBatchController(options: {
       .catch(() => toast.error(te("copyFailed")));
   }, [selectedItems, toast, te]);
 
-  const openArchive = useCallback(() => {
-    if (selectedItems.length > 0) setArchiveOpen(true);
-  }, [selectedItems.length]);
+  const openArchive = useCallback((): boolean => {
+    if (busy || selectedItems.length === 0) return false;
+    const partition = partitionArchiveCandidates(selectedItems);
+    if (shouldBatchArchiveImmediately(partition)) {
+      const targets = partition.archivable;
+      setBusy(true);
+      void executeBatchArchive(paseo, targets, {
+        missingTarget: te("batchMissingTarget"),
+        archiveFailed: ts("archiveFailed"),
+      })
+        .then(({ results, succeededKeys, hasErrors }) => {
+          if (succeededKeys.length > 0) removeKeys?.(succeededKeys);
+          if (!hasErrors) {
+            toast.show(te("batchArchiveDone", { n: succeededKeys.length }));
+          } else {
+            setArchiveInitialState({ items: targets, results });
+            setArchiveOpen(true);
+          }
+        })
+        .finally(() => setBusy(false));
+      return false;
+    }
+    setArchiveInitialState(null);
+    setArchiveOpen(true);
+    return true;
+  }, [busy, selectedItems, paseo, te, ts, removeKeys, toast]);
 
   const openBroadcast = useCallback(() => {
     if (selectedItems.length > 0) setBroadcastOpen(true);
@@ -301,13 +373,17 @@ export function useBatchController(options: {
   return {
     busy,
     archiveOpen,
+    archiveInitialState,
     broadcastOpen,
     workspaceItems,
     retitleItems,
     pinItems,
     pinTarget,
     openArchive,
-    closeArchive: useCallback(() => setArchiveOpen(false), []),
+    closeArchive: useCallback(() => {
+      setArchiveOpen(false);
+      setArchiveInitialState(null);
+    }, []),
     openBroadcast,
     closeBroadcast: useCallback(() => setBroadcastOpen(false), []),
     runPin,
@@ -474,12 +550,14 @@ function BarActionButton({
 export function BatchArchiveModal({
   open,
   items,
+  initialState,
   onClose,
   onArchivedKeys,
   p,
 }: {
   open: boolean;
   items: readonly SelectedRowDescriptor[];
+  initialState?: BatchArchiveInitialState | null;
   onClose(): void;
   onArchivedKeys(keys: readonly string[]): void;
   p: Palette;
@@ -494,11 +572,11 @@ export function BatchArchiveModal({
 
   useEffect(() => {
     if (open) {
-      setSnapshotItems(items);
-      setResults(null);
+      setSnapshotItems(initialState ? initialState.items : items);
+      setResults(initialState ? initialState.results : null);
       setRunning(false);
     }
-  }, [open]);
+  }, [open, initialState]);
 
   const partition = useMemo(() => partitionArchiveCandidates(snapshotItems), [snapshotItems]);
 
@@ -506,41 +584,21 @@ export function BatchArchiveModal({
     async (targets: readonly SelectedRowDescriptor[]) => {
       if (running || targets.length === 0) return;
       setRunning(true);
-      const nextResults: BatchItemResult[] = [];
-      const succeededKeys: string[] = [];
-
-      for (const item of targets) {
-        const target = item.archiveTarget;
-        if (!target) {
-          nextResults.push({ key: item.key, label: item.label, status: "skipped", error: te("batchMissingTarget") });
-          continue;
-        }
-        try {
-          if (target.kind === "workspace") {
-            const res = await paseo.workspaces.ref(target.ref).archive();
-            if (res.error) throw new Error(res.error);
-          } else {
-            await paseo.agents.ref(target.ref).archive();
-          }
-          succeededKeys.push(item.key);
-          nextResults.push({ key: item.key, label: item.label, status: "ok" });
-        } catch (error) {
-          nextResults.push({
-            key: item.key,
-            label: item.label,
-            status: "error",
-            error: error instanceof Error ? error.message : ts("archiveFailed"),
-          });
-        }
-      }
+      const { results: nextResults, succeededKeys, hasErrors } = await executeBatchArchive(
+        paseo,
+        targets,
+        {
+          missingTarget: te("batchMissingTarget"),
+          archiveFailed: ts("archiveFailed"),
+        },
+      );
 
       if (succeededKeys.length > 0) {
         onArchivedKeys(succeededKeys);
       }
 
-      const failed = nextResults.filter((r) => r.status === "error");
       setRunning(false);
-      if (failed.length === 0) {
+      if (!hasErrors) {
         toast.show(te("batchArchiveDone", { n: succeededKeys.length }));
         onClose();
       } else {

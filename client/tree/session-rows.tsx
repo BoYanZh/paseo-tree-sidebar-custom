@@ -233,6 +233,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       canArchive: canArchiveBatch,
       worktree: ws.kind === "worktree",
       hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
+      descendants: totalChildren,
       archiveTarget: batchTarget,
       activeTurn: rootAgent ? (root?.activeTurn ?? false) : ws.indicator === "running",
       copyRefId: rootAgent ? rootAgent.id : reference.id,
@@ -249,6 +250,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     label,
     rootAgent,
     canArchiveBatch,
+    totalChildren,
     batchTarget,
     root?.activeTurn,
   ]);
@@ -658,6 +660,7 @@ export const AgentRow = memo(function AgentRow({
       canArchive: canArchiveChat,
       worktree: isOwnWorktree,
       hasChanges: ownHasChanges,
+      descendants: totalChildren,
       archiveTarget: chatTarget,
       activeTurn: isAgentTurnActive(agent.status),
       copyRefId: reference.id,
@@ -674,6 +677,7 @@ export const AgentRow = memo(function AgentRow({
     canArchiveChat,
     isOwnWorktree,
     ownHasChanges,
+    totalChildren,
     chatTarget,
   ]);
   useEffect(() => () => setRowDescriptor(node.key, null), [setRowDescriptor, node.key]);

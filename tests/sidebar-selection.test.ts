@@ -8,6 +8,7 @@ import {
   flattenVisibleRowKeys,
   formatBatchReferences,
   partitionArchiveCandidates,
+  shouldBatchArchiveImmediately,
   pruneSelection,
   resolveBatchPinTarget,
   toggleRowSelection,
@@ -155,9 +156,9 @@ describe("visible flattening and batch helpers", () => {
 
   test("partitionArchiveCandidates separates running sessions and counts risks", () => {
     const result = partitionArchiveCandidates([
-      { id: "1", canArchive: true, worktree: true, hasChanges: true },
-      { id: "2", canArchive: false, worktree: true, hasChanges: true },
-      { id: "3", canArchive: true, worktree: false, hasChanges: false },
+      { id: "1", canArchive: true, worktree: true, hasChanges: true, descendants: 2 },
+      { id: "2", canArchive: false, worktree: true, hasChanges: true, descendants: 1 },
+      { id: "3", canArchive: true, worktree: false, hasChanges: false, descendants: 0 },
     ]);
     assert.deepEqual(
       result.archivable.map((x) => x.id),
@@ -169,5 +170,36 @@ describe("visible flattening and batch helpers", () => {
     );
     assert.equal(result.worktreeCount, 1);
     assert.equal(result.withChangesCount, 1);
+    assert.equal(result.withDescendantsCount, 1);
+    assert.equal(shouldBatchArchiveImmediately(result), false);
+  });
+
+  test("shouldBatchArchiveImmediately allows only clean, non-worktree, childless items with nothing skipped", () => {
+    const clean = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 0 },
+      { id: "2", canArchive: true, worktree: false, hasChanges: false },
+    ]);
+    assert.equal(shouldBatchArchiveImmediately(clean), true);
+
+    const withWorktree = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: true, hasChanges: false, descendants: 0 },
+    ]);
+    assert.equal(shouldBatchArchiveImmediately(withWorktree), false);
+
+    const withChanges = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: false, hasChanges: true, descendants: 0 },
+    ]);
+    assert.equal(shouldBatchArchiveImmediately(withChanges), false);
+
+    const withDescendants = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 1 },
+    ]);
+    assert.equal(shouldBatchArchiveImmediately(withDescendants), false);
+
+    const withSkipped = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 0 },
+      { id: "2", canArchive: false, worktree: false, hasChanges: false, descendants: 0 },
+    ]);
+    assert.equal(shouldBatchArchiveImmediately(withSkipped), false);
   });
 });
