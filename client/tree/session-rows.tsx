@@ -6,7 +6,7 @@ import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { worktreeKey, type WorktreeInfo } from "../../shared/project-rpc";
 import { type Lane, type TreeNode } from "../../shared/tree";
 import { shownBranches } from "../../shared/sidebar-perf";
-import { worktreeBadge, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
+import { worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { CrossHostBadge, HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
@@ -115,6 +115,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     project: w.projectDisplayName,
     labels: ctx.settings.rowDisplay.labels ? w.labels : EMPTY_LABELS,
     directory: w.directory,
+    hostId: w.hostId,
     indicator: w.indicator,
     activityAt: node.agentKey === null && ctx.settings.rowDisplay.trailing === "activity" ? emptyWorkspaceActivityAt(w) : null,
     kind: w.kind,
@@ -278,6 +279,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     />
   );
   const badge = worktreeBadge(worktree);
+  const barColorKey = worktreeBarColorKey(worktree, ws);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
   const showFullBadge = badgeMode === "full" && showBadge;
@@ -512,7 +514,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         );
         return (
           <>
-            {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
+            {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
             {/* The harness's logo always: the capsule folds and opens the row. */}
             {rootAgent && root?.provider ? (
                   <ProviderMark provider={root.provider} p={ctx.p} />
@@ -593,8 +595,9 @@ export const AgentRow = memo(function AgentRow({
   const agentWorkspaceFacts = useWorkspace(agentWsRef ?? "", (w) => ({
     title: w.title,
     directory: w.directory,
+    hostId: w.hostId,
     label: archiveWorkspaceFacts ? w.title ?? w.name : null,
-    kind: archiveWorkspaceFacts ? w.kind : null,
+    kind: w.kind,
     indicator: archiveWorkspaceFacts ? w.indicator : null,
     branch: w.branch,
     project: w.projectDisplayName,
@@ -680,6 +683,7 @@ export const AgentRow = memo(function AgentRow({
   const crossHost = !!parentHostId && parentHostId !== reference.hostId;
   const outsideHostFilter = settings.grouping === "status" && !ctx.includesHost(reference.hostId);
   const badge = worktreeBadge(worktree);
+  const barColorKey = worktreeBarColorKey(worktree, agentWorkspaceFacts, agent.cwd);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
   const showFullBadge = badgeMode === "full" && showBadge;
@@ -906,7 +910,7 @@ export const AgentRow = memo(function AgentRow({
         );
         return (
           <>
-            {badgeMode !== "hidden" && !active && worktree && badge?.tone === "linked" ? <WorktreeBar info={worktree} lane={lane} p={p} /> : null}
+            {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
             <ProviderMark provider={agent.provider} p={ctx.p} />
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}

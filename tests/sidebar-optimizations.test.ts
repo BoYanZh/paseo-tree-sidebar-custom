@@ -29,6 +29,7 @@ import {
 } from "../shared/sidebar-perf.ts";
 import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, HOVER_ACTIONS } from "../shared/sidebar-settings.ts";
 import { EMPTY_KEYED_STORE } from "../client/keyed-store.ts";
+import { worktreeBarColorKey } from "../client/look.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
 import { clearWorktreeCache, getWorktreeInfo } from "../server/core/worktree.ts";
@@ -247,6 +248,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     const wsSnap = {
       title: "Workspace title",
       name: "Shared workspace",
+      hostId: "h1",
       directory: "/repo-wt-1",
       kind: "worktree",
       indicator: "idle",
@@ -317,6 +319,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         },
         "../look": {
           worktreeBadge: (info: Any) => (info ? { label: info.branch, folder: "wt-1", detached: false, tone: "linked" } : null),
+          worktreeBarColorKey,
           worktreeColor: () => "c1",
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
@@ -859,6 +862,19 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(findAll(badge, el => el.props.name === "GitFork").length, 1);
         assert.equal(textOf(findAll(badge, el => el.props.accessibilityLabel === "runningSubtasks:2")[0]), "2");
         assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
+      }
+    });
+
+    await t.test("workspace and chat rows show a worktree bar without Git RPC data", () => {
+      const remoteCtx = { ...ctx, retitleAvailable: () => false, worktrees: storeOf([]), settings: { ...settings, worktreeBadgeMode: "full" } };
+      const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: remoteCtx };
+      const workspace = { kind: "workspace", key: wsKey, agentKey: null, children: [] };
+      const results = [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })];
+      for (const result of results) {
+        const row = findAll(result, (el) => el.type === "Row")[0]!;
+        const bars = findAll(row.props.children(false), (el) => el.type === "WorktreeBar");
+        assert.equal(bars.length, 1);
+        assert.equal(bars[0].props.colorKey, worktreeKey(wsSnap.hostId, wsSnap.directory));
       }
     });
 

@@ -1,8 +1,8 @@
 // The sidebar's worktree badge decision (worktreeBadge) and per-worktree color (worktreeColor).
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { isDark, palette, worktreeBadge, worktreeColor, type Palette } from "../client/look.ts";
-import { checkoutKey, type WorktreeInfo } from "../shared/project-rpc.ts";
+import { isDark, palette, worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette } from "../client/look.ts";
+import { checkoutKey, worktreeKey, type WorktreeInfo } from "../shared/project-rpc.ts";
 
 type GitInfo = Extract<WorktreeInfo, { kind: "git" }>;
 
@@ -22,6 +22,27 @@ function info(overrides: Partial<GitInfo> = {}): GitInfo {
 
 const linked = (overrides: Partial<GitInfo> = {}) =>
   info({ worktreePath: "/repos/app-feature", isMain: false, branch: "feature/x", ...overrides });
+
+describe("worktreeBarColorKey", () => {
+  const workspace = { kind: "worktree", hostId: "devbox", directory: "/repos/app-feature" } as const;
+
+  test("uses a host-scoped workspace directory when Git details are unavailable", () => {
+    const key = worktreeKey(workspace.hostId, workspace.directory);
+    assert.equal(worktreeBarColorKey(null, workspace), key);
+    assert.equal(worktreeBarColorKey(null, workspace, workspace.directory), key);
+    assert.notEqual(worktreeBarColorKey(null, { ...workspace, hostId: "another-host" }), key);
+  });
+
+  test("requires a linked workspace and a matching agent directory for the fallback", () => {
+    assert.equal(worktreeBarColorKey(null, { ...workspace, kind: "local_checkout" }), null);
+    assert.equal(worktreeBarColorKey(null, workspace, "/repos/another-checkout"), null);
+  });
+
+  test("keeps authoritative Git results and existing local colors", () => {
+    assert.equal(worktreeBarColorKey(info(), workspace), null);
+    assert.equal(worktreeBarColorKey(linked(), workspace), "/repos/app-feature");
+  });
+});
 
 describe("worktreeBadge", () => {
   test("nothing outside git, and nothing before the lookup answers", () => {

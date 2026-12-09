@@ -1,5 +1,6 @@
+import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
-import type { WorktreeInfo } from "../shared/project-rpc";
+import { worktreeKey, type WorktreeInfo } from "../shared/project-rpc";
 import type { SelectionStyle } from "../shared/sidebar-settings";
 
 // Geometry and colors taken from Paseo's own sidebar (packages/app, sidebar-workspace-list,
@@ -111,7 +112,20 @@ const WORKTREE = {
   light: ["#3b6fd4", "#8c4fd0", "#a8741a", "#1b8f7e", "#d03a5b", "#4f8a1c", "#cc5a14", "#1c82b0"],
 } as const;
 
-/** The same worktree always gets the same color: a hash of its path picks from the palette. */
+/** Workspace snapshots can identify linked checkouts even when their daemon cannot be queried here. */
+export function worktreeBarColorKey(
+  info: Extract<WorktreeInfo, { kind: "git" }> | null,
+  workspace: Pick<PluginWorkspaceSnapshot, "kind" | "hostId" | "directory"> | null | undefined,
+  cwd = workspace?.directory,
+): string | null {
+  if (info) return info.isMain ? null : info.worktreePath;
+  if (workspace?.kind === "worktree" && cwd && cwd === workspace.directory) {
+    return worktreeKey(workspace.hostId, workspace.directory);
+  }
+  return null;
+}
+
+/** The same worktree always gets the same color: hash its key into the palette. */
 export function worktreeColor(p: Palette, worktreePath: string): string {
   let h = 2166136261;
   for (let i = 0; i < worktreePath.length; i++) h = Math.imul(h ^ worktreePath.charCodeAt(i), 16777619);

@@ -236,7 +236,7 @@ export function WorktreeMark({ info, spec, p }: { info: GitWorktree; spec: Workt
  * Where the row drawn above or below is in the same checkout, the bar reaches the row's edge (and
  * across the gap below), so a run of rows reads as one unbroken line instead of dashes.
  */
-export function WorktreeBar({ info, lane, p }: { info: GitWorktree; lane: { joinAbove: boolean; joinBelow: boolean } | null; p: Palette }) {
+export function WorktreeBar({ colorKey, lane, p }: { colorKey: string; lane: { joinAbove: boolean; joinBelow: boolean } | null; p: Palette }) {
   const up = lane?.joinAbove ?? false;
   const down = lane?.joinBelow ?? false;
   return (
@@ -252,7 +252,7 @@ export function WorktreeBar({ info, lane, p }: { info: GitWorktree; lane: { join
         borderTopRightRadius: up ? 0 : 2,
         borderBottomLeftRadius: down ? 0 : 2,
         borderBottomRightRadius: down ? 0 : 2,
-        backgroundColor: worktreeColor(p, info.worktreePath),
+        backgroundColor: worktreeColor(p, colorKey),
         opacity: 0.8,
       }}
     />
