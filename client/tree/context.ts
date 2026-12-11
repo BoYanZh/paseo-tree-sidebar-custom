@@ -167,7 +167,7 @@ export interface Ctx {
   /** Groups closed by default (a project's idle workspaces); the choice is saved like the rest. */
   isGroupOpen(key: string): boolean;
   toggleGroup(key: string): void;
-  /** Pinned within its level: first among its siblings (see `hoistLevelPins`). */
+  /** First among siblings (`hoistLevelPins`); stays visible under a folded parent in Project grouping. */
   isLevelPinned(nodeKey: string): boolean;
   toggleLevelPin(nodeKey: string): void;
   /** Pinned to the pinned section: an agent ref key (saved in the sidebar state, #36). */

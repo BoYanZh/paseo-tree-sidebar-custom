@@ -41,6 +41,7 @@ export const Node = memo(function Node({
     open,
     ctx.activePath,
     ctx.settings.keepActiveVisibleWhenCollapsed,
+    ctx.settings.grouping === "project" ? ctx.isLevelPinned : undefined,
   );
   const lane = useKeyed(ctx.lanes, node.key) ?? null;
   const here = node.kind === "workspace" ? node.key : (ctx.agentWorkspace.get(node.key) ?? place);

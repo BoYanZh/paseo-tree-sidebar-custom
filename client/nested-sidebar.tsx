@@ -33,7 +33,7 @@ import {
   type TreeNode,
 } from "../shared/tree";
 import { computeGeometry, isHostSectionExpanded, toggleHostSection } from "../shared/sidebar-settings";
-import { computeActivePath, latestActivityDay, parseTimestampMs, projectSessionRows, sortSessionTreeByActivity, sortTreeNodesByMode } from "../shared/sidebar-logic";
+import { computeActivePath, latestActivityDay, parseTimestampMs, projectSessionRows, sortSessionTreeByActivity, sortTreeNodesByMode, visibleChildrenForNode } from "../shared/sidebar-logic";
 import { effectiveChatActivityAt } from "../shared/activity-freeze";
 import { resolveActiveSessionTarget } from "../shared/active-session-freeze";
 import {
@@ -1059,10 +1059,13 @@ export function NestedSidebar(
     const all = new Map<string, Lane>();
     for (const { roots } of visibleRootBlocks) {
       collectCollapsed(roots);
-      for (const [key, lane] of checkoutLanes(roots, collapsedNodes, rowWorktree)) all.set(key, lane);
+      const visibleChildren = (node: TreeNode, open: boolean) => visibleChildrenForNode(
+        node, open, activePath, settings.keepActiveVisibleWhenCollapsed, projectSections ? isLevelPinned : undefined,
+      );
+      for (const [key, lane] of checkoutLanes(roots, collapsedNodes, rowWorktree, visibleChildren)) all.set(key, lane);
     }
     return all;
-  }, [visibleRootBlocks, collapse.isNodeOpen, rowWorktree]);
+  }, [visibleRootBlocks, collapse.isNodeOpen, rowWorktree, activePath, settings.keepActiveVisibleWhenCollapsed, projectSections, isLevelPinned]);
   const sharedLanes = useRef<ReadonlyMap<string, Lane>>(new Map());
   sharedLanes.current = shareUnchanged(sharedLanes.current, lanes, sameLane);
   const lanesStore = useKeyedStore(sharedLanes.current);
@@ -1091,8 +1094,8 @@ export function NestedSidebar(
   const [descriptorTick, setDescriptorTick] = useState(0);
 
   const visibleRowKeys = useMemo(
-    () => flattenVisibleRowKeys(visibleRootBlocks, () => true, collapse.isNodeOpen, activePath, settings.keepActiveVisibleWhenCollapsed),
-    [visibleRootBlocks, collapse.isNodeOpen, activePath, settings.keepActiveVisibleWhenCollapsed],
+    () => flattenVisibleRowKeys(visibleRootBlocks, () => true, collapse.isNodeOpen, activePath, settings.keepActiveVisibleWhenCollapsed, projectSections ? isLevelPinned : undefined),
+    [visibleRootBlocks, collapse.isNodeOpen, activePath, settings.keepActiveVisibleWhenCollapsed, projectSections, isLevelPinned],
   );
   const visibleRowKeysRef = useRef(visibleRowKeys);
   visibleRowKeysRef.current = visibleRowKeys;

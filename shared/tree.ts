@@ -236,8 +236,8 @@ export interface Lane {
 }
 
 /**
- * Walks a project's rows in the order they are drawn (children under their parent, nothing under a
- * collapsed row) and tells each row how its checkout relates to the rows drawn right above and below
+ * Walks a project's rows in the order they are drawn, with optional visibility overrides for
+ * collapsed rows, and tells each row how its checkout relates to the rows drawn above and below
  * it. Consecutive rows in one checkout form a run: one bar from top to bottom, the badge on its first
  * row. Runs only follow what is on screen, so a row after a parent's last child continues that child.
  */
@@ -245,12 +245,14 @@ export function checkoutLanes(
   roots: readonly TreeNode[],
   collapsed: ReadonlySet<string>,
   checkout: (key: string) => string | null,
+  visibleChildren?: (node: TreeNode, open: boolean) => readonly TreeNode[],
 ): Map<string, Lane> {
   const order: string[] = [];
   const walk = (nodes: readonly TreeNode[]) => {
     for (const node of nodes) {
       order.push(node.key);
-      if (!collapsed.has(node.key)) walk(node.children);
+      const open = !collapsed.has(node.key);
+      walk(visibleChildren ? visibleChildren(node, open) : open ? node.children : []);
     }
   };
   walk(roots);

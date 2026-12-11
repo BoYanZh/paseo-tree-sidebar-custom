@@ -141,18 +141,21 @@ export function projectSessionRows(
 
 /**
  * When a node is open, all its children show.
- * When collapsed, only child subtrees on the active path show (if keepActiveVisible is enabled).
+ * When collapsed, keep level-pinned children (when supplied by Project grouping) and child
+ * subtrees on the active path (if keepActiveVisible is enabled), in their existing order.
  */
 export function visibleChildrenForNode(
   node: TreeNode,
   isOpen: boolean,
   activePath: ActivePath,
   keepActiveVisible: boolean,
+  isLevelPinned?: (key: string) => boolean,
 ): readonly TreeNode[] {
   if (isOpen) return node.children;
-  if (!keepActiveVisible || !activePath.ancestorNodes.has(node.key)) return [];
+  const keepActive = keepActiveVisible && activePath.ancestorNodes.has(node.key);
+  if (!keepActive && !isLevelPinned) return [];
   return node.children.filter(
-    (child) => child.key === activePath.activeNodeKey || activePath.ancestorNodes.has(child.key),
+    (child) => isLevelPinned?.(child.key) || (keepActive && (child.key === activePath.activeNodeKey || activePath.ancestorNodes.has(child.key))),
   );
 }
 

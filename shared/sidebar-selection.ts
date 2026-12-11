@@ -35,6 +35,7 @@ export function flattenVisibleRowKeys(
   isNodeOpen: (nodeKey: string, hasChildren: boolean) => boolean,
   activePath: ActivePath,
   keepActiveVisible: boolean,
+  isLevelPinned?: (key: string) => boolean,
 ): string[] {
   const keys: string[] = [];
   const visit = (nodes: readonly TreeNode[]) => {
@@ -43,7 +44,7 @@ export function flattenVisibleRowKeys(
       const hasChildren = node.children.length > 0;
       if (!hasChildren) continue;
       const open = isNodeOpen(node.key, true);
-      const children = visibleChildrenForNode(node, open, activePath, keepActiveVisible);
+      const children = visibleChildrenForNode(node, open, activePath, keepActiveVisible, isLevelPinned);
       visit(children);
     }
   };
