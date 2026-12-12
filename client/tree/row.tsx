@@ -1,5 +1,5 @@
 // The building blocks of a tree row: the row frame, drag handle, connectors, capsule, hover buttons and pin marks.
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { useReveal } from "./reveal";
 import { RowCard, useRowCard } from "./hover-card";
@@ -8,6 +8,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { type TreeNode } from "../../shared/tree";
 import { HOVER_ACTIONS, type HoverAction } from "../../shared/sidebar-settings";
 import { hoverButtonWidth, selectionColors } from "../look";
+import { pointerHoverState } from "../web";
 import { useKeyed } from "../keyed-store";
 import { runningSubtasks } from "../../shared/sidebar-perf";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
@@ -193,8 +194,7 @@ export function Row({
   ctx: Ctx;
   children: (hovered: boolean) => ReactNode;
 }) {
-  // pointerenter/leave ignore moves between the row and the controls inside it, so the row
-  // stays hovered while the pointer is on its archive button or chevron and back again.
+  // Keep hover on the whole row, including its archive button and chevron.
   const [hovered, setHovered] = useState(false);
   const { p, g, settings } = ctx;
   const sel = selectionColors(p, settings.selectionStyle);
@@ -212,6 +212,18 @@ export function Row({
   const showBorder = selected || flashing || (active && sel.borderColor !== "transparent");
   const opacity = useReveal();
   const details = useRowCard(card !== undefined && !ctx.compact && (cardAlways || settings.rowLayout !== "single"));
+  const syncHover = useCallback(() => {
+    const current = pointerHoverState(details.ref.current);
+    if (current !== null) setHovered(current);
+  }, [details.ref]);
+  // Archiving/reordering can put a different row beneath a stationary pointer without React
+  // delivering pointerenter. Restore the buttons after commits/layout, without opening a card.
+  useLayoutEffect(syncHover);
+  const enterHover = (event?: { nativeEvent?: { pointerType?: string } }) => {
+    if (event?.nativeEvent?.pointerType === "touch" || hovered) return;
+    setHovered(true);
+    details.open();
+  };
   return (
     <ContextMenuArea onContextMenu={onContextMenu}>
     <Animated.View style={{ opacity }}>
@@ -225,10 +237,11 @@ export function Row({
       // Desktop rows use right-click & hover buttons; compact layouts open the unified menu on long-press.
       onLongPress={onLongPress && ctx.compact ? onLongPress : undefined}
       onPressIn={details.close}
-      onPointerEnter={() => {
-        setHovered(true);
-        details.open();
-      }}
+      onLayout={syncHover}
+      onPointerEnter={enterHover}
+      // Recover a missed enter without leaving the row. enterHover is idempotent so
+      // crossing nested controls doesn't restart the card timer.
+      onPointerMove={enterHover}
       onPointerLeave={() => {
         setHovered(false);
         details.close();
