@@ -219,6 +219,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     const workspaceRenames: Array<{ ref: Any; current: string | null }> = [];
     let capturedEffects: Array<() => void> = [];
     let archivePending = false;
+    let explicitWorkspaceConfirming = false;
+    const archiveCalls: Any[] = [];
     let detachPending = false;
     const detachCalls: Any[] = [];
     const childChatCalls: Any[] = [];
@@ -278,7 +280,11 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../archive": {
           ArchiveModal: "ArchiveModal",
           WorkspaceArchiveModal: "WorkspaceArchiveModal",
-          useArchive: (target: Any, options: Any) => ({ confirming: false, pending: archivePending, target, options, begin() {}, cancel() {}, confirm() {} }),
+          useArchive: (target: Any, options: Any) => ({
+            confirming: explicitWorkspaceConfirming && target?.kind === "workspace" && !options.lastChat,
+            pending: archivePending, target, options,
+            begin: () => archiveCalls.push({ target, options }), cancel() {}, confirm() {},
+          }),
         },
         "../detach": {
           DetachModal: "DetachModal",
@@ -619,6 +625,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       } });
       findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
       assert.equal(menus.at(-1)!.items.some((i: Any) => i.id === "rename-workspace"), false);
+      assert.equal(menus.at(-1)!.items.some((i: Any) => i.id === "archive-workspace"), false);
     });
 
     await t.test("a running sibling blocks workspace archive but not chat archive", () => {
@@ -637,17 +644,26 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       }
     });
 
-    await t.test("an empty row has just the workspace action, and a secondary chat has just the chat action", () => {
+    await t.test("an empty row has one workspace action; secondary chats also offer explicit workspace archive", () => {
       const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false } };
       const workspace = { kind: "workspace", key: wsKey, agentKey: null, children: [] };
       for (const [result, label] of [
         [WorkspaceRow({ ...props, node: workspace }), "archiveWorkspace"],
         [AgentRow({ ...props, node: { ...node, ownsWorkspace: false }, away: wsKey }), "archiveChat"],
+        [AgentRow({ ...props, node: { ...node, ownsWorkspace: false }, away: null }), "archiveChat"],
       ]) {
         findAll(result, (el) => el.type === "Row")[0]!.props.onLongPress();
         const { items } = menus.at(-1)!;
         assert.equal(items.find((i: Any) => i.id === "archive").label, label);
-        assert.equal(items.some((i: Any) => i.id === "archive-workspace"), false);
+        const explicit = items.find((i: Any) => i.id === "archive-workspace");
+        assert.equal(!!explicit, label === "archiveChat");
+        if (explicit) {
+          assert.equal(explicit.label, "archiveWorkspace");
+          assert.equal(explicit.disabled, false);
+          explicit.onPress();
+          assert.equal(archiveCalls.at(-1).target.ref, ctx.workspaceRefs.get(wsKey));
+          assert.equal(archiveCalls.at(-1).options.lastChat, undefined, "explicit action always confirms");
+        }
       }
     });
 
@@ -668,7 +684,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         const action = items.find((i: Any) => i.id === "archive");
         assert.equal(action.label, "archiveChatAndWorkspace");
         assert.equal(action.disabled, false);
-        assert.equal(items.some((i: Any) => i.id === "archive-workspace"), false);
+        const explicit = items.find((i: Any) => i.id === "archive-workspace");
+        assert.ok(explicit && !explicit.disabled);
+        assert.notEqual(explicit.onPress, action.onPress, "explicit workspace archive has its own confirmation");
+        explicit.onPress();
+        assert.equal(archiveCalls.at(-1).target.ref, ctx.workspaceRefs.get(wsKey));
+        assert.equal(archiveCalls.at(-1).options.lastChat, undefined);
         const modal = findAll(result, (el) => el.type === "WorkspaceArchiveModal")[0]!;
         assert.equal(modal.props.state.target.ref.key, wsKey);
         assert.equal(modal.props.state.target.worktree, true);
@@ -678,6 +699,49 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(hover.props.items.find((i: Any) => i.id === "archive").onPress, action.onPress);
         assert.equal(descriptors.get(key)?.archiveTarget.kind, "agent", "batch archive stays chat-only");
       }
+    });
+
+    await t.test("explicit workspace archive displays its own confirmation even on the last chat", () => {
+      explicitWorkspaceConfirming = true;
+      try {
+        const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: {
+          ...ctx, retitleAvailable: () => false, soleArchiveChats: storeOf([[wsKey, agentKey]]),
+        } };
+        const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+        for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: null })]) {
+          findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+          const explicit = menus.at(-1)!.items.find((i: Any) => i.id === "archive-workspace");
+          assert.ok(explicit);
+          const modal = findAll(result, (el) => el.type === "WorkspaceArchiveModal").find((el) => el.props.state.confirming);
+          assert.ok(modal, "the explicit confirmation must not be hidden by the last-chat action");
+          assert.equal(modal.props.state.begin, explicit.onPress);
+          assert.equal(modal.props.title, wsSnap.title);
+          assert.equal(modal.props.target.worktree, true);
+          assert.equal(modal.props.target.hasChanges, true);
+          assert.equal(modal.props.state.options.lastChat, undefined);
+        }
+      } finally { explicitWorkspaceConfirming = false; }
+    });
+
+    await t.test("shared and remote chats target their workspace and honor its running indicator", () => {
+      const originalIndicator = wsSnap.indicator;
+      const remoteWs = { key: '["remote","workspace"]', id: "workspace", hostId: "remote" };
+      try {
+        for (const indicator of ["idle", "running"]) {
+          wsSnap.indicator = indicator;
+          const result = AgentRow({ node: { ...node, ownsWorkspace: false }, depth: 0, open: true, away: null, lane: null, runningBadge: null, ctx: {
+            ...ctx, agentWorkspace: new Map([[agentKey, remoteWs.key]]), workspaceRefs: new Map([[remoteWs.key, remoteWs]]),
+          } });
+          findAll(result, (el) => el.type === "Row")[0]!.props.onContextMenu(0, 0);
+          const explicit = menus.at(-1)!.items.find((i: Any) => i.id === "archive-workspace");
+          assert.ok(explicit);
+          assert.equal(explicit.disabled, indicator === "running");
+          const modal = findAll(result, (el) => el.type === "WorkspaceArchiveModal")[0]!;
+          assert.equal(modal.props.target.ref, remoteWs);
+          assert.equal(modal.props.state.options.enabled, indicator === "idle");
+          assert.equal(modal.props.target.hasChanges, true);
+        }
+      } finally { wsSnap.indicator = originalIndicator; }
     });
 
     await t.test("the last chat cannot archive a busy workspace through the row", () => {

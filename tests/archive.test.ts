@@ -110,6 +110,26 @@ test("a clean non-worktree last chat with children, uncommitted changes, or an e
   assert.deepEqual(explicit.calls, []);
 });
 
+test("explicit workspace archive always confirms, then calls only the workspace API", async () => {
+  const h = mountArchive(workspace);
+  h.view().begin();
+  assert.equal(h.view().confirming, true);
+  assert.deepEqual(h.calls, [], "a clean non-worktree workspace still needs explicit confirmation");
+  h.view().confirm();
+  await setImmediate();
+  assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
+  assert.deepEqual(h.notifications, [["ok", "archiveDone"]]);
+});
+
+test("an explicit workspace confirmation cannot archive after the workspace becomes busy", () => {
+  const h = mountArchive(workspace);
+  h.view().begin();
+  const confirm = h.view().confirm;
+  h.update({ enabled: false });
+  confirm();
+  assert.deepEqual(h.calls, []);
+});
+
 test("a clean worktree last chat still confirms and invokes only workspace archive", async () => {
   const h = mountArchive({ ...workspace, worktree: true }, {
     lastChat: { key: chat.ref.key, byWorkspace: new Map([[workspace.ref.key, chat.ref.key]]) },

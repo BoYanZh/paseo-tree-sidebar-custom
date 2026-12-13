@@ -187,7 +187,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const canArchive = workspaceFromPrimary ? canArchiveWorkspace && canArchiveBatch : canArchiveBatch;
   const lastChat = lastChatKey === undefined ? undefined : { key: lastChatKey, byWorkspace: ctx.soleArchiveChats };
   const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat });
-  const explicitWorkspaceTarget = rootAgent && !lastChat ? workspaceTarget : null;
+  // Every chat offers an explicit workspace action, even when the primary action already
+  // promotes its last chat. This separate action always confirms the workspace-wide scope.
+  const explicitWorkspaceTarget = rootAgent ? workspaceTarget : null;
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const rename = useCarrierRename(reference ?? null, rootAgent ?? null, ws?.title ?? null);
   const renameWorkspace = useWorkspaceRename(ws ? reference ?? null : null, ws?.title ?? null);
@@ -266,8 +268,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     <ArchiveModal state={archive} title={label} target={target} descendants={totalChildren} danger={false} p={p} confirmHidden={!canArchive} error={!canArchive && !archive.pending ? t("archiveBecameBlocked") : undefined} />
   ) : null;
   const shownWorkspaceTarget = workspaceFromPrimary ? workspaceTarget : explicitWorkspaceTarget;
+  const showPrimaryArchive = workspaceFromPrimary && !archiveWorkspace.confirming;
   const workspaceArchiveModal = shownWorkspaceTarget ? (
-    <WorkspaceArchiveModal state={workspaceFromPrimary ? archive : archiveWorkspace} title={ws.label} target={shownWorkspaceTarget} p={p} enabled={workspaceFromPrimary ? canArchive : canArchiveWorkspace} />
+    <WorkspaceArchiveModal state={showPrimaryArchive ? archive : archiveWorkspace} title={ws.label} target={shownWorkspaceTarget} p={p} enabled={showPrimaryArchive ? canArchive : canArchiveWorkspace} />
   ) : null;
   const canRetitle = ctx.retitleAvailable(reference.hostId);
   const triggerAiRetitle = () => runAiRetitle(paseo, reference, rootAgent?.id, toast, te);
@@ -592,20 +595,19 @@ export const AgentRow = memo(function AgentRow({
   const ownWorkspace = away && node.ownsWorkspace ? away : null;
   const soleChat = useKeyed(ctx.soleArchiveChats, agentWsKey ?? "");
   const lastChat = soleChat === node.key;
-  // An AgentRow can be the last chat without being the displayed workspace owner.
-  const archiveWorkspaceFacts = !!ownWorkspace || lastChat;
+  // Any chat can explicitly archive its workspace, not only the displayed workspace owner.
   const agentWorkspaceFacts = useWorkspace(agentWsRef ?? "", (w) => ({
     title: w.title,
     directory: w.directory,
     hostId: w.hostId,
-    label: archiveWorkspaceFacts ? w.title ?? w.name : null,
+    label: w.title ?? w.name,
     kind: w.kind,
-    indicator: archiveWorkspaceFacts ? w.indicator : null,
+    indicator: w.indicator,
     branch: w.branch,
     project: w.projectDisplayName,
     labels: ctx.settings.rowDisplay.labels ? w.labels : EMPTY_LABELS,
-    additions: archiveWorkspaceFacts ? w.diffStat?.additions ?? null : null,
-    deletions: archiveWorkspaceFacts ? w.diffStat?.deletions ?? null : null,
+    additions: w.diffStat?.additions ?? null,
+    deletions: w.diffStat?.deletions ?? null,
   }));
   const renameWorkspace = useWorkspaceRename(agentWorkspaceFacts ? agentWsRef : null, agentWorkspaceFacts?.title ?? null);
   const ownWs = ownWorkspace ? agentWorkspaceFacts : null;
@@ -615,7 +617,7 @@ export const AgentRow = memo(function AgentRow({
       : null;
   const isOwnWorktree = !!agentWsRef && ownWs?.kind === "worktree";
   const ownHasChanges = ownDiff !== null && ownDiff.additions + ownDiff.deletions > 0;
-  const hasArchiveWorkspace = !!agentWorkspaceFacts && archiveWorkspaceFacts;
+  const hasArchiveWorkspace = !!agentWorkspaceFacts;
   const archiveWorktree = agentWorkspaceFacts?.kind === "worktree";
   const archiveHasChanges = (agentWorkspaceFacts?.additions ?? 0) + (agentWorkspaceFacts?.deletions ?? 0) > 0;
   const workspaceTarget = useMemo(
@@ -634,7 +636,7 @@ export const AgentRow = memo(function AgentRow({
   const canArchive = lastChat ? canArchiveWorkspace : canArchiveChat;
   const lastChatArchive = lastChat ? { key: node.key, byWorkspace: ctx.soleArchiveChats } : undefined;
   const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat: lastChatArchive });
-  const explicitWorkspaceTarget = ownWorkspace && !lastChat ? workspaceTarget : null;
+  const explicitWorkspaceTarget = workspaceTarget;
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const detach = useDetach(reference ?? null, agent?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
   const newChild = useNewChildChat(reference && agent ? { parent: reference, workspace: agent.workspace, provider: agent.provider, model: agent.model } : null,
@@ -696,7 +698,7 @@ export const AgentRow = memo(function AgentRow({
     <ArchiveModal state={archive} title={agent.label} target={target} descendants={totalChildren} danger={false} p={p} confirmHidden={!canArchive} error={!canArchive && !archive.pending ? t("archiveBecameBlocked") : undefined} />
   ) : null;
   const workspaceArchiveModal = workspaceTarget ? (
-    <WorkspaceArchiveModal state={lastChat ? archive : archiveWorkspace} title={agentWorkspaceFacts?.label ?? agent.label} target={workspaceTarget} p={p} enabled={canArchiveWorkspace} />
+    <WorkspaceArchiveModal state={lastChat && !archiveWorkspace.confirming ? archive : archiveWorkspace} title={agentWorkspaceFacts?.label ?? agent.label} target={workspaceTarget} p={p} enabled={canArchiveWorkspace} />
   ) : null;
 
   const buildMenuItems = (): ContextMenuItem[] => {
