@@ -927,6 +927,20 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(textOf(findAll(badge, el => el.props.accessibilityLabel === "runningSubtasks:2")[0]), "2");
         assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
       }
+      const child = { kind: "agent" as const, key: "unseen-child", ownsWorkspace: false, children: [] };
+      const parent = { kind: "agent" as const, key: "folded-parent", ownsWorkspace: false, children: [child] };
+      const summaries = sidebarPerf.computeDescendantSummaries(
+        [{ projectKey: "project", roots: [parent] }],
+        new Map([[child.key, { bucket: "attention" as const, activeTurn: false }]]),
+      );
+      const capsuleCtx = { ...ctx, descendantSummary: summaries };
+      const folded = RowCapsule({ node: parent, open: false, running: null, ctx: capsuleCtx });
+      const expanded = RowCapsule({ node: parent, open: true, running: null, ctx: capsuleCtx });
+      assert.equal(findAll(folded, el => el.type === "Pressable").length, 1);
+      assert.equal(findAll(folded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1,
+        "folded parent shows one green unseen-result count");
+      assert.equal(findAll(expanded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success).length, 0,
+        "expanded child already shows its own status");
     });
 
     await t.test("workspace and chat rows show a worktree bar without Git RPC data", () => {

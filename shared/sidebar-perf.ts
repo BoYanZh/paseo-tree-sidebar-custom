@@ -44,6 +44,8 @@ export interface NodeDescendantSummary {
   readonly needsCount: number;
   /** Descendant agents whose last turn failed. */
   readonly failedCount: number;
+  /** Descendant agents with a finished result that has not been viewed. */
+  readonly attentionCount: number;
 }
 
 function urgentRank(bucket: SidebarBucket): number {
@@ -74,6 +76,7 @@ export function computeDescendantSummaries(
     let runningCount = 0;
     let needsCount = 0;
     let failedCount = 0;
+    let attentionCount = 0;
     let hasActiveDescendants = false;
     let hasPendingPermission = false;
     let bestRank = URGENT_BUCKETS.length;
@@ -85,6 +88,7 @@ export function computeDescendantSummaries(
       providerRunningCount += childSummary.providerRunningCount;
       needsCount += childSummary.needsCount;
       failedCount += childSummary.failedCount;
+      attentionCount += childSummary.attentionCount;
       if (childSummary.hasActiveDescendants) hasActiveDescendants = true;
       if (childSummary.hasPendingPermission) hasPendingPermission = true;
       const childBelowRank = urgentRank(childSummary.urgentBelow);
@@ -97,6 +101,7 @@ export function computeDescendantSummaries(
           if (status.bucket === "running" && !status.pendingPermission) runningCount += 1;
           else if (status.bucket === "needs_input") needsCount += 1;
           else if (status.bucket === "failed") failedCount += 1;
+          else if (status.bucket === "attention") attentionCount += 1;
           if (status.activeTurn) hasActiveDescendants = true;
           if (status.pendingPermission) hasPendingPermission = true;
           const ownRank = urgentRank(status.bucket);
@@ -114,6 +119,7 @@ export function computeDescendantSummaries(
       urgentBelow: rankToBucket(bestRank),
       needsCount,
       failedCount,
+      attentionCount,
     };
     summaries.set(node.key, summary);
     return summary;
@@ -224,6 +230,7 @@ export function sameDescendantSummary(a: NodeDescendantSummary, b: NodeDescendan
     a.providerRunningCount === b.providerRunningCount &&
     a.needsCount === b.needsCount &&
     a.failedCount === b.failedCount &&
+    a.attentionCount === b.attentionCount &&
     a.hasActiveDescendants === b.hasActiveDescendants &&
     a.hasPendingPermission === b.hasPendingPermission &&
     a.urgentBelow === b.urgentBelow

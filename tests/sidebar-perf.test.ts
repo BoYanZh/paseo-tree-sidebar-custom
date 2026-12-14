@@ -11,6 +11,7 @@ import {
   computeProjectPendingPermissions,
   computeProjectUrgency,
   quantizeActivityMs,
+  sameDescendantSummary,
   type AgentStatusEntry,
 } from "../shared/sidebar-perf.ts";
 
@@ -33,6 +34,29 @@ describe("quantizeActivityMs", () => {
 });
 
 describe("computeDescendantSummaries", () => {
+  test("counts unseen finished descendants independently of running descendants and not the parent", () => {
+    const leaf = { kind: "agent" as const, key: "leaf", ownsWorkspace: false, children: [] };
+    const child = { kind: "agent" as const, key: "child", ownsWorkspace: false, children: [leaf] };
+    const sibling = { kind: "agent" as const, key: "sibling", ownsWorkspace: false, children: [] };
+    const root = { kind: "agent" as const, key: "root", ownsWorkspace: false, children: [child, sibling] };
+    const status = new Map<string, AgentStatusEntry>([
+      ["root", { bucket: "attention", activeTurn: false }],
+      ["child", { bucket: "attention", activeTurn: false }],
+      ["leaf", { bucket: "attention", activeTurn: false }],
+      ["sibling", { bucket: "running", activeTurn: true }],
+    ]);
+    const summaries = computeDescendantSummaries([{ projectKey: "p", roots: [root] }], status);
+    assert.equal(summaries.get("root")?.attentionCount, 2);
+    assert.equal(summaries.get("root")?.runningCount, 1);
+    assert.equal(summaries.get("child")?.attentionCount, 1);
+    assert.equal(summaries.get("leaf")?.attentionCount, 0);
+    status.set("child", { bucket: "done", activeTurn: false });
+    status.set("leaf", { bucket: "done", activeTurn: false });
+    const viewed = computeDescendantSummaries([{ projectKey: "p", roots: [root] }], status);
+    assert.equal(viewed.get("root")?.attentionCount, 0);
+    assert.equal(sameDescendantSummary(summaries.get("root")!, viewed.get("root")!), false);
+  });
+
   test("aggregates running count, activeTurn, and most urgent bucket bottom-up without counting self", () => {
     const blocks: ProjectTree[] = [
       {
@@ -87,6 +111,7 @@ describe("computeDescendantSummaries", () => {
       urgentBelow: "done",
       needsCount: 0,
       failedCount: 0,
+      attentionCount: 0,
     });
 
     // ag-child-1 sees ws-nested's agent (needs_input + pendingPermission)
@@ -99,6 +124,7 @@ describe("computeDescendantSummaries", () => {
       urgentBelow: "needs_input",
       needsCount: 1,
       failedCount: 0,
+      attentionCount: 0,
     });
 
     // ws-1 sees ag-child-1 (running, active), ws-nested/ag-leaf-perm (needs_input, pendingPermission),
@@ -112,6 +138,7 @@ describe("computeDescendantSummaries", () => {
       urgentBelow: "needs_input",
       needsCount: 1,
       failedCount: 1,
+      attentionCount: 0,
     });
 
     const pendingProjects = computeProjectPendingPermissions(blocks, summaries, status);
@@ -147,6 +174,7 @@ describe("computeDescendantSummaries", () => {
       urgentBelow: "needs_input",
       needsCount: 1,
       failedCount: 0,
+      attentionCount: 0,
     });
     assert.equal(computeProjectPendingPermissions(blocks, summaries, status).has("p1"), false);
   });

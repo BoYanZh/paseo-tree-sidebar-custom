@@ -355,10 +355,12 @@ export function RowCapsule({
   const needs = summary?.needsCount ?? 0;
   const failed = (summary?.failedCount ?? 0) + (running?.failedCount ?? 0);
   const shown = nested > 0 ? open : (running?.open ?? false);
+  const attention = summary?.attentionCount ?? 0;
+  const showAttention = !shown && attention > 0;
   const toggle = nested > 0 ? () => ctx.toggleNode(node.key, true) : (running?.toggle ?? (() => {}));
-  const tone = shown ? null : needs > 0 ? "needs" : failed > 0 ? "failed" : null;
+  const tone = shown ? null : needs > 0 ? "needs" : failed > 0 ? "failed" : showAttention ? "attention" : null;
   const bg = tone === "needs" ? p.warningTint : tone === "failed" ? p.dangerTint : p.hover;
-  const muted = tone === "needs" ? p.warning : tone === "failed" ? p.danger : p.muted;
+  const muted = tone === "needs" ? p.warning : tone === "failed" ? p.danger : tone === "attention" ? p.success : p.muted;
   const lead = needs > 0 ? { n: needs, color: p.warning } : busy > 0 && delegated === 0 ? { n: busy, color: p.running } : null;
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   return (
@@ -366,7 +368,7 @@ export function RowCapsule({
     {subtaskMark}
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs })}
+      accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs, finished: attention })}
       accessibilityState={{ expanded: shown }}
       hitSlop={ctx.compact ? 10 : 6}
       onPress={(e) => {
@@ -393,6 +395,12 @@ export function RowCapsule({
         </>
       ) : null}
       <Text style={{ ...num, color: lead ? p.muted : muted, fontWeight: lead ? "500" : "600" }}>{total}</Text>
+      {showAttention ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.success }} />
+          <Text style={{ ...num, color: p.success, fontWeight: "600" }}>{attention}</Text>
+        </View>
+      ) : null}
       <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={muted} />
     </Pressable>
     </>
