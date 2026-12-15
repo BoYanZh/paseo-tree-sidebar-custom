@@ -613,7 +613,7 @@ export const ProjectRow = memo(function ProjectRow({
   ctx: Ctx;
 }) {
   const toast = useToast();
-  const { t } = useTranslation(sidebarText);
+  const { t, locale } = useTranslation(sidebarText);
   const { t: te } = useTranslation(extText);
   const { t: tc } = useTranslation(chatText);
   const project = useProject(reference, (pr) => ({ displayName: pr.displayName, rootPath: pr.rootPath }));
@@ -706,7 +706,7 @@ export const ProjectRow = memo(function ProjectRow({
 
   const headerHeight = projectHeaderHeight(ctx);
   const actionTop = Math.round((headerHeight - 24) / 2);
-  const trailingSlot = rowTrailingSlot(ctx.settings);
+  const trailingSlot = rowTrailingSlot(ctx.settings, locale);
 
   return (
     <>

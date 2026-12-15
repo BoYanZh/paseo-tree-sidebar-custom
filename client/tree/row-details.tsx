@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type ViewStyle } from "react-native";
 import { openExternalUrl, useHosts, useTranslation, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { HOST_ICON_LUCIDE, hostColorForeground, resolveHostAppearance } from "../../shared/host-appearance";
@@ -9,7 +9,7 @@ import type { SidebarSettings } from "../../shared/sidebar-settings";
 import type { Palette } from "../look";
 import { rowDisplayText } from "../sidebar/row-display-strings";
 import { useWorkspaceDetails } from "../sidebar/use-workspace-details";
-import { ROW_HOST_SLOT, rowTrailingSlot } from "./trailing-layout";
+import { rowTrailingSlot } from "./trailing-layout";
 
 interface FactFields {
   branch: string | null;
@@ -71,17 +71,16 @@ export function HostBadge({ settings, p, hostId, host, delegate = false }: {
   const { t } = useTranslation(rowDisplayText);
   const name = host || t("remoteHost");
   const { icon, color } = resolveHostAppearance(settings.hostAppearance, hostId);
-  // Use the arrow and accessible label for delegation so the host name fits in the column.
+  // Use the arrow and accessible label for delegation so the host name stays visible.
   return (
-    <View style={ROW_HOST_SLOT}>
-      <Fact
-        icon={delegate ? "CornerDownRight" : HOST_ICON_LUCIDE[icon]}
-        label={name}
-        accessibilityLabel={t(delegate ? "delegatedBy" : "runningOn", { host: name })}
-        color={hostColorForeground(color, p.dark ? "dark" : "light")}
-        p={p}
-      />
-    </View>
+    <Fact
+      icon={delegate ? "CornerDownRight" : HOST_ICON_LUCIDE[icon]}
+      label={name}
+      accessibilityLabel={t(delegate ? "delegatedBy" : "runningOn", { host: name })}
+      color={hostColorForeground(color, p.dark ? "dark" : "light")}
+      p={p}
+      style={{ maxWidth: 68, justifyContent: "flex-end" }}
+    />
   );
 }
 
@@ -145,12 +144,12 @@ export function RowFacts({ settings, p, fields, details, worktree, extra }: {
   );
 }
 
-function Fact({ icon, label, p, color, iconOnly, accessibilityLabel }: {
-  icon: string; label: string; p: Palette; color?: string | null; iconOnly?: boolean; accessibilityLabel?: string;
+function Fact({ icon, label, p, color, iconOnly, accessibilityLabel, style }: {
+  icon: string; label: string; p: Palette; color?: string | null; iconOnly?: boolean; accessibilityLabel?: string; style?: ViewStyle;
 }) {
   const ink = color ?? p.muted;
   return (
-    <View accessible accessibilityLabel={accessibilityLabel ?? label} style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1, minWidth: 0 }}>
+    <View accessible accessibilityLabel={accessibilityLabel ?? label} style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1, minWidth: 0, ...style }}>
       <Icon name={icon} size={11} color={ink} />
       {iconOnly ? null : <Text numberOfLines={1} style={{ color: ink, fontSize: 11, lineHeight: 15, flexShrink: 1 }}>{label}</Text>}
     </View>
@@ -222,8 +221,8 @@ function Activity({ timestamp, p, slot }: { timestamp: string; p: Palette; slot:
 export function WorkspaceTrailing({ settings, p, diff, activityAt }: {
   settings: SidebarSettings; p: Palette; diff: Diff | null; activityAt: string | null;
 }) {
-  const { t } = useTranslation(rowDisplayText);
-  const slot = rowTrailingSlot(settings);
+  const { locale, t } = useTranslation(rowDisplayText);
+  const slot = rowTrailingSlot(settings, locale);
   if (settings.rowDisplay.trailing === "activity" && activityAt) return <Activity timestamp={activityAt} p={p} slot={slot} />;
   if (settings.rowLayout === "quiet" || settings.rowDisplay.trailing !== "diff" || !diff || diff.additions + diff.deletions === 0) {
     // Keep the Host column fixed even when there's nothing to show in the trailing slot.

@@ -367,7 +367,7 @@ test("two-line preview uses the same row facts as the tree, beneath the title", 
   assert.equal(named(preview("two-line", { provider: undefined }), "RowFacts").length, 0);
 });
 
-const { HostBadge, RowHostBadges, RowFacts, WorkspaceTrailing } = loadClient("client/tree/row-details.tsx", [], { modules });
+const { Fact, HostBadge, RowHostBadges, RowFacts, WorkspaceTrailing } = loadClient("client/tree/row-details.tsx", ["Fact"], { modules });
 const hostProps = { p, hostId: "mac", detailHostId: "mac" };
 const badgeFacts = (props: Record<string, unknown>) => named(RowHostBadges(props), "HostBadge")
   .flatMap((badge) => named(HostBadge(badge.props), "Fact"));
@@ -421,6 +421,20 @@ test("normal host badges follow display settings, but out-of-filter rows always 
   assert.equal(remote.props.label, "remoteHost");
 });
 
+test("Host badges hug their contents and align the name at the trailing edge", () => {
+  const settings = DEFAULT_SIDEBAR_SETTINGS;
+  for (const host of ["Mac", "devbox", "A host with a very long name"]) {
+    const badge = HostBadge({ settings, p, hostId: "mac", host });
+    const rendered = Fact(badge.props);
+    assert.equal(rendered.props.style.width, undefined, "short host names must not leave an empty fixed-width cell");
+    assert.equal(rendered.props.style.justifyContent, "flex-end");
+    assert.ok(rendered.props.style.maxWidth > 0);
+    const [label] = named(rendered, "Text");
+    assert.equal(label.props.numberOfLines, 1);
+    assert.equal(textOf(label), host);
+  }
+});
+
 test("preview keeps the Host column aligned across project headers, selected rows and trailing modes", () => {
   for (const layout of ["single", "two-line"] as const) for (const trailing of ["activity", "diff", "none"] as const) {
     const settings = { ...DEFAULT_SIDEBAR_SETTINGS, rowLayout: layout, rowDisplay: { ...DEFAULT_SIDEBAR_SETTINGS.rowDisplay, trailing } };
@@ -438,7 +452,7 @@ test("preview keeps the Host column aligned across project headers, selected row
       const rendered = typeof slot.type === "function" ? slot.type(slot.props) : slot;
       assert.equal(rendered.props.style.width, previewPlus.width);
       assert.equal(rowStyle.paddingRight + rowStyle.borderWidth + titleLine.props.style.gap, header.props.style.paddingRight + header.props.style.gap);
-      assert.equal(HostBadge(badge.props).props.style.width, HostBadge(named(header, "HostBadge")[0].props).props.style.width);
+      assert.equal(typeName(header.props.children.at(-2)), "HostBadge", "the preview heading also puts Host directly before its trailing slot");
     }
   }
   assert.equal(named(preview("quiet", { sample: true }), "HostBadge").length, 0);
@@ -509,18 +523,21 @@ test("activity fallbacks handle singular, plural, and just now", () => {
   }
 });
 
-test("short, long and unavailable activity share the same right-aligned slot", () => {
+test("activity keeps a stable right-aligned slot per locale, including missing timestamps", () => {
   const blank = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: null });
   const invalid = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: "invalid" });
   const small = renderActivity({}, "en", 8);
   const long = renderActivity({}, "zh-CN", 59);
   assert.equal(textOf(small), "8m");
   assert.equal(textOf(long), "59分钟");
-  for (const time of [small, long]) {
-    assert.equal(time.props.style.textAlign, "right");
-    assert.equal(time.props.style.width, blank.props.style.width);
-    assert.equal(time.props.style.width, invalid.type(invalid.props).props.style.width);
-  }
+  const localizedSlot = trailingLayout.rowTrailingSlot(DEFAULT_SIDEBAR_SETTINGS, "zh-CN");
+  assert.equal(small.props.style.textAlign, "right");
+  assert.equal(small.props.style.width, 34, "short English timestamps use the compact slot");
+  assert.equal(small.props.style.width, blank.props.style.width);
+  assert.equal(small.props.style.width, invalid.type(invalid.props).props.style.width);
+  assert.equal(long.props.style.textAlign, "right");
+  assert.equal(long.props.style.width, localizedSlot.width);
+  assert.ok(localizedSlot.width > small.props.style.width, "reserve room for longer localized timestamps");
 });
 
 test("the trailing slot displays diff stats or activity, not both", () => {

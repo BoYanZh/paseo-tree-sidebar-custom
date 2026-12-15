@@ -163,6 +163,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
 }
 
 function ProjectHeader({ label, host, pinned, settings, g, p }: { label: string; host: string; pinned?: boolean; settings: SidebarSettings; g: SidebarGeometry; p: Palette }) {
+  const { locale } = useTranslation(rowDisplayText);
   return (
     <View
       style={{
@@ -181,7 +182,7 @@ function ProjectHeader({ label, host, pinned, settings, g, p }: { label: string;
       </Text>
       {pinned ? <Icon name="Pin" size={12} color={p.accent} /> : null}
       <HostBadge settings={settings} p={p} hostId="preview" host={host} />
-      <View style={{ ...rowTrailingSlot(settings), alignItems: "flex-end" }}>
+      <View style={{ ...rowTrailingSlot(settings, locale), alignItems: "flex-end" }}>
         <Icon name="Plus" size={14} color={p.muted} />
       </View>
     </View>
