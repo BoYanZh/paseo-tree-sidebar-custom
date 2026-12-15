@@ -21,7 +21,7 @@ import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
 import { HoverButton } from "../tree/row";
-import { HostBadge, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
+import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt, type ActivityFreezeMap } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
@@ -227,7 +227,7 @@ const PinnedRow = memo(function PinnedRow({
   const sel = selectionColors(p, settings.selectionStyle);
   const layout = settings.rowLayout;
   const facts = layout === "quiet" ? null : <WorkspaceRowDetails
-    settings={settings} p={p} hideHost={outsideHostFilter} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
+    settings={settings} p={p} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
   />;
   const diff = ws.additions === null || ws.deletions === null ? null : { additions: ws.additions, deletions: ws.deletions };
   const mark =
@@ -369,12 +369,13 @@ const PinnedRow = memo(function PinnedRow({
                 {label}
               </Text>
             </View>
-            {outsideHostFilter ? <HostBadge settings={settings} p={p} hostId={reference.hostId} /> : null}
             {layout === "single" ? facts : null}
             {hovered && !view.layout.compact ? (
               <HoverButton icon="BookmarkMinus" label={te("unpin")} onPress={unpin} ctx={{ p, g }} />
             ) : <Icon name="Bookmark" size={11} color={p.muted} />}
             <StatusMark bucket={bucket} p={p} />
+            <RowHostBadges settings={settings} p={p} hostId={reference.hostId}
+              outsideHostFilter={outsideHostFilter} detailHostId={reference.hostId} />
             <WorkspaceTrailing settings={settings} p={p} diff={diff} activityAt={rootAgent?.activityAt ?? ws.activityAt} />
           </View>
           {layout === "two-line" ? facts : null}

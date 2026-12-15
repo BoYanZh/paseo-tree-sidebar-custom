@@ -26,7 +26,7 @@ const { LivePreview, PreviewRowView, ProjectHeader } = loadClient("client/sideba
   modules: {
     ...modules,
     "../tree/row": { HOVER_ICON: {} },
-    "../tree/row-details": { RowFacts: "RowFacts", WorkspaceTrailing: "WorkspaceTrailing" },
+    "../tree/row-details": { HostBadge: "HostBadge", RowFacts: "RowFacts", WorkspaceTrailing: "WorkspaceTrailing" },
     "../look": { selectionColors: () => ({ backgroundColor: "bg", borderColor: "transparent", barColor: null }) },
     "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark" },
   },
@@ -267,7 +267,7 @@ test("Pinned renders one named section with the newest pins first across hosts a
   assert.equal(PinnedSection({ ...props, settings: { ...props.settings, showPinnedSection: false } }), null);
 });
 
-test("PinnedRow shows a HostBadge and avoids duplicate host details when outside the host filter", () => {
+test("PinnedRow places the host slot between status and activity and forwards the filter", () => {
   const runtime = createReact();
   const workspace = { key: "devbox:ws", hostId: "devbox", id: "ws" };
   const agent = { key: "devbox:chat", hostId: "devbox", id: "chat" };
@@ -285,7 +285,7 @@ test("PinnedRow shows a HostBadge and avoids duplicate host details when outside
       "../tree/hover-card": { useRowCard: () => ({ open() {}, close() {} }) },
       "../retitle": { useRetitleAvailable: () => () => false },
       "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
-      "../tree/row-details": { HostBadge: "HostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
+      "../tree/row-details": { RowHostBadges: "RowHostBadges", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
     },
   });
   const baseProps = {
@@ -301,11 +301,14 @@ test("PinnedRow shows a HostBadge and avoids duplicate host details when outside
     onOpenContextMenu: () => {},
   };
   const inside = runtime.mount(PinnedRow, { ...baseProps, outsideHostFilter: false }).tree();
-  assert.equal(named(inside, "HostBadge").length, 0);
-  assert.equal(named(inside, "WorkspaceRowDetails")[0].props.hideHost, false);
+  assert.equal(named(inside, "RowHostBadges")[0].props.outsideHostFilter, false);
   const outside = runtime.mount(PinnedRow, { ...baseProps, outsideHostFilter: true }).tree();
-  assert.equal(named(outside, "HostBadge")[0].props.hostId, "devbox");
-  assert.equal(named(outside, "WorkspaceRowDetails")[0].props.hideHost, true);
+  const [badges] = named(outside, "RowHostBadges");
+  assert.equal(badges.props.hostId, "devbox");
+  assert.equal(badges.props.detailHostId, "devbox");
+  assert.equal(badges.props.outsideHostFilter, true);
+  const titleLine = findAll(outside, (el) => el.props.children?.includes?.(badges))[0];
+  assert.deepEqual(Array.from(titleLine.props.children.slice(-3), typeName), ["StatusMark", "RowHostBadges", "WorkspaceTrailing"]);
 });
 
 test("new and legacy default layouts show details; new explicit Minimal stays Minimal", () => {
@@ -347,26 +350,27 @@ test("two-line preview uses the same row facts as the tree, beneath the title", 
   assert.equal(named(preview("two-line", { provider: undefined }), "RowFacts").length, 0);
 });
 
-const { CrossHostBadge, RowFacts, WorkspaceTrailing } = loadClient("client/tree/row-details.tsx", [], { modules });
+const { HostBadge, RowHostBadges, RowFacts, WorkspaceTrailing } = loadClient("client/tree/row-details.tsx", [], { modules });
+const hostProps = { p, hostId: "mac", detailHostId: "mac" };
+const badgeFacts = (props: Record<string, unknown>) => named(RowHostBadges(props), "HostBadge")
+  .flatMap((badge) => named(HostBadge(badge.props), "Fact"));
 
-test("cross-host badge names the execution host or the delegating host according to the grouping", () => {
-  const props = {
-    settings: { ...DEFAULT_SIDEBAR_SETTINGS, rowLayout: "quiet" }, p,
-    hostId: "mac", parentHostId: "devbox",
-  };
-  for (const grouping of ["status", "project"]) {
-    const badge = CrossHostBadge({ ...props, settings: { ...props.settings, grouping } });
-    assert.equal(named(badge, "Fact")[0].props.label, "Mac");
+test("cross-host badges keep execution and delegation semantics without duplicating the host", () => {
+  for (const grouping of ["status", "project", "host"] as const) {
+    const props = { ...hostProps, parentHostId: "devbox", settings: { ...DEFAULT_SIDEBAR_SETTINGS, grouping } };
+    const [fact, ...duplicates] = badgeFacts(props);
+    assert.equal(fact.props.label, grouping === "host" ? "delegatedBy: Devbox" : "Mac");
+    assert.equal(duplicates.length, 0);
+    const quiet = { ...props.settings, rowLayout: "quiet", rowDisplay: { ...props.settings.rowDisplay, host: false } };
+    assert.equal(badgeFacts({ ...props, settings: quiet })[0].props.label, fact.props.label);
   }
-  const host = CrossHostBadge({ ...props, settings: { ...props.settings, grouping: "host" } });
-  assert.equal(named(host, "Fact")[0].props.label, "delegatedBy: Devbox");
-  assert.equal(CrossHostBadge({ ...props, parentHostId: "mac" }), null);
-  assert.equal(CrossHostBadge({ ...props, parentHostId: null }), null);
+  const host = { ...DEFAULT_SIDEBAR_SETTINGS, grouping: "host" as const };
+  const explicitlyShown = { ...host, rowDisplay: { ...host.rowDisplay, host: true } };
+  assert.deepEqual(badgeFacts({ ...hostProps, parentHostId: "devbox", settings: explicitlyShown }).map((fact) => fact.props.label), ["delegatedBy: Devbox", "Mac"]);
 });
 const sample = {
   p,
-  fields: { hostId: "h", project: "api", branch: "feat/ui", labels: ["frontend"] },
-  host: "LAPTOP",
+  fields: { project: "api", branch: "feat/ui", labels: ["frontend"] },
   details: { changeRequest: { number: 42, url: "https://example.org/pull/42", state: "open" }, checks: "failed", service: { name: "web", unhealthy: true } },
 };
 
@@ -382,12 +386,29 @@ test("row facts are independently selectable, and checks support icon-only", () 
   assert.equal(named(withBadge, "Fact").some((el) => el.props.label === "feat/ui"), false);
 });
 
-test("Host grouping suppresses the default host fact but honors an explicit row choice", () => {
-  const labels = (settings: sidebarSettings.SidebarSettings) => named(RowFacts({ settings, ...sample }), "Fact").map((el) => el.props.label);
-  const host = { ...DEFAULT_SIDEBAR_SETTINGS, grouping: "host" as const };
-  assert.ok(labels(DEFAULT_SIDEBAR_SETTINGS).includes("LAPTOP"));
-  assert.ok(!labels(host).includes("LAPTOP"));
-  assert.ok(labels({ ...host, rowDisplay: { ...host.rowDisplay, host: true } }).includes("LAPTOP"));
+test("normal host badges follow display settings, but out-of-filter rows always identify their host", () => {
+  const settings = DEFAULT_SIDEBAR_SETTINGS;
+  const grouped = { ...settings, grouping: "host" as const };
+  const minimal = { ...settings, rowLayout: "quiet" as const };
+  const hidden = { ...settings, rowDisplay: { ...settings.rowDisplay, host: false } };
+  const shown = { ...grouped, rowDisplay: { ...grouped.rowDisplay, host: true } };
+  for (const [s, count] of [[settings, 1], [grouped, 0], [minimal, 0], [hidden, 0], [shown, 1]] as const) {
+    assert.equal(badgeFacts({ ...hostProps, settings: s, parentHostId: "mac" }).length, count);
+    assert.deepEqual(badgeFacts({ ...hostProps, settings: s, outsideHostFilter: true }).map((fact) => fact.props.label), ["Mac"]);
+  }
+  assert.equal(badgeFacts({ ...hostProps, settings, detailHostId: "unknown" }).length, 0);
+  const [remote] = badgeFacts({ ...hostProps, settings, hostId: "unknown", outsideHostFilter: true });
+  assert.equal(remote.props.label, "remoteHost");
+});
+
+test("preview leaves the time at the right edge with Host between the status and the time", () => {
+  for (const layout of ["single", "two-line"] as const) {
+    const tree = preview(layout, { sample: true });
+    const [badge] = named(tree, "HostBadge");
+    const titleLine = findAll(tree, (el) => el.props.children?.includes?.(badge))[0];
+    assert.deepEqual(Array.from(titleLine.props.children.filter(Boolean).slice(-3), typeName), ["StatusMark", "HostBadge", "WorkspaceTrailing"]);
+  }
+  assert.equal(named(preview("quiet", { sample: true }), "HostBadge").length, 0);
 });
 
 test("Minimal layout still shows the explicitly enabled timestamp", () => {

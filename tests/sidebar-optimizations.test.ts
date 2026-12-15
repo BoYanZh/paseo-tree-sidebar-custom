@@ -329,7 +329,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           worktreeColor: () => "c1",
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
-        "./row-details": { CrossHostBadge: "CrossHostBadge", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
+        "./row-details": { RowHostBadges: "RowHostBadges", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
         "./row": {
           ForeignProjectChip: "ForeignProjectChip",
           PinnedProjectChip: () => null,
@@ -543,17 +543,27 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       assert.equal(facts?.props.extra, null);
     });
 
-    await t.test("a nested remote agent passes its execution and parent hosts to the badge without duplicating the Host detail", () => {
+    await t.test("workspace and agent rows put host after the status dot and capsule but keep activity at the right edge", () => {
       const previousParent = agentSnap.parentAgent;
-      Object.assign(agentSnap, { parentAgent: { key: '["devbox","parent"]', hostId: "devbox" } });
       try {
-        const remoteRow = AgentRow({ node, depth: 1, open: true, away: wsKey, lane: null, runningBadge: null, ctx });
-        const row = findAll(remoteRow, (el) => el.type === "Row")[0];
-        const content = row.props.children(false);
-        const badge = findAll(content, (el) => el.type === "CrossHostBadge")[0];
-        assert.equal(badge?.props.hostId, "h1");
-        assert.equal(badge?.props.parentHostId, "devbox");
-        assert.equal(findAll(content, (el) => el.type === "WorkspaceRowDetails")[0]?.props.hideHost, true);
+        for (const parent of [null, { key: '["devbox","parent"]', hostId: "devbox" }]) {
+          agentSnap.parentAgent = parent;
+          const props = { depth: 1, open: false, lane: null, runningBadge: null, ctx: { ...ctx, retitleAvailable: () => false } };
+          const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+          for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+            const row = findAll(result, (el) => el.type === "Row")[0]!;
+            const content = row.props.children(false);
+            const badge = findAll(content, (el) => el.type === "RowHostBadges")[0]!;
+            assert.equal(badge.props.hostId, "h1");
+            assert.equal(badge.props.detailHostId, "h1");
+            assert.equal(badge.props.parentHostId, parent?.hostId ?? null);
+            const titleLine = findAll(content, (el) => el.props.children?.includes?.(badge))[0]!;
+            const [status, host, trailing] = titleLine.props.children.slice(-3);
+            assert.equal(host, badge);
+            assert.deepEqual(findAll(status, (el) => el.type === "StatusMark" || el.type === "RowCapsule").map(typeName), ["StatusMark", "RowCapsule"]);
+            assert.equal(trailing.type, "WorkspaceTrailing");
+          }
+        }
       } finally {
         agentSnap.parentAgent = previousParent;
       }

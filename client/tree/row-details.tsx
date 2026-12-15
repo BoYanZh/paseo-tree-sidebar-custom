@@ -11,48 +11,71 @@ import { rowDisplayText } from "../sidebar/row-display-strings";
 import { useWorkspaceDetails } from "../sidebar/use-workspace-details";
 
 interface FactFields {
-  hostId: string;
   branch: string | null;
   project: string | null;
   labels: readonly string[];
 }
-type WorkspaceRowFields = Omit<FactFields, "hostId"> & { reference: WorkspaceRef };
 type Diff = { additions: number; deletions: number };
 
-export function WorkspaceRowDetails({ settings, p, fields, worktree, extra, includeRuntime = true, hideHost = false }: {
+export function WorkspaceRowDetails({ settings, p, fields, worktree, extra, includeRuntime = true }: {
   settings: SidebarSettings;
   p: Palette;
-  fields: WorkspaceRowFields;
+  fields: FactFields & { reference: WorkspaceRef };
   /** If the full worktree badge already names the branch, don't print it a second time. */
   worktree?: ReactNode;
   extra?: ReactNode;
   /** Agents sharing a workspace show its basic facts without repeating its PR, checks and services. */
   includeRuntime?: boolean;
-  /** A cross-host badge already identifies where this row runs. */
-  hideHost?: boolean;
 }) {
   const details = useWorkspaceDetails(includeRuntime ? fields.reference : null);
-  const hosts = useHosts();
-  const host = hideHost ? null : hosts.find((entry) => entry.serverId === fields.reference.hostId)?.label || null;
-  return <RowFacts settings={settings} p={p} fields={{ ...fields, hostId: fields.reference.hostId }} details={details} host={host} worktree={worktree} extra={extra} />;
+  return <RowFacts settings={settings} p={p} fields={fields} details={details} worktree={worktree} extra={extra} />;
 }
 
-/** Keep execution location clear even in the minimal row layout. */
-export function HostBadge({ settings, p, hostId }: {
+/** Host labels sit between the status controls and the right-aligned timestamp. */
+export function RowHostBadges({ settings, p, hostId, parentHostId, outsideHostFilter, detailHostId }: {
   settings: SidebarSettings;
   p: Palette;
   hostId: string;
+  parentHostId?: string | null;
+  outsideHostFilter?: boolean;
+  /** Host of the workspace whose facts are shown on this row, if any. */
+  detailHostId?: string;
+}) {
+  const hosts = useHosts();
+  const labelOf = (id: string) => hosts.find((entry) => entry.serverId === id)?.label;
+  const delegatingHost = parentHostId && parentHostId !== hostId ? parentHostId : null;
+  const delegate = settings.grouping === "host" ? delegatingHost : null;
+  const requiredHost = delegate ?? (delegatingHost || outsideHostFilter ? hostId : null);
+  // Host grouping may show both the delegating host and the explicitly enabled execution host.
+  const showDetail = !outsideHostFilter && (!delegatingHost || delegate) && settings.rowLayout !== "quiet"
+    && showHostInRow(settings.rowDisplay, settings.grouping);
+  const detail = detailHostId && showDetail ? labelOf(detailHostId) : null;
+  return (
+    <>
+      {requiredHost ? (
+        <HostBadge settings={settings} p={p} hostId={requiredHost} host={labelOf(requiredHost)} delegate={!!delegate} />
+      ) : null}
+      {detail && detailHostId ? <HostBadge settings={settings} p={p} hostId={detailHostId} host={detail} /> : null}
+    </>
+  );
+}
+
+export function HostBadge({ settings, p, hostId, host, delegate = false }: {
+  settings: SidebarSettings;
+  p: Palette;
+  hostId: string;
+  host?: string;
+  delegate?: boolean;
 }) {
   const { t } = useTranslation(rowDisplayText);
-  const hosts = useHosts();
-  const host = hosts.find((entry) => entry.serverId === hostId)?.label || t("remoteHost");
+  const name = host || t("remoteHost");
   const { icon, color } = resolveHostAppearance(settings.hostAppearance, hostId);
   return (
     <View style={{ maxWidth: "45%", flexShrink: 1, minWidth: 0 }}>
       <Fact
-        icon={HOST_ICON_LUCIDE[icon]}
-        label={host}
-        accessibilityLabel={t("runningOn", { host })}
+        icon={delegate ? "CornerDownRight" : HOST_ICON_LUCIDE[icon]}
+        label={delegate ? t("delegatedBy", { host: name }) : name}
+        accessibilityLabel={t(delegate ? "delegatedBy" : "runningOn", { host: name })}
         color={hostColorForeground(color, p.dark ? "dark" : "light")}
         p={p}
       />
@@ -60,39 +83,11 @@ export function HostBadge({ settings, p, hostId }: {
   );
 }
 
-/** Keep execution location clear even in the minimal row layout. */
-export function CrossHostBadge({ settings, p, hostId, parentHostId }: {
-  settings: SidebarSettings;
-  p: Palette;
-  hostId: string;
-  parentHostId: string | null;
-}) {
-  const { t } = useTranslation(rowDisplayText);
-  const hosts = useHosts();
-  if (!parentHostId || parentHostId === hostId) return null;
-  const byHost = settings.grouping === "host";
-  const badgeHostId = byHost ? parentHostId : hostId;
-  const host = hosts.find((entry) => entry.serverId === badgeHostId)?.label || t("remoteHost");
-  const { icon, color } = resolveHostAppearance(settings.hostAppearance, badgeHostId);
-  return (
-    <View style={{ maxWidth: "45%", flexShrink: 1, minWidth: 0 }}>
-      <Fact
-        icon={byHost ? "CornerDownRight" : HOST_ICON_LUCIDE[icon]}
-        label={byHost ? t("delegatedBy", { host }) : host}
-        accessibilityLabel={t(byHost ? "delegatedBy" : "runningOn", { host })}
-        color={hostColorForeground(color, p.dark ? "dark" : "light")}
-        p={p}
-      />
-    </View>
-  );
-}
-
-export function RowFacts({ settings, p, fields, details, host, worktree, extra }: {
+export function RowFacts({ settings, p, fields, details, worktree, extra }: {
   settings: SidebarSettings;
   p: Palette;
   fields: FactFields;
   details?: WorkspaceDetails;
-  host: string | null;
   worktree?: ReactNode;
   extra?: ReactNode;
 }) {
@@ -100,7 +95,6 @@ export function RowFacts({ settings, p, fields, details, host, worktree, extra }
   const toast = useToast();
   if (settings.rowLayout === "quiet") return null;
   const { rowDisplay: display } = settings;
-  const appearance = showHostInRow(display, settings.grouping) && host ? resolveHostAppearance(settings.hostAppearance, fields.hostId) : null;
   const pr = display.changeRequest ? details?.changeRequest : null;
   const checks = display.checks === "hidden" ? null : details?.checks;
   const service = display.services ? details?.service : null;
@@ -108,7 +102,6 @@ export function RowFacts({ settings, p, fields, details, host, worktree, extra }
   if (worktree) items.push(["worktree", worktree]);
   else if (display.branch && fields.branch) items.push(["branch", <Fact icon="GitBranch" label={fields.branch} p={p} />]);
   if (display.project && fields.project) items.push(["project", <Fact icon="Folder" label={fields.project} p={p} />]);
-  if (appearance && host) items.push(["host", <Fact icon={HOST_ICON_LUCIDE[appearance.icon]} label={host} color={hostColorForeground(appearance.color, p.dark ? "dark" : "light")} p={p} />]);
   if (pr) {
     const icon = { open: "GitPullRequest", draft: "GitPullRequestDraft", merged: "GitMerge", closed: "GitPullRequestClosed" }[pr.state];
     const color = { open: p.success, draft: p.muted, merged: p.accent, closed: p.danger }[pr.state];

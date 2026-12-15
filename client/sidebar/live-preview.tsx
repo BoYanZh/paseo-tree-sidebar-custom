@@ -4,12 +4,13 @@ import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { showHostInRow } from "../../shared/row-display";
 import { HOVER_ACTIONS, computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
 import { hoverButtonWidth, selectionColors, type Bucket, type Palette } from "../look";
 import { ProviderMark, StatusMark } from "../marks";
 import { ProjectPinDivider } from "../tree/project";
 import { HOVER_ICON, PinMark } from "../tree/row";
-import { RowFacts, WorkspaceTrailing } from "../tree/row-details";
+import { HostBadge, RowFacts, WorkspaceTrailing } from "../tree/row-details";
 import { chatText } from "../chat-strings";
 import { sidebarText } from "../sidebar-strings";
 import { extText } from "./ext-strings";
@@ -228,8 +229,7 @@ function PreviewRowView({
   const facts = row.provider && layout !== "quiet" ? (
     <RowFacts
       settings={settings} p={p}
-      fields={{ hostId: "preview", branch: row.badge ? "feat/ui" : row.sample ? "main" : null, project: row.chip ?? null, labels: row.sample ? ["frontend"] : [] }}
-      host={row.sample ? "LAPTOP" : null}
+      fields={{ branch: row.badge ? "feat/ui" : row.sample ? "main" : null, project: row.chip ?? null, labels: row.sample ? ["frontend"] : [] }}
       worktree={fullBadge}
       details={row.sample ? { changeRequest: { number: 42, url: "", state: "open" }, checks: "passed", service: { name: "web", unhealthy: false } } : undefined}
     />
@@ -282,6 +282,8 @@ function PreviewRowView({
           {row.hovered ? <HoverButtons settings={settings} g={g} p={p} /> : null}
           {status}
           {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
+          {row.provider && row.sample && layout !== "quiet" && showHostInRow(settings.rowDisplay, settings.grouping)
+            ? <HostBadge settings={settings} p={p} hostId="preview" host="LAPTOP" /> : null}
           {trailing}
         </View>
         {layout === "two-line" ? facts : null}
