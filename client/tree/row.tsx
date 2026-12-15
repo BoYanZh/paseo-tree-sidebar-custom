@@ -322,8 +322,7 @@ export function Row({
  * The one control on a row for everything under it, and its only fold. It counts the row's nested
  * sessions and the agent's own running work (provider sub-agents, shells, monitors, heartbeats)
  * as one set: "● 2 / 27" is how many need attention (waiting, failed, unread finished, or busy)
- * out of how many. Waiting heartbeats count as idle. Folded, a single alert status tints the pill;
- * mixed statuses stay on a neutral pill so colors never clash.
+ * out of how many. Waiting heartbeats count as idle. Status colors appear in the indicators.
  * A row with nested sessions folds them with its running work; a row without folds the work alone.
  */
 export function RowCapsule({
@@ -366,22 +365,6 @@ export function RowCapsule({
   if (busy > 0 && delegated === 0) leads.push({ kind: "busy", n: busy, color: p.running });
   const visibleLeads = leads.slice(0, 2);
   const hasLeads = delegated > 0 || visibleLeads.length > 0;
-  // Tint the pill only when a single folded alert owns it; mixed statuses use a neutral pill to avoid clashing.
-  const singleTone = !shown && delegated === 0 && visibleLeads.length === 1 ? visibleLeads[0]!.kind : null;
-  const bg = singleTone === "needs"
-    ? p.warningTint
-    : singleTone === "failed"
-      ? p.dangerTint
-      : singleTone === "attention"
-        ? p.successTint
-        : p.hover;
-  const chevron = singleTone === "needs"
-    ? p.warning
-    : singleTone === "failed"
-      ? p.danger
-      : singleTone === "attention"
-        ? p.success
-        : p.muted;
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   return (
     <Pressable
@@ -398,7 +381,7 @@ export function RowCapsule({
         paddingLeft: 5,
         paddingRight: 4,
         borderRadius: 10,
-        backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : bg,
+        backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : p.hover,
         flexDirection: "row",
         alignItems: "center",
         gap: 3,
@@ -420,7 +403,7 @@ export function RowCapsule({
         </>
       ) : null}
       <Text style={{ ...num, color: p.muted, fontWeight: hasLeads ? "500" : "600" }}>{total}</Text>
-      <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={chevron} />
+      <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={p.muted} />
     </Pressable>
   );
 }

@@ -93,7 +93,6 @@ export interface Palette {
   accentBorder: string;
   warningTint: string;
   dangerTint: string;
-  successTint: string;
   running: string;
   warning: string;
   danger: string;
@@ -174,7 +173,6 @@ export function palette(c: Colors): Palette {
     accentBorder: withAlpha(accent, dark ? 0.45 : 0.36),
     warningTint: withAlpha(dot.warning, dark ? 0.2 : 0.14),
     dangerTint: withAlpha(dot.danger, dark ? 0.2 : 0.14),
-    successTint: withAlpha(dot.success, dark ? 0.2 : 0.14),
     running: dot.running,
     warning: dot.warning,
     danger: dot.danger,

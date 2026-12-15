@@ -203,7 +203,6 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     accentTint: "at",
     accentBorder: "ab",
     success: "s",
-    successTint: "st",
     danger: "d",
     dangerTint: "dt",
     warning: "w",
@@ -940,8 +939,11 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const folded = RowCapsule({ node: parent, open: false, running: null, ctx: capsuleCtx });
       const expanded = RowCapsule({ node: parent, open: true, running: null, ctx: capsuleCtx });
       const foldedButton = findAll(folded, el => el.type === "Pressable")[0]!;
-      assert.equal(foldedButton.props.style({ pressed: false }).backgroundColor, ctx.p.successTint,
-        "single unread status tints the folded capsule green");
+      const expandedButton = findAll(expanded, el => el.type === "Pressable")[0]!;
+      for (const [button, chevron] of [[foldedButton, "ChevronRight"], [expandedButton, "ChevronDown"]] as const) {
+        assert.equal(button.props.style({ pressed: false }).backgroundColor, ctx.p.hover);
+        assert.equal(findAll(button, el => el.props.name === chevron)[0]?.props.color, ctx.p.muted);
+      }
       assert.equal(textOf(foldedButton), "1/2",
         "folded unread count leads before '/ total' instead of trailing after total");
       assert.equal(findAll(folded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1,
@@ -962,7 +964,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const mixedFolded = RowCapsule({ node: mixedParent, open: false, running: null, ctx: { ...ctx, descendantSummary: mixedSummaries } });
       const mixedButton = findAll(mixedFolded, el => el.type === "Pressable")[0]!;
       assert.equal(mixedButton.props.style({ pressed: false }).backgroundColor, ctx.p.hover,
-        "mixed failed + unread + running statuses stay on a neutral pill without clashing tints");
+        "mixed failed + unread + running statuses keep the capsule neutral");
       assert.equal(findAll(mixedButton, el => el.props.name === "GitFork").length, 1,
         "running subtasks fork icon renders inside the capsule");
       assert.equal(textOf(mixedButton), "111/4",
