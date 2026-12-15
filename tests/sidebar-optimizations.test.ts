@@ -203,6 +203,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     accentTint: "at",
     accentBorder: "ab",
     success: "s",
+    successTint: "st",
     danger: "d",
     dangerTint: "dt",
     warning: "w",
@@ -928,7 +929,9 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
       }
       const child = { kind: "agent" as const, key: "unseen-child", ownsWorkspace: false, children: [] };
-      const parent = { kind: "agent" as const, key: "folded-parent", ownsWorkspace: false, children: [child] };
+      const doneChild = { kind: "agent" as const, key: "done-child", ownsWorkspace: false, children: [] };
+      const failedChild = { kind: "agent" as const, key: "failed-child", ownsWorkspace: false, children: [] };
+      const parent = { kind: "agent" as const, key: "folded-parent", ownsWorkspace: false, children: [child, doneChild] };
       const summaries = sidebarPerf.computeDescendantSummaries(
         [{ projectKey: "project", roots: [parent] }],
         new Map([[child.key, { bucket: "attention" as const, activeTurn: false }]]),
@@ -936,11 +939,32 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const capsuleCtx = { ...ctx, descendantSummary: summaries };
       const folded = RowCapsule({ node: parent, open: false, running: null, ctx: capsuleCtx });
       const expanded = RowCapsule({ node: parent, open: true, running: null, ctx: capsuleCtx });
-      assert.equal(findAll(folded, el => el.type === "Pressable").length, 1);
+      const foldedButton = findAll(folded, el => el.type === "Pressable")[0]!;
+      assert.equal(foldedButton.props.style({ pressed: false }).backgroundColor, ctx.p.successTint,
+        "single unread status tints the folded capsule green");
+      assert.equal(textOf(foldedButton), "1/2",
+        "folded unread count leads before '/ total' instead of trailing after total");
       assert.equal(findAll(folded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1,
-        "folded parent shows one green unseen-result count");
+        "folded parent shows one green unseen-result dot");
       assert.equal(findAll(expanded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success).length, 0,
         "expanded child already shows its own status");
+
+      const mixedParent = { kind: "agent" as const, key: "mixed-parent", ownsWorkspace: false, children: [child, failedChild, doneChild] };
+      const mixedSummaries = sidebarPerf.computeDescendantSummaries(
+        [{ projectKey: "project", roots: [mixedParent] }],
+        new Map([
+          [child.key, { bucket: "attention" as const, activeTurn: false }],
+          [failedChild.key, { bucket: "failed" as const, activeTurn: false }],
+        ]),
+      );
+      const mixedFolded = RowCapsule({ node: mixedParent, open: false, running: null, ctx: { ...ctx, descendantSummary: mixedSummaries } });
+      const mixedButton = findAll(mixedFolded, el => el.type === "Pressable")[0]!;
+      assert.equal(mixedButton.props.style({ pressed: false }).backgroundColor, ctx.p.hover,
+        "mixed failed + unread statuses stay on a neutral pill without clashing red/green tints");
+      assert.equal(textOf(mixedButton), "11/3",
+        "mixed statuses both lead before '/ total'");
+      assert.equal(findAll(mixedFolded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.danger && el.props.style?.width === 6).length, 1);
+      assert.equal(findAll(mixedFolded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1);
     });
 
     await t.test("workspace and chat rows show a worktree bar without Git RPC data", () => {
