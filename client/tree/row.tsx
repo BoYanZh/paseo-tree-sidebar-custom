@@ -400,11 +400,9 @@ export function FoldCapsule({
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   const style = {
     height: 20,
-    paddingLeft: 3,
-    paddingRight: 2,
+    paddingLeft: 5,
+    paddingRight: 3,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: p.guide,
     backgroundColor: p.hover,
     flexDirection: "row",
     alignItems: "center",
@@ -418,10 +416,7 @@ export function FoldCapsule({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
             {subtaskMark}
             {visibleLeads.map((item) => (
-              <View key={item.kind} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: item.color }} />
-                <Text style={{ ...num, color: item.color, fontWeight: "600" }}>{item.n}</Text>
-              </View>
+              <Text key={item.kind} style={{ ...num, color: item.color, fontWeight: "600" }}>{item.n}</Text>
             ))}
           </View>
           <Text style={{ ...num, color: p.muted, opacity: 0.55 }}>/</Text>
@@ -444,7 +439,7 @@ export function FoldCapsule({
       }}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
         ...style,
-        backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : p.hover,
+        backgroundColor: pressed || hovered ? p.pressed : p.hover,
       })}
     >
       {content}

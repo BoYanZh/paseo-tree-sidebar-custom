@@ -925,7 +925,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(ownMark.props.snug, true, "both row types trim status-slot whitespace");
         const capsule = findAll(children, el => el.type === "RowCapsule")[0]!;
         const statusGroup = findAll(children, el => el.type === "View" && Array.isArray(el.props.children) && el.props.children.includes(capsule))[0]!;
-        assert.equal(statusGroup.props.style.gap, 1, "both row types use the same mark-to-capsule gap");
+        assert.equal(statusGroup.props.style.gap, 4, "both row types leave breathing room beside the capsule");
         assert.equal(capsule.props.open, false);
         const badge = renderCapsule(capsule.props);
         assert.equal(findAll(badge, el => el.props.name === "GitFork").length, 1);
@@ -946,15 +946,20 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const foldedButton = findAll(folded, el => el.type === "Pressable")[0]!;
       const expandedButton = findAll(expanded, el => el.type === "Pressable")[0]!;
       for (const [button, chevron] of [[foldedButton, "ChevronRight"], [expandedButton, "ChevronDown"]] as const) {
-        assert.equal(button.props.style({ pressed: false }).backgroundColor, ctx.p.hover);
+        const style = button.props.style({ pressed: false });
+        assert.equal(style.backgroundColor, ctx.p.hover);
+        assert.equal(button.props.style({ pressed: false, hovered: true }).backgroundColor, ctx.p.pressed);
+        assert.equal(button.props.style({ pressed: true }).backgroundColor, ctx.p.pressed);
+        assert.ok(!style.borderWidth, "the capsule has no outline");
         assert.equal(findAll(button, el => el.props.name === chevron)[0]?.props.color, ctx.p.muted);
       }
       assert.equal(textOf(foldedButton), "1/2",
         "folded unread count leads before '/ total' instead of trailing after total");
-      assert.equal(findAll(folded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1,
-        "folded parent shows one green unseen-result dot");
-      assert.equal(findAll(expanded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success).length, 0,
-        "expanded child already shows its own status");
+      const coloredCounts = (tree: Any, color: string) => findAll(tree, el => el.type === "Text" && el.props.style?.color === color).map(textOf);
+      assert.deepEqual(coloredCounts(foldedButton, ctx.p.success), ["1"], "only the count carries the unread color");
+      assert.deepEqual(coloredCounts(expandedButton, ctx.p.success), [], "expanded child already shows its own status");
+      assert.equal(findAll(foldedButton, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success).length, 0,
+        "the capsule does not repeat the row's status dot");
 
       const runningChild = { kind: "agent" as const, key: "running-child", ownsWorkspace: false, children: [] };
       const mixedParent = { kind: "agent" as const, key: "mixed-parent", ownsWorkspace: false, children: [child, failedChild, runningChild, doneChild] };
@@ -974,8 +979,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "running subtasks fork icon renders inside the capsule");
       assert.equal(textOf(mixedButton), "111/4",
         "running fork and alert statuses all lead before '/ total'");
-      assert.equal(findAll(mixedButton, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.danger && el.props.style?.width === 6).length, 1);
-      assert.equal(findAll(mixedButton, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1);
+      assert.deepEqual(coloredCounts(mixedButton, ctx.p.danger), ["1"]);
+      assert.deepEqual(coloredCounts(mixedButton, ctx.p.success), ["1"]);
     });
 
     await t.test("workspace and chat rows show a worktree bar without Git RPC data", () => {
