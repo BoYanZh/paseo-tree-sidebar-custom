@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as look from "../client/look.ts";
+import * as trailingLayout from "../client/tree/trailing-layout.ts";
 import * as settings from "../shared/sidebar-settings.ts";
 import { createReact, findAll, loadClient, typeName } from "./helpers/client-sandbox.ts";
 
@@ -24,6 +25,7 @@ function mountRow() {
       "../look": look,
       "../web": web,
       "../../shared/sidebar-settings": settings,
+      "./trailing-layout": trailingLayout,
       "./reveal": { useReveal: () => 1 },
       "./hover-card": { useRowCard: () => ({ ref, open: () => { cardOpens++; }, close() {} }) },
     },
@@ -34,7 +36,7 @@ function mountRow() {
     guard: (fn: unknown) => fn,
   };
   const props = {
-    depth: 0, active: false, label: "Chat", onPress() {}, ctx,
+    depth: 0, active: false, selected: false, label: "Chat", onPress() {}, ctx,
     children: (hovered: boolean) => hovered
       ? HoverActions({ items: [{ id: "archive", icon: "Archive", label: "Archive", onPress() {} }], ctx })
       : null,
@@ -47,6 +49,17 @@ function mountRow() {
     commit: () => { for (const effect of effects.splice(0)) effect(); },
   };
 }
+
+test("selecting a row leaves its trailing edge at the same inset", () => {
+  const h = mountRow();
+  const rest = h.pressable().props.style({ pressed: false });
+  h.row.update({ ...h.props, selected: true });
+  const selected = h.pressable().props.style({ pressed: false });
+  assert.equal(rest.borderWidth, 0);
+  assert.equal(selected.borderWidth, 1);
+  assert.equal(rest.paddingRight, trailingLayout.ROW_TRAILING_INSET);
+  assert.equal(selected.paddingRight + selected.borderWidth, rest.paddingRight);
+});
 
 test("archive appears on pointer move inside a replacement row without leave/re-enter", () => {
   const h = mountRow();

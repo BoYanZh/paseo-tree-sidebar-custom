@@ -9,7 +9,6 @@ import {
   DEFAULT_HOST_ICON,
   HOST_ICON_LUCIDE,
   hostColorForeground,
-  resolveHostAppearance,
   type ResolvedHostAppearance,
 } from "../../shared/host-appearance";
 import { worktreeKey } from "../../shared/project-rpc";
@@ -41,6 +40,8 @@ import { ArchiveButton } from "../archive";
 import { DetachModal, useDetach } from "../detach";
 import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
 import { Node } from "./node";
+import { HostBadge } from "./row-details";
+import { ROW_TRAILING_GAP, ROW_TRAILING_INSET, rowTrailingSlot } from "./trailing-layout";
 
 /** The head of one host's section, shown when more than one host is configured. */
 export const HostHeader = memo(function HostHeader({ hostId, ctx, expanded, disabled, onToggle, move, menu, onNewWorkspace, appearance, onEditAppearance }: {
@@ -635,8 +636,6 @@ export const ProjectRow = memo(function ProjectRow({
   const holdsActive = !open && activeKey !== null && ctx.workspaceProject.get(activeKey) === reference.key;
   const { p, g } = ctx;
   if (!name || !project) return null;
-  const hostAppearance = resolveHostAppearance(ctx.settings.hostAppearance, reference.hostId);
-  const hostColor = hostColorForeground(hostAppearance.color, p.dark ? "dark" : "light") ?? p.muted;
 
   const buildMenuItems = (): ContextMenuItem[] => [
     {
@@ -707,6 +706,7 @@ export const ProjectRow = memo(function ProjectRow({
 
   const headerHeight = projectHeaderHeight(ctx);
   const actionTop = Math.round((headerHeight - 24) / 2);
+  const trailingSlot = rowTrailingSlot(ctx.settings);
 
   return (
     <>
@@ -744,11 +744,11 @@ export const ProjectRow = memo(function ProjectRow({
           minHeight: headerHeight,
           paddingVertical: 0,
           paddingLeft: 8,
-          paddingRight: ctx.reordering ? 64 : 36,
+          paddingRight: ctx.reordering ? 64 : ROW_TRAILING_INSET + trailingSlot.width + ROW_TRAILING_GAP,
           borderRadius: 7,
           flexDirection: "row",
           alignItems: "center",
-          gap: 7,
+          gap: ROW_TRAILING_GAP,
           backgroundColor: pressed ? p.pressed : hovered ? p.hover : "transparent",
         })}
       >
@@ -765,6 +765,7 @@ export const ProjectRow = memo(function ProjectRow({
           selectable={false}
           style={{
             flex: 1,
+            minWidth: 0,
             color: holdsActive ? p.foreground : p.muted,
             fontSize: g.titleFontSize,
             fontWeight: "600",
@@ -774,16 +775,6 @@ export const ProjectRow = memo(function ProjectRow({
           {displayName}
         </Text>
         {pinned ? <Icon name="Pin" size={12} color={p.accent} /> : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
-          <Icon name={HOST_ICON_LUCIDE[hostAppearance.icon]} size={12} color={hostColor} />
-          <Text
-            numberOfLines={1}
-            selectable={false}
-            style={{ flexShrink: 1, color: hostColor, fontSize: g.titleFontSize - 1 }}
-          >
-            {host}
-          </Text>
-        </View>
         {foldedSummary ? (
           <FoldCapsule
             total={foldedSummary.totalCount}
@@ -795,6 +786,7 @@ export const ProjectRow = memo(function ProjectRow({
             ctx={ctx}
           />
         ) : null}
+        <HostBadge settings={ctx.settings} p={p} hostId={reference.hostId} host={host} />
       </Pressable>
       {ctx.reordering ? (
         <View style={{ position: "absolute", right: 6, top: actionTop, flexDirection: "row", gap: 2 }}>
@@ -802,25 +794,24 @@ export const ProjectRow = memo(function ProjectRow({
           <MoveButton up={false} disabled={index >= last} onPress={() => ctx.moveProject(reference.key, 1)} p={p} />
         </View>
       ) : (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={chat ? tc("newChat") : t("newWorkspaceIn", { name })}
-        hitSlop={6}
-        onPress={ctx.guard(() => ctx.view.navigation.openProject(reference))}
-        style={({ pressed }) => ({
-          position: "absolute",
-          right: 6,
-          top: actionTop,
-          width: 24,
-          height: 24,
-          borderRadius: 6,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: pressed ? p.pressed : "transparent",
-        })}
-      >
-        <Icon name="Plus" size={14} color={p.muted} />
-      </Pressable>
+        <View pointerEvents="box-none" style={{ position: "absolute", right: ROW_TRAILING_INSET, top: actionTop, ...trailingSlot, alignItems: "flex-end" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={chat ? tc("newChat") : t("newWorkspaceIn", { name })}
+            hitSlop={6}
+            onPress={ctx.guard(() => ctx.view.navigation.openProject(reference))}
+            style={({ pressed }) => ({
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              alignItems: "flex-end",
+              justifyContent: "center",
+              backgroundColor: pressed ? p.pressed : "transparent",
+            })}
+          >
+            <Icon name="Plus" size={14} color={p.muted} />
+          </Pressable>
+        </View>
       )}
     </View>
     </ContextMenuArea>

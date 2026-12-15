@@ -11,6 +11,7 @@ import { ProviderMark, StatusMark } from "../marks";
 import { ProjectPinDivider } from "../tree/project";
 import { HOVER_ICON, PinMark } from "../tree/row";
 import { HostBadge, RowFacts, WorkspaceTrailing } from "../tree/row-details";
+import { ROW_TRAILING_GAP, ROW_TRAILING_INSET, rowTrailingSlot } from "../tree/trailing-layout";
 import { chatText } from "../chat-strings";
 import { sidebarText } from "../sidebar-strings";
 import { extText } from "./ext-strings";
@@ -128,14 +129,14 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
         {projectSections ? (
           <>
             <View>
-              <ProjectHeader label={t("previewProject")} host={t("previewHost")} pinned g={g} p={p} />
+              <ProjectHeader label={t("previewProject")} host={t("previewHost")} pinned settings={settings} g={g} p={p} />
               {renderRows(project)}
             </View>
             {settings.showGeneral ? (
               <>
                 <ProjectPinDivider color={p.guide} />
                 <View>
-                  <ProjectHeader label={tc("title")} host={t("previewHost")} g={g} p={p} />
+                  <ProjectHeader label={tc("title")} host={t("previewHost")} settings={settings} g={g} p={p} />
                   {renderRows(general)}
                 </View>
               </>
@@ -161,29 +162,28 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
   );
 }
 
-function ProjectHeader({ label, host, pinned, g, p }: { label: string; host: string; pinned?: boolean; g: SidebarGeometry; p: Palette }) {
+function ProjectHeader({ label, host, pinned, settings, g, p }: { label: string; host: string; pinned?: boolean; settings: SidebarSettings; g: SidebarGeometry; p: Palette }) {
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 7,
+        gap: ROW_TRAILING_GAP,
         paddingLeft: 8,
-        paddingRight: 8,
+        paddingRight: ROW_TRAILING_INSET,
         minHeight: g.projectHeaderHeight,
         marginBottom: g.sectionHeaderGap,
       }}
     >
       <Icon name="ChevronDown" size={14} color={p.muted} />
-      <Text numberOfLines={1} style={{ flex: 1, color: p.muted, fontSize: g.titleFontSize, fontWeight: "600" }}>
+      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: p.muted, fontSize: g.titleFontSize, fontWeight: "600" }}>
         {label}
       </Text>
       {pinned ? <Icon name="Pin" size={12} color={p.accent} /> : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "45%" }}>
-        <Icon name="Server" size={12} color={p.muted} />
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: p.muted, fontSize: g.titleFontSize - 1 }}>{host}</Text>
+      <HostBadge settings={settings} p={p} hostId="preview" host={host} />
+      <View style={{ ...rowTrailingSlot(settings), alignItems: "flex-end" }}>
+        <Icon name="Plus" size={14} color={p.muted} />
       </View>
-      <Icon name="Plus" size={14} color={p.muted} />
     </View>
   );
 }
@@ -234,7 +234,7 @@ function PreviewRowView({
       details={row.sample ? { changeRequest: { number: 42, url: "", state: "open" }, checks: "passed", service: { name: "web", unhealthy: false } } : undefined}
     />
   ) : null;
-  const trailing = row.provider && (layout !== "quiet" || (row.sample && settings.rowDisplay.trailing === "activity")) ? (
+  const trailing = row.provider ? (
     <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
   const pins = (row.shortcut || row.levelPin) && <PinMark shortcut={!!row.shortcut} level={!!row.levelPin} ctx={{ p, g }} />;
@@ -246,7 +246,7 @@ function PreviewRowView({
         minHeight: g.rowMinHeight,
         paddingVertical: g.rowPaddingY,
         paddingLeft: left,
-        paddingRight: 10,
+        paddingRight: ROW_TRAILING_INSET - (showBorder ? 1 : 0),
         marginBottom: g.rowGap,
         borderRadius: 7,
         flexDirection: "row",
@@ -274,7 +274,7 @@ function PreviewRowView({
         </View>
       )}
       <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
           {title}
           {row.hovered ? null : pins}
           {layout !== "quiet" ? iconBadge : null}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as look from "../client/look.ts";
+import * as trailingLayout from "../client/tree/trailing-layout.ts";
 import * as rowDisplay from "../shared/row-display.ts";
 import * as hostAppearance from "../shared/host-appearance.ts";
 import * as hostFilter from "../shared/host-filter.ts";
@@ -18,6 +19,8 @@ const modules = {
   "../../shared/host-filter": hostFilter,
   "../../shared/sidebar-settings": sidebarSettings,
   "../../shared/sidebar-logic": sidebarLogic,
+  "./trailing-layout": trailingLayout,
+  "../tree/trailing-layout": trailingLayout,
   "@getpaseo/plugin/client": { ...translations, useHosts: () => [{ serverId: "mac", label: "Mac" }, { serverId: "devbox", label: "Devbox" }] },
   "@getpaseo/plugin/client/ui": { Icon: "Icon", useToast: () => ({ error() {} }) },
 };
@@ -27,7 +30,7 @@ const { LivePreview, PreviewRowView, ProjectHeader } = loadClient("client/sideba
     ...modules,
     "../tree/row": { HOVER_ICON: {} },
     "../tree/row-details": { HostBadge: "HostBadge", RowFacts: "RowFacts", WorkspaceTrailing: "WorkspaceTrailing" },
-    "../look": { selectionColors: () => ({ backgroundColor: "bg", borderColor: "transparent", barColor: null }) },
+    "../look": { selectionColors: () => ({ backgroundColor: "bg", borderColor: "border", barColor: null }) },
     "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark" },
   },
 });
@@ -117,6 +120,7 @@ test("Project headers use the owning host’s appearance and keep hide in the me
       "../marks": { StatusMark: "StatusMark" },
       "./context": { DragTargetContext: {} },
       "./row": { useDragSource: () => ({}), FoldCapsule },
+      "./row-details": { HostBadge },
       "../../shared/sidebar-perf": sidebarPerf,
       "../keyed-store": { useKeyed: () => summary },
     },
@@ -153,10 +157,23 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     const titleStyle = title.props.style({ pressed: false });
     assert.equal(titleStyle.minHeight, 24, "project headings must not reserve a full chat row's height");
     assert.equal(titleStyle.paddingVertical, 0, "the heading should not inherit chat padding");
-    const labels = named(title, "Text");
-    assert.deepEqual(labels.map(textOf), ["paseo", hostLabel]);
-    assert.equal(labels[1].props.style.color, color);
-    assert.equal(named(title, "Icon").find((el) => el.props.name === icon)?.props.color, color);
+    assert.deepEqual(named(title, "Text").map(textOf), ["paseo"]);
+    const badge = named(title, "HostBadge")[0];
+    assert.equal(badge.props.hostId, hostId);
+    const badgeView = HostBadge(badge.props);
+    const fact = named(badgeView, "Fact")[0];
+    assert.equal(fact.props.label, hostLabel);
+    assert.equal(fact.props.icon, icon);
+    assert.equal(fact.props.color ?? p.muted, color);
+    const plus = findAll(row.tree(), (el) => el.props.pointerEvents === "box-none")[0];
+    const activity = WorkspaceTrailing({ settings, p, diff: null, activityAt: "2026-12-05T12:00:00Z" });
+    const time = activity.type(activity.props);
+    assert.equal(plus.props.style.width, time.props.style.width);
+    assert.equal(plus.props.style.alignItems, "flex-end");
+    assert.equal(plus.props.style.right, trailingLayout.ROW_TRAILING_INSET);
+    assert.equal(titleStyle.paddingRight, plus.props.style.right + time.props.style.width + titleStyle.gap);
+    assert.equal(titleStyle.gap, trailingLayout.ROW_TRAILING_GAP);
+    assert.equal(title.props.children.at(-1), badge, "the Host column stays to the right of the folded capsule");
     assert.ok(!named(row.tree(), "Pressable").some((el) => el.props.accessibilityLabel === "hide"));
     assert.equal(named(row.tree(), "StatusMark").length, 0, "folded projects use a capsule, not a standalone blue ring");
     const capsule = named(title, "FoldCapsule")[0];
@@ -359,14 +376,17 @@ test("cross-host badges keep execution and delegation semantics without duplicat
   for (const grouping of ["status", "project", "host"] as const) {
     const props = { ...hostProps, parentHostId: "devbox", settings: { ...DEFAULT_SIDEBAR_SETTINGS, grouping } };
     const [fact, ...duplicates] = badgeFacts(props);
-    assert.equal(fact.props.label, grouping === "host" ? "delegatedBy: Devbox" : "Mac");
+    const delegated = grouping === "host";
+    assert.equal(fact.props.label, delegated ? "Devbox" : "Mac");
+    assert.equal(fact.props.icon, delegated ? "CornerDownRight" : "Server");
+    assert.equal(fact.props.accessibilityLabel, delegated ? "delegatedBy: Devbox" : "runningOn: Mac");
     assert.equal(duplicates.length, 0);
     const quiet = { ...props.settings, rowLayout: "quiet", rowDisplay: { ...props.settings.rowDisplay, host: false } };
     assert.equal(badgeFacts({ ...props, settings: quiet })[0].props.label, fact.props.label);
   }
   const host = { ...DEFAULT_SIDEBAR_SETTINGS, grouping: "host" as const };
   const explicitlyShown = { ...host, rowDisplay: { ...host.rowDisplay, host: true } };
-  assert.deepEqual(badgeFacts({ ...hostProps, parentHostId: "devbox", settings: explicitlyShown }).map((fact) => fact.props.label), ["delegatedBy: Devbox", "Mac"]);
+  assert.deepEqual(badgeFacts({ ...hostProps, parentHostId: "devbox", settings: explicitlyShown }).map((fact) => fact.props.label), ["Devbox", "Mac"]);
 });
 const sample = {
   p,
@@ -401,12 +421,25 @@ test("normal host badges follow display settings, but out-of-filter rows always 
   assert.equal(remote.props.label, "remoteHost");
 });
 
-test("preview leaves the time at the right edge with Host between the status and the time", () => {
-  for (const layout of ["single", "two-line"] as const) {
-    const tree = preview(layout, { sample: true });
-    const [badge] = named(tree, "HostBadge");
-    const titleLine = findAll(tree, (el) => el.props.children?.includes?.(badge))[0];
-    assert.deepEqual(Array.from(titleLine.props.children.filter(Boolean).slice(-3), typeName), ["StatusMark", "HostBadge", "WorkspaceTrailing"]);
+test("preview keeps the Host column aligned across project headers, selected rows and trailing modes", () => {
+  for (const layout of ["single", "two-line"] as const) for (const trailing of ["activity", "diff", "none"] as const) {
+    const settings = { ...DEFAULT_SIDEBAR_SETTINGS, rowLayout: layout, rowDisplay: { ...DEFAULT_SIDEBAR_SETTINGS.rowDisplay, trailing } };
+    const g = computeGeometry(settings);
+    const header = ProjectHeader({ label: "Project", host: "Mac", settings, g, p });
+    const previewPlus = header.props.children.at(-1).props.style;
+    for (const active of [false, true]) {
+      const tree = PreviewRowView({ row: { depth: 0, label: "Title", provider: "claude", status: "done", sample: true, active }, settings, g, p });
+      const [badge] = named(tree, "HostBadge");
+      const titleLine = findAll(tree, (el) => el.props.children?.includes?.(badge))[0];
+      assert.deepEqual(Array.from(titleLine.props.children.filter(Boolean).slice(-3), typeName), ["StatusMark", "HostBadge", "WorkspaceTrailing"]);
+      const rowStyle = tree.props.style;
+      const trailingEl = named(tree, "WorkspaceTrailing")[0];
+      const slot = WorkspaceTrailing(trailingEl.props);
+      const rendered = typeof slot.type === "function" ? slot.type(slot.props) : slot;
+      assert.equal(rendered.props.style.width, previewPlus.width);
+      assert.equal(rowStyle.paddingRight + rowStyle.borderWidth + titleLine.props.style.gap, header.props.style.paddingRight + header.props.style.gap);
+      assert.equal(HostBadge(badge.props).props.style.width, HostBadge(named(header, "HostBadge")[0].props).props.style.width);
+    }
   }
   assert.equal(named(preview("quiet", { sample: true }), "HostBadge").length, 0);
 });
@@ -476,10 +509,26 @@ test("activity fallbacks handle singular, plural, and just now", () => {
   }
 });
 
+test("short, long and unavailable activity share the same right-aligned slot", () => {
+  const blank = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: null });
+  const invalid = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: "invalid" });
+  const small = renderActivity({}, "en", 8);
+  const long = renderActivity({}, "zh-CN", 59);
+  assert.equal(textOf(small), "8m");
+  assert.equal(textOf(long), "59分钟");
+  for (const time of [small, long]) {
+    assert.equal(time.props.style.textAlign, "right");
+    assert.equal(time.props.style.width, blank.props.style.width);
+    assert.equal(time.props.style.width, invalid.type(invalid.props).props.style.width);
+  }
+});
+
 test("the trailing slot displays diff stats or activity, not both", () => {
   const props = { p, activityAt: "2026-12-05T12:00:00Z", diff: { additions: 575358, deletions: 1 } };
-  const diff = WorkspaceTrailing({ ...props, settings: { ...DEFAULT_SIDEBAR_SETTINGS, rowDisplay: { ...rowDisplay.DEFAULT_ROW_DISPLAY, trailing: "diff" } } });
+  const settings = { ...DEFAULT_SIDEBAR_SETTINGS, rowDisplay: { ...rowDisplay.DEFAULT_ROW_DISPLAY, trailing: "diff" as const } };
+  const diff = WorkspaceTrailing({ ...props, settings });
   assert.equal(textOf(diff), "+575k −1");
+  assert.equal(diff.props.style.width, WorkspaceTrailing({ ...props, settings, diff: null }).props.style.width);
   assert.equal(typeName(WorkspaceTrailing({ ...props, settings: DEFAULT_SIDEBAR_SETTINGS })), "Activity");
 });
 

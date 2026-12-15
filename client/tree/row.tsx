@@ -14,6 +14,7 @@ import { runningSubtasks } from "../../shared/sidebar-perf";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
 import { extText } from "../sidebar/ext-strings";
 import { type SelectionModifiers } from "../../shared/sidebar-selection";
+import { ROW_TRAILING_INSET } from "./trailing-layout";
 import {
   TrailContext,
   type DragTarget,
@@ -251,7 +252,7 @@ export function Row({
         minHeight: g.rowMinHeight,
         paddingVertical: g.rowPaddingY,
         paddingLeft: g.slotX(depth),
-        paddingRight: 10,
+        paddingRight: ROW_TRAILING_INSET - (showBorder ? 1 : 0),
         borderRadius: 7,
         marginBottom: g.rowGap,
         flexDirection: "row",

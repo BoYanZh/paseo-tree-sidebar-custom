@@ -22,6 +22,7 @@ import { runAiRetitle, useRetitleAvailable } from "../retitle";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
 import { HoverButton } from "../tree/row";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
+import { ROW_TRAILING_GAP, ROW_TRAILING_INSET } from "../tree/trailing-layout";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt, type ActivityFreezeMap } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
@@ -225,6 +226,7 @@ const PinnedRow = memo(function PinnedRow({
     : inWorkspace && !activeAgent;
   const bucket = rootAgent?.bucket ?? "done";
   const sel = selectionColors(p, settings.selectionStyle);
+  const borderWidth = active && sel.borderColor !== "transparent" ? 1 : 0;
   const layout = settings.rowLayout;
   const facts = layout === "quiet" ? null : <WorkspaceRowDetails
     settings={settings} p={p} fields={{ reference, project: ws.projectName, branch: ws.branch, labels: ws.labels }}
@@ -321,13 +323,13 @@ const PinnedRow = memo(function PinnedRow({
           minHeight: g.rowMinHeight,
           paddingVertical: g.rowPaddingY,
           paddingLeft: 10,
-          paddingRight: 10,
+          paddingRight: ROW_TRAILING_INSET - borderWidth,
           borderRadius: 7,
           marginBottom: g.rowGap,
           flexDirection: "row",
           alignItems: layout === "two-line" ? "flex-start" : "center",
           gap: 7,
-          borderWidth: active && sel.borderColor !== "transparent" ? 1 : 0,
+          borderWidth,
           borderColor: active ? sel.borderColor : "transparent",
           backgroundColor: active
             ? sel.backgroundColor
@@ -354,7 +356,7 @@ const PinnedRow = memo(function PinnedRow({
         ) : null}
         {mark}
         <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 numberOfLines={1}

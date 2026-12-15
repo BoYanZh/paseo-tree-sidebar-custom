@@ -9,6 +9,7 @@ import { shownBranches } from "../../shared/sidebar-perf";
 import { worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
+import { ROW_TRAILING_GAP } from "./trailing-layout";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 import {
   ProviderMark,
@@ -502,7 +503,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         const trailing = <WorkspaceTrailing settings={settings} p={p} diff={workspaceDiff} activityAt={root?.activityAt ?? ws.activityAt} />;
         const body = (
           <>
-            <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
               {title}{pins}{iconBadge}
               {layout === "single" ? facts : null}
               {status}
@@ -895,7 +896,7 @@ export const AgentRow = memo(function AgentRow({
         const trailing = <WorkspaceTrailing settings={settings} p={p} diff={ownDiff} activityAt={agent.activityAt} />;
         const body = (
           <>
-            <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
               {title}{pins}{iconBadge}
               {layout === "single" ? facts : null}
               {status}

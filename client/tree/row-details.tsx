@@ -9,6 +9,7 @@ import type { SidebarSettings } from "../../shared/sidebar-settings";
 import type { Palette } from "../look";
 import { rowDisplayText } from "../sidebar/row-display-strings";
 import { useWorkspaceDetails } from "../sidebar/use-workspace-details";
+import { ROW_HOST_SLOT, rowTrailingSlot } from "./trailing-layout";
 
 interface FactFields {
   branch: string | null;
@@ -70,11 +71,12 @@ export function HostBadge({ settings, p, hostId, host, delegate = false }: {
   const { t } = useTranslation(rowDisplayText);
   const name = host || t("remoteHost");
   const { icon, color } = resolveHostAppearance(settings.hostAppearance, hostId);
+  // Use the arrow and accessible label for delegation so the host name fits in the column.
   return (
-    <View style={{ maxWidth: "45%", flexShrink: 1, minWidth: 0 }}>
+    <View style={ROW_HOST_SLOT}>
       <Fact
         icon={delegate ? "CornerDownRight" : HOST_ICON_LUCIDE[icon]}
-        label={delegate ? t("delegatedBy", { host: name }) : name}
+        label={name}
         accessibilityLabel={t(delegate ? "delegatedBy" : "runningOn", { host: name })}
         color={hostColorForeground(color, p.dark ? "dark" : "light")}
         p={p}
@@ -186,11 +188,11 @@ function tryActivityFormat(format: () => string | undefined): string | undefined
   }
 }
 
-function Activity({ timestamp, p }: { timestamp: string; p: Palette }) {
+function Activity({ timestamp, p, slot }: { timestamp: string; p: Palette; slot: ReturnType<typeof rowTrailingSlot> }) {
   const { locale, t } = useTranslation(rowDisplayText);
   const now = useSyncExternalStore(subscribeClock, readClock, readClock);
   const age = activityAge(timestamp, now * 60_000);
-  if (!age) return null;
+  if (!age) return <View style={slot} />;
   let accessibleAge: string;
   let label: string;
   if (age.value === 0) {
@@ -211,7 +213,7 @@ function Activity({ timestamp, p }: { timestamp: string; p: Palette }) {
   }
   return (
     <Text accessible accessibilityLabel={`${t("activity")}: ${accessibleAge}`} numberOfLines={1}
-      style={{ color: p.muted, fontSize: 11, lineHeight: 15, flexShrink: 0, fontVariant: ["tabular-nums"] }}>
+      style={{ ...slot, color: p.muted, fontSize: 11, lineHeight: 15, textAlign: "right", fontVariant: ["tabular-nums"] }}>
       {label}
     </Text>
   );
@@ -221,10 +223,14 @@ export function WorkspaceTrailing({ settings, p, diff, activityAt }: {
   settings: SidebarSettings; p: Palette; diff: Diff | null; activityAt: string | null;
 }) {
   const { t } = useTranslation(rowDisplayText);
-  if (settings.rowDisplay.trailing === "activity" && activityAt) return <Activity timestamp={activityAt} p={p} />;
-  if (settings.rowLayout === "quiet" || settings.rowDisplay.trailing !== "diff" || !diff || diff.additions + diff.deletions === 0) return null;
+  const slot = rowTrailingSlot(settings);
+  if (settings.rowDisplay.trailing === "activity" && activityAt) return <Activity timestamp={activityAt} p={p} slot={slot} />;
+  if (settings.rowLayout === "quiet" || settings.rowDisplay.trailing !== "diff" || !diff || diff.additions + diff.deletions === 0) {
+    // Keep the Host column fixed even when there's nothing to show in the trailing slot.
+    return <View style={slot} />;
+  }
   return (
-    <View accessible accessibilityLabel={`${t("diff")}: +${diff.additions} −${diff.deletions}`} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 3 }}>
+    <View accessible accessibilityLabel={`${t("diff")}: +${diff.additions} −${diff.deletions}`} style={{ ...slot, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 3 }}>
       <Icon name="FileDiff" size={11} color={p.muted} />
       <Text style={{ fontSize: 11, lineHeight: 15, fontVariant: ["tabular-nums"] }}>
         <Text style={{ color: p.success }}>+{shortCount(diff.additions)}</Text>
