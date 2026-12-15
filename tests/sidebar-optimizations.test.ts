@@ -949,22 +949,26 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       assert.equal(findAll(expanded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success).length, 0,
         "expanded child already shows its own status");
 
-      const mixedParent = { kind: "agent" as const, key: "mixed-parent", ownsWorkspace: false, children: [child, failedChild, doneChild] };
+      const runningChild = { kind: "agent" as const, key: "running-child", ownsWorkspace: false, children: [] };
+      const mixedParent = { kind: "agent" as const, key: "mixed-parent", ownsWorkspace: false, children: [child, failedChild, runningChild, doneChild] };
       const mixedSummaries = sidebarPerf.computeDescendantSummaries(
         [{ projectKey: "project", roots: [mixedParent] }],
         new Map([
           [child.key, { bucket: "attention" as const, activeTurn: false }],
           [failedChild.key, { bucket: "failed" as const, activeTurn: false }],
+          [runningChild.key, { bucket: "running" as const, activeTurn: true }],
         ]),
       );
       const mixedFolded = RowCapsule({ node: mixedParent, open: false, running: null, ctx: { ...ctx, descendantSummary: mixedSummaries } });
       const mixedButton = findAll(mixedFolded, el => el.type === "Pressable")[0]!;
       assert.equal(mixedButton.props.style({ pressed: false }).backgroundColor, ctx.p.hover,
-        "mixed failed + unread statuses stay on a neutral pill without clashing red/green tints");
-      assert.equal(textOf(mixedButton), "11/3",
-        "mixed statuses both lead before '/ total'");
-      assert.equal(findAll(mixedFolded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.danger && el.props.style?.width === 6).length, 1);
-      assert.equal(findAll(mixedFolded, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1);
+        "mixed failed + unread + running statuses stay on a neutral pill without clashing tints");
+      assert.equal(findAll(mixedButton, el => el.props.name === "GitFork").length, 1,
+        "running subtasks fork icon renders inside the capsule");
+      assert.equal(textOf(mixedButton), "111/4",
+        "running fork and alert statuses all lead before '/ total'");
+      assert.equal(findAll(mixedButton, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.danger && el.props.style?.width === 6).length, 1);
+      assert.equal(findAll(mixedButton, el => el.type === "View" && el.props.style?.backgroundColor === ctx.p.success && el.props.style?.width === 6).length, 1);
     });
 
     await t.test("workspace and chat rows show a worktree bar without Git RPC data", () => {

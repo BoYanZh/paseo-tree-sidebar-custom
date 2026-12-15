@@ -346,8 +346,8 @@ export function RowCapsule({
   const subtaskLabel = t("runningSubtasks", { n: delegated });
   const subtaskMark = delegated > 0 ? (
     <View accessible accessibilityLabel={subtaskLabel} style={{ flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "center" }}>
-      <Icon name="GitFork" size={12} color={p.running} />
-      <Text style={{ fontSize: 11, color: p.running, fontWeight: "600" }}>{delegated}</Text>
+      <Icon name="GitFork" size={11} color={p.running} />
+      <Text style={{ fontSize: 11, lineHeight: 14, color: p.running, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{delegated}</Text>
     </View>
   ) : null;
   // The signal survives hiding running-item rows, without drawing a fold button that can open nothing.
@@ -365,8 +365,9 @@ export function RowCapsule({
   if (!shown && attention > 0) leads.push({ kind: "attention", n: attention, color: p.success });
   if (busy > 0 && delegated === 0) leads.push({ kind: "busy", n: busy, color: p.running });
   const visibleLeads = leads.slice(0, 2);
+  const hasLeads = delegated > 0 || visibleLeads.length > 0;
   // Tint the pill only when a single folded alert owns it; mixed statuses use a neutral pill to avoid clashing.
-  const singleTone = !shown && visibleLeads.length === 1 ? visibleLeads[0]!.kind : null;
+  const singleTone = !shown && delegated === 0 && visibleLeads.length === 1 ? visibleLeads[0]!.kind : null;
   const bg = singleTone === "needs"
     ? p.warningTint
     : singleTone === "failed"
@@ -383,8 +384,6 @@ export function RowCapsule({
         : p.muted;
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   return (
-    <>
-    {subtaskMark}
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs, finished: attention })}
@@ -406,9 +405,10 @@ export function RowCapsule({
         alignSelf: "center",
       })}
     >
-      {visibleLeads.length > 0 ? (
+      {hasLeads ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            {subtaskMark}
             {visibleLeads.map((item) => (
               <View key={item.kind} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: item.color }} />
@@ -419,10 +419,9 @@ export function RowCapsule({
           <Text style={{ ...num, color: p.muted, opacity: 0.55 }}>/</Text>
         </>
       ) : null}
-      <Text style={{ ...num, color: p.muted, fontWeight: visibleLeads.length > 0 ? "500" : "600" }}>{total}</Text>
+      <Text style={{ ...num, color: p.muted, fontWeight: hasLeads ? "500" : "600" }}>{total}</Text>
       <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={chevron} />
     </Pressable>
-    </>
   );
 }
 
