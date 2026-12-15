@@ -938,8 +938,10 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(statusGroup.props.style.gap, 4, "both row types leave breathing room beside the capsule");
         assert.equal(capsule.props.open, false);
         const badge = renderCapsule(capsule.props);
-        assert.equal(findAll(badge, el => el.props.name === "GitFork").length, 1);
-        assert.equal(textOf(findAll(badge, el => el.props.accessibilityLabel === "runningSubtasks:2")[0]), "2");
+        assert.equal(findAll(badge, el => el.type === "Icon").length, 0, "only the blue count is shown");
+        const count = findAll(badge, el => el.type === "Text" && el.props.accessibilityLabel === "runningSubtasks:2")[0]!;
+        assert.equal(textOf(count), "2");
+        assert.equal(count.props.style.color, ctx.p.running);
         assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
       }
       const child = { kind: "agent" as const, key: "unseen-child", ownsWorkspace: false, children: [] };
@@ -985,10 +987,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const mixedButton = findAll(mixedFolded, el => el.type === "Pressable")[0]!;
       assert.equal(mixedButton.props.style({ pressed: false }).backgroundColor, ctx.p.hover,
         "mixed failed + unread + running statuses keep the capsule neutral");
-      assert.equal(findAll(mixedButton, el => el.props.name === "GitFork").length, 1,
-        "running subtasks fork icon renders inside the capsule");
+      assert.deepEqual(findAll(mixedButton, el => el.type === "Icon").map(el => el.props.name), ["ChevronRight"],
+        "the chevron is the capsule's only icon");
       assert.equal(textOf(mixedButton), "111/4",
-        "running fork and alert statuses all lead before '/ total'");
+        "running and alert counts all lead before '/ total'");
+      assert.deepEqual(coloredCounts(mixedButton, ctx.p.running), ["1"]);
+      assert.equal(textOf(findAll(mixedButton, el => el.props.accessibilityLabel === "runningSubtasks:1")[0]), "1");
       assert.deepEqual(coloredCounts(mixedButton, ctx.p.danger), ["1"]);
       assert.deepEqual(coloredCounts(mixedButton, ctx.p.success), ["1"]);
     });

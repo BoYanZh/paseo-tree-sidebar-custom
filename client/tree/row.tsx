@@ -381,15 +381,13 @@ export function FoldCapsule({
 }) {
   const { t } = useTranslation(extText);
   const { p } = ctx;
-  const subtaskLabel = t("runningSubtasks", { n: delegated });
-  const subtaskMark = delegated > 0 ? (
-    <View accessible accessibilityLabel={subtaskLabel} style={{ flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "center" }}>
-      <Icon name="GitFork" size={11} color={p.running} />
-      <Text style={{ fontSize: 11, lineHeight: 14, color: p.running, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{delegated}</Text>
-    </View>
+  const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
+  const subtaskCount = delegated > 0 ? (
+    <Text accessible accessibilityLabel={t("runningSubtasks", { n: delegated })}
+      style={{ ...num, color: p.running, fontWeight: "600", alignSelf: "center" }}>{delegated}</Text>
   ) : null;
   // The signal survives hiding running-item rows, without drawing a fold button that can open nothing.
-  if (total === 0) return subtaskMark;
+  if (total === 0) return subtaskCount;
   // Status indicators shown before "/ total". Expanded children already show their own failed/unread dots.
   const leads: Array<{ kind: "needs" | "failed" | "attention" | "busy"; n: number; color: string }> = [];
   if (needs > 0) leads.push({ kind: "needs", n: needs, color: p.warning });
@@ -398,7 +396,6 @@ export function FoldCapsule({
   if (busy > 0 && delegated === 0) leads.push({ kind: "busy", n: busy, color: p.running });
   const visibleLeads = leads.slice(0, 2);
   const hasLeads = delegated > 0 || visibleLeads.length > 0;
-  const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
   const style = {
     height: 20,
     paddingLeft: 5,
@@ -415,7 +412,7 @@ export function FoldCapsule({
       {hasLeads ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            {subtaskMark}
+            {subtaskCount}
             {visibleLeads.map((item) => (
               <Text key={item.kind} style={{ ...num, color: item.color, fontWeight: "600" }}>{item.n}</Text>
             ))}

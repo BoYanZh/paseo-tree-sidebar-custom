@@ -185,7 +185,7 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     const renderedCapsule = FoldCapsule(capsule.props);
     assert.equal(renderedCapsule.props.style.backgroundColor, p.hover);
     assert.equal(named(renderedCapsule, "Pressable").length, 0, "the project header owns the click; no nested button");
-    assert.equal(named(renderedCapsule, "Icon").at(-1)?.props.name, "ChevronRight");
+    assert.deepEqual(named(renderedCapsule, "Icon").map((el) => el.props.name), ["ChevronRight"]);
     title.props.onPress();
     assert.equal(toggled.at(-1), props.reference.key);
     row.update({ ...props, open: true, hasVisibleBody: true });
