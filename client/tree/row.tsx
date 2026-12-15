@@ -395,8 +395,8 @@ export function RowCapsule({
       }}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
         height: 20,
-        paddingLeft: 7,
-        paddingRight: 5,
+        paddingLeft: 5,
+        paddingRight: 4,
         borderRadius: 10,
         backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : bg,
         flexDirection: "row",

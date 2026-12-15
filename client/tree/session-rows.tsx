@@ -484,11 +484,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         const archiveVisible = settings.hoverActions.includes("archive")
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
-          <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
-          </>
+          </View>
         );
         const layout = settings.rowLayout;
         const iconBadge = layout !== "quiet" && worktree && badge && showIconBadge
@@ -872,11 +872,11 @@ export const AgentRow = memo(function AgentRow({
         const archiveVisible = settings.hoverActions.includes("archive")
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
-          <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
-          </>
+          </View>
         );
         const layout = settings.rowLayout;
         const iconBadge = layout !== "quiet" && worktree && badge && showIconBadge
