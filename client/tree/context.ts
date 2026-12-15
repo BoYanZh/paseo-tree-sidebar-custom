@@ -14,7 +14,6 @@ import { type ActivePath } from "../../shared/sidebar-logic";
 import { type ActivityFreezeMap } from "../../shared/activity-freeze";
 import { type NodeDescendantSummary } from "../../shared/sidebar-perf";
 import { type Palette } from "../look";
-import type { Bucket } from "../look";
 import { type ProviderSubagents } from "../running-items";
 import { type KeyedStore } from "../keyed-store";
 import { type ContextMenuItem } from "../sidebar/context-menu";
@@ -149,10 +148,8 @@ export interface Ctx {
   activeArchiveWorkspaces: KeyedStore<boolean>;
   /** Workspace key → sole chat key, or null when multiple chats exist. Includes hidden chats. */
   soleArchiveChats: KeyedStore<string | null>;
-  /** Projects that contain at least one pending-permission agent (value true), computed once at top level. */
-  projectPendingPermissions: KeyedStore<boolean>;
-  /** Most urgent workspace indicator per project computed once at top level. */
-  projectUrgent: KeyedStore<Bucket>;
+  /** Folded project capsules subscribe to their own aggregate. */
+  projectSummary: KeyedStore<NodeDescendantSummary>;
   /** Agents that currently have live background work, replacing per-node `useAgent` hooks. */
   backgroundWorkAgentKeys: ReadonlySet<string>;
   /** The git worktree of each session folder on the plugin's own host, keyed by `worktreeKey(hostId, cwd)`;

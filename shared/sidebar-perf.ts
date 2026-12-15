@@ -57,6 +57,67 @@ function rankToBucket(rank: number): SidebarBucket {
   return rank < URGENT_BUCKETS.length ? URGENT_BUCKETS[rank]! : "done";
 }
 
+function nodeAgentKey(node: TreeNode): string | null {
+  return node.kind === "agent" ? node.key : node.agentKey;
+}
+
+const NO_LINKED_AGENTS: ReadonlySet<string> = new Set();
+
+function summarizeChildren(
+  children: readonly TreeNode[],
+  summaryOf: (child: TreeNode) => NodeDescendantSummary | undefined,
+  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+  providerRunningCount = 0,
+  linkedAgents = NO_LINKED_AGENTS,
+  providerCounts?: ReadonlyMap<string, number>,
+): NodeDescendantSummary {
+  let totalCount = linkedAgents.size;
+  let runningCount = 0;
+  let needsCount = 0;
+  let failedCount = 0;
+  let attentionCount = 0;
+  let hasActiveDescendants = false;
+  let hasPendingPermission = false;
+  let bestRank = URGENT_BUCKETS.length;
+
+  function countAgent(agent: string | null) {
+    const status = agent === null ? undefined : agentStatus.get(agent);
+    if (!status) return;
+    if (status.bucket === "needs_input") needsCount += 1;
+    else if (status.bucket === "running" && !status.pendingPermission) runningCount += 1;
+    else if (status.bucket === "failed") failedCount += 1;
+    else if (status.bucket === "attention") attentionCount += 1;
+    hasActiveDescendants ||= status.activeTurn;
+    hasPendingPermission ||= status.pendingPermission === true;
+    bestRank = Math.min(bestRank, urgentRank(status.bucket));
+  }
+
+  for (const child of children) {
+    const summary = summaryOf(child);
+    totalCount += 1 + (summary?.totalCount ?? 0);
+    if (summary) {
+      runningCount += summary.runningCount;
+      providerRunningCount += summary.providerRunningCount;
+      needsCount += summary.needsCount;
+      failedCount += summary.failedCount;
+      attentionCount += summary.attentionCount;
+      hasActiveDescendants ||= summary.hasActiveDescendants;
+      hasPendingPermission ||= summary.hasPendingPermission;
+      bestRank = Math.min(bestRank, urgentRank(summary.urgentBelow));
+    }
+    countAgent(nodeAgentKey(child));
+  }
+  for (const key of linkedAgents) {
+    countAgent(key);
+    providerRunningCount += providerCounts?.get(key) ?? 0;
+  }
+
+  return {
+    totalCount, providerRunningCount, runningCount, hasActiveDescendants, hasPendingPermission,
+    urgentBelow: rankToBucket(bestRank), needsCount, failedCount, attentionCount,
+  };
+}
+
 /**
  * Single bottom-up O(N) pass over the project forest that computes each node's descendant
  * count, running count, active-turn flag, pending-permission flag, and most urgent state.
@@ -70,57 +131,9 @@ export function computeDescendantSummaries(
   const summaries = new Map<string, NodeDescendantSummary>();
 
   const visit = (node: TreeNode): NodeDescendantSummary => {
-    let totalCount = 0;
-    const agent = node.kind === "agent" ? node.key : node.agentKey;
-    let providerRunningCount = agent ? providerCounts?.get(agent) ?? 0 : 0;
-    let runningCount = 0;
-    let needsCount = 0;
-    let failedCount = 0;
-    let attentionCount = 0;
-    let hasActiveDescendants = false;
-    let hasPendingPermission = false;
-    let bestRank = URGENT_BUCKETS.length;
-
-    for (const child of node.children) {
-      const childSummary = visit(child);
-      totalCount += 1 + childSummary.totalCount;
-      runningCount += childSummary.runningCount;
-      providerRunningCount += childSummary.providerRunningCount;
-      needsCount += childSummary.needsCount;
-      failedCount += childSummary.failedCount;
-      attentionCount += childSummary.attentionCount;
-      if (childSummary.hasActiveDescendants) hasActiveDescendants = true;
-      if (childSummary.hasPendingPermission) hasPendingPermission = true;
-      const childBelowRank = urgentRank(childSummary.urgentBelow);
-      if (childBelowRank < bestRank) bestRank = childBelowRank;
-
-      const childAgentKey = child.kind === "agent" ? child.key : child.agentKey;
-      if (childAgentKey) {
-        const status = agentStatus.get(childAgentKey);
-        if (status) {
-          if (status.bucket === "running" && !status.pendingPermission) runningCount += 1;
-          else if (status.bucket === "needs_input") needsCount += 1;
-          else if (status.bucket === "failed") failedCount += 1;
-          else if (status.bucket === "attention") attentionCount += 1;
-          if (status.activeTurn) hasActiveDescendants = true;
-          if (status.pendingPermission) hasPendingPermission = true;
-          const ownRank = urgentRank(status.bucket);
-          if (ownRank < bestRank) bestRank = ownRank;
-        }
-      }
-    }
-
-    const summary: NodeDescendantSummary = {
-      totalCount,
-      providerRunningCount,
-      runningCount,
-      hasActiveDescendants,
-      hasPendingPermission,
-      urgentBelow: rankToBucket(bestRank),
-      needsCount,
-      failedCount,
-      attentionCount,
-    };
+    const agent = nodeAgentKey(node);
+    const ownProviderCount = agent ? providerCounts?.get(agent) ?? 0 : 0;
+    const summary = summarizeChildren(node.children, visit, agentStatus, ownProviderCount);
     summaries.set(node.key, summary);
     return summary;
   };
@@ -132,6 +145,51 @@ export function computeDescendantSummaries(
   }
 
   return summaries;
+}
+
+export const PROJECT_INDICATOR_SEP = "\u001f";
+
+/** Project headers include root rows, idle workspaces and sessions represented by cross-project pointers. */
+export function computeProjectSummaries(
+  blocks: readonly ProjectTree[],
+  summaries: ReadonlyMap<string, NodeDescendantSummary>,
+  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
+  providerCounts?: ReadonlyMap<string, number>,
+  workspaceIndicators: readonly { readonly key: string; readonly items: readonly unknown[] }[] = [],
+): ReadonlyMap<string, NodeDescendantSummary> {
+  const result = new Map(blocks.map((block) => [
+    block.projectKey,
+    summarizeChildren(
+      [...block.roots, ...(block.idle ?? [])],
+      (node) => summaries.get(node.key),
+      agentStatus,
+      0,
+      new Set(block.pointers?.flatMap((pointer) => pointer.agents)),
+      providerCounts,
+    ),
+  ]));
+  // Workspace indicators also cover chats omitted from the tree. They are lower bounds,
+  // not extra chats: adding them would double-count agents already represented above.
+  for (const group of workspaceIndicators) {
+    const sep = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
+    if (sep <= 0 || group.items.length === 0) continue;
+    const key = group.key.slice(0, sep);
+    const bucket = group.key.slice(sep + 1) as SidebarBucket;
+    const summary = result.get(key);
+    if (!summary || !URGENT_BUCKETS.includes(bucket)) continue;
+    const n = group.items.length;
+    result.set(key, {
+      ...summary,
+      totalCount: Math.max(summary.totalCount, n),
+      runningCount: Math.max(summary.runningCount, bucket === "running" ? n : 0),
+      needsCount: Math.max(summary.needsCount, bucket === "needs_input" ? n : 0),
+      failedCount: Math.max(summary.failedCount, bucket === "failed" ? n : 0),
+      attentionCount: Math.max(summary.attentionCount, bucket === "attention" ? n : 0),
+      hasActiveDescendants: summary.hasActiveDescendants || bucket === "running",
+      urgentBelow: rankToBucket(Math.min(urgentRank(summary.urgentBelow), urgentRank(bucket))),
+    });
+  }
+  return result;
 }
 
 /**
@@ -159,64 +217,6 @@ export function computeProjectIndex(
     }
   }
   return map;
-}
-
-/**
- * Computes which projects have at least one pending-permission agent anywhere in their tree,
- * reusing the already-computed `descendantSummary` map in O(R) without recursive walks.
- */
-export function computeProjectPendingPermissions(
-  blocks: readonly ProjectTree[],
-  summaries: ReadonlyMap<string, NodeDescendantSummary>,
-  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
-): ReadonlySet<string> {
-  const pending = new Set<string>();
-  for (const block of blocks) {
-    for (const root of block.roots) {
-      if (summaries.get(root.key)?.hasPendingPermission) {
-        pending.add(block.projectKey);
-        break;
-      }
-      const rootAgentKey = root.kind === "agent" ? root.key : root.agentKey;
-      if (rootAgentKey && agentStatus.get(rootAgentKey)?.pendingPermission) {
-        pending.add(block.projectKey);
-        break;
-      }
-    }
-  }
-  return pending;
-}
-
-export const PROJECT_INDICATOR_SEP = "\u001f";
-
-/**
- * Computes the most urgent workspace indicator per project from one grouped `useWorkspaces`
- * query (`${projectKey}\u001f${indicator}`), replacing 4 `useWorkspaces` hooks per ProjectRow.
- */
-export function computeProjectUrgency(
-  groups: readonly { readonly key: string; readonly items: readonly unknown[] }[],
-): ReadonlyMap<string, SidebarBucket> {
-  const bestRankByProject = new Map<string, number>();
-
-  for (const group of groups) {
-    if (group.items.length === 0) continue;
-    const sepIndex = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
-    if (sepIndex <= 0) continue;
-    const projectKey = group.key.slice(0, sepIndex);
-    const indicator = group.key.slice(sepIndex + 1) as SidebarBucket;
-    const rank = urgentRank(indicator);
-    if (rank >= URGENT_BUCKETS.length) continue;
-    const prev = bestRankByProject.get(projectKey);
-    if (prev === undefined || rank < prev) {
-      bestRankByProject.set(projectKey, rank);
-    }
-  }
-
-  const result = new Map<string, SidebarBucket>();
-  for (const [projectKey, rank] of bestRankByProject) {
-    result.set(projectKey, rankToBucket(rank));
-  }
-  return result;
 }
 
 export function runningSubtasks(summary: NodeDescendantSummary | undefined): number {
@@ -302,22 +302,4 @@ export function shareUnchanged<V>(
 /** The branches shown on a row's line: the first `max`, and how many more there are. */
 export function shownBranches<T>(branches: readonly T[], max = 2): { shown: readonly T[]; more: number } {
   return branches.length <= max ? { shown: branches, more: 0 } : { shown: branches.slice(0, max), more: branches.length - max };
-}
-
-export function mergeProjectUrgency(
-  fromWorkspaces: ReadonlyMap<string, SidebarBucket>,
-  blocks: readonly ProjectTree[],
-  agentStatus: ReadonlyMap<string, AgentStatusEntry>,
-  summaries: ReadonlyMap<string, NodeDescendantSummary>,
-): ReadonlyMap<string, SidebarBucket> {
-  const result = new Map(fromWorkspaces);
-  for (const block of blocks) {
-    if (result.has(block.projectKey)) continue;
-    const unread = block.roots.some((root) => {
-      const own = root.kind === "agent" ? root.key : root.agentKey;
-      return (own !== null && agentStatus.get(own)?.bucket === "attention") || summaries.get(root.key)?.urgentBelow === "attention";
-    });
-    if (unread) result.set(block.projectKey, "attention");
-  }
-  return result;
 }

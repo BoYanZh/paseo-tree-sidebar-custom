@@ -76,7 +76,7 @@ const STATUS_LABEL = {
   done: "statusDone",
 } as const satisfies Record<Bucket, string>;
 
-export function StatusMark({ bucket, p }: { bucket: Bucket; p: Palette }) {
+export function StatusMark({ bucket, p, snug }: { bucket: Bucket; p: Palette; snug?: boolean }) {
   // Read out like Paseo's own sidebar does ("waiting for review" and so on), not left silent.
   const { t } = useTranslation(sidebarText);
   let mark: ReactNode;
@@ -96,11 +96,13 @@ export function StatusMark({ bucket, p }: { bucket: Bucket; p: Palette }) {
       />
     );
   }
+  // One pixel on each side of the visible mark, regardless of its shape.
+  const width = snug ? (bucket === "running" || bucket === "needs_input" ? 14 : 8) : STATUS_SLOT_WIDTH;
   return (
     <View
       accessible
       accessibilityLabel={t(STATUS_LABEL[bucket])}
-      style={{ width: STATUS_SLOT_WIDTH, height: TITLE_LINE, alignItems: "center", justifyContent: "center" }}
+      style={{ width, height: TITLE_LINE, alignItems: "center", justifyContent: "center" }}
     >
       {mark}
     </View>

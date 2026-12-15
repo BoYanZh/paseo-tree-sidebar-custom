@@ -6,6 +6,7 @@ import * as hostAppearance from "../shared/host-appearance.ts";
 import * as hostFilter from "../shared/host-filter.ts";
 import * as sidebarSettings from "../shared/sidebar-settings.ts";
 import * as sidebarLogic from "../shared/sidebar-logic.ts";
+import * as sidebarPerf from "../shared/sidebar-perf.ts";
 import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
 
 const { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, sidebarSettingsSchema } = sidebarSettings;
@@ -66,6 +67,16 @@ test("archive on hover shares the status icon center in the chat row and preview
   }
 });
 
+test("snug status marks keep identical visible spacing beside a capsule", () => {
+  const { StatusMark } = loadClient("client/marks.tsx", [], { modules: { ...modules, "./look": look } });
+  for (const bucket of ["done", "attention", "failed", "running", "needs_input"] as const) {
+    const mark = StatusMark({ bucket, p, snug: true });
+    const visibleWidth = bucket === "running" || bucket === "needs_input" ? 12 : 6;
+    assert.equal((mark.props.style.width - visibleWidth) / 2, 1, `${bucket}: one pixel around the visible mark`);
+    assert.equal(StatusMark({ bucket, p }).props.style.width, look.STATUS_SLOT_WIDTH, "other rows keep their existing slot");
+  }
+});
+
 test("project pins get one divider before the first visible unpinned project, only when both groups exist", () => {
   const { ProjectList } = loadClient("client/tree/project.tsx");
   const pins = new Set(["a", "b"]);
@@ -91,6 +102,11 @@ test("preview shows the project pin divider only between its two project groups"
 
 test("Project headers use the owning host’s appearance and keep hide in the menu only", () => {
   const runtime = createReact();
+  const summary: sidebarPerf.NodeDescendantSummary = {
+    totalCount: 8, runningCount: 2, needsCount: 1, failedCount: 1, attentionCount: 1,
+    providerRunningCount: 1, hasPendingPermission: true, hasActiveDescendants: true, urgentBelow: "needs_input",
+  };
+  const { FoldCapsule } = loadClient("client/tree/row.tsx", [], { modules });
   const { ProjectRow } = loadClient("client/tree/project.tsx", [], {
     react: { ...runtime.react, useContext: () => null },
     modules: {
@@ -100,8 +116,9 @@ test("Project headers use the owning host’s appearance and keep hide in the me
       "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
       "../marks": { StatusMark: "StatusMark" },
       "./context": { DragTargetContext: {} },
-      "./row": { useDragSource: () => ({}) },
-      "../keyed-store": { useKeyed: () => "running" },
+      "./row": { useDragSource: () => ({}), FoldCapsule },
+      "../../shared/sidebar-perf": sidebarPerf,
+      "../keyed-store": { useKeyed: () => summary },
     },
   });
   const settings = {
@@ -110,8 +127,10 @@ test("Project headers use the owning host’s appearance and keep hide in the me
   };
   let menu: readonly { id: string; label: string; icon?: string; onPress(): void }[] = [];
   const pins = new Set<string>();
+  const toggled: string[] = [];
   const ctx = {
     p: { ...p, dark: true }, g: computeGeometry(settings), settings,
+    reordering: false, toggleProject: (key: string) => toggled.push(key),
     isProjectPinned: (key: string) => pins.has(key),
     toggleProjectPin: (key: string) => pins.has(key) ? pins.delete(key) : pins.add(key),
     isChatProject: () => false,
@@ -123,7 +142,7 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     ["mac", "Mac", "Laptop", hostAppearance.hostColorForeground("teal", "dark")],
     ["devbox", "Devbox", "Server", p.muted],
   ]) {
-    const props = { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, hasPendingPermission: false, ctx };
+    const props = { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, ctx };
     const row = runtime.mount(ProjectRow, props);
     const header = findAll(row.tree(), (el) => typeof el.props.onPointerEnter === "function" && el.props.style?.marginBottom === 0)[0];
     assert.ok(header, "a collapsed project does not add empty header-to-body spacing");
@@ -139,7 +158,24 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     assert.equal(labels[1].props.style.color, color);
     assert.equal(named(title, "Icon").find((el) => el.props.name === icon)?.props.color, color);
     assert.ok(!named(row.tree(), "Pressable").some((el) => el.props.accessibilityLabel === "hide"));
-    assert.equal(named(row.tree(), "StatusMark")[0]?.props.bucket, "running");
+    assert.equal(named(row.tree(), "StatusMark").length, 0, "folded projects use a capsule, not a standalone blue ring");
+    const capsule = named(title, "FoldCapsule")[0];
+    assert.ok(capsule);
+    assert.deepEqual(
+      [capsule.props.total, capsule.props.delegated, capsule.props.busy, capsule.props.needs, capsule.props.failed, capsule.props.attention],
+      [8, 3, 2, 1, 1, 1],
+    );
+    const renderedCapsule = FoldCapsule(capsule.props);
+    assert.equal(renderedCapsule.props.style.backgroundColor, p.hover);
+    assert.equal(named(renderedCapsule, "Pressable").length, 0, "the project header owns the click; no nested button");
+    assert.equal(named(renderedCapsule, "Icon").at(-1)?.props.name, "ChevronRight");
+    title.props.onPress();
+    assert.equal(toggled.at(-1), props.reference.key);
+    row.update({ ...props, open: true, hasVisibleBody: true });
+    assert.equal(named(row.tree(), "FoldCapsule").length, 0, "expanded projects show their child rows instead");
+    row.update({ ...props, ctx: { ...ctx, reordering: true } });
+    assert.equal(named(row.tree(), "FoldCapsule").length, 0, "reorder actions replace the capsule");
+    row.update(props);
     area.props.onContextMenu(0, 0);
     assert.ok(menu.some((item) => item.id === "hide"));
     assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Pin"), false);

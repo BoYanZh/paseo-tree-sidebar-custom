@@ -905,12 +905,13 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     });
 
     await t.test("folded rows keep the parent's own mark beside running subtasks with details hidden", () => {
-      const { RowCapsule } = loadClient("client/tree/row.tsx", [], { modules: {
+      const { RowCapsule, FoldCapsule } = loadClient("client/tree/row.tsx", [], { modules: {
         "../../shared/sidebar-perf": sidebarPerf,
         "../keyed-store": { useKeyed: (store: Any, key: string) => store.get(key) },
         "@getpaseo/plugin/client": { useTranslation: () => ({ t: (key: string, { n }: { n: number }) => `${key}:${n}` }) },
         "@getpaseo/plugin/client/ui": { Icon: "Icon" },
       } });
+      const renderCapsule = (props: Any) => FoldCapsule(RowCapsule(props).props);
       const ws = { kind: "workspace" as const, key: wsKey, agentKey, children: [] };
       for (const root of [node, ws]) {
         const summaries = sidebarPerf.computeDescendantSummaries([{ projectKey: "project", roots: [root] }], new Map(), new Map([[agentKey, 2]]));
@@ -919,10 +920,14 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         const props = { node: root, depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
         const tree = root.kind === "agent" ? AgentRow({ ...props, away: wsKey }) : WorkspaceRow(props);
         const children = findAll(tree, el => el.type === "Row")[0]!.props.children(false);
-        assert.equal(findAll(children, el => el.type === "StatusMark")[0]?.props.bucket, "done");
+        const ownMark = findAll(children, el => el.type === "StatusMark")[0]!;
+        assert.equal(ownMark.props.bucket, "done");
+        assert.equal(ownMark.props.snug, true, "both row types trim status-slot whitespace");
         const capsule = findAll(children, el => el.type === "RowCapsule")[0]!;
+        const statusGroup = findAll(children, el => el.type === "View" && Array.isArray(el.props.children) && el.props.children.includes(capsule))[0]!;
+        assert.equal(statusGroup.props.style.gap, 1, "both row types use the same mark-to-capsule gap");
         assert.equal(capsule.props.open, false);
-        const badge = RowCapsule(capsule.props);
+        const badge = renderCapsule(capsule.props);
         assert.equal(findAll(badge, el => el.props.name === "GitFork").length, 1);
         assert.equal(textOf(findAll(badge, el => el.props.accessibilityLabel === "runningSubtasks:2")[0]), "2");
         assert.equal(findAll(badge, el => el.type === "Pressable").length, 0, "no empty fold button");
@@ -936,8 +941,8 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         new Map([[child.key, { bucket: "attention" as const, activeTurn: false }]]),
       );
       const capsuleCtx = { ...ctx, descendantSummary: summaries };
-      const folded = RowCapsule({ node: parent, open: false, running: null, ctx: capsuleCtx });
-      const expanded = RowCapsule({ node: parent, open: true, running: null, ctx: capsuleCtx });
+      const folded = renderCapsule({ node: parent, open: false, running: null, ctx: capsuleCtx });
+      const expanded = renderCapsule({ node: parent, open: true, running: null, ctx: capsuleCtx });
       const foldedButton = findAll(folded, el => el.type === "Pressable")[0]!;
       const expandedButton = findAll(expanded, el => el.type === "Pressable")[0]!;
       for (const [button, chevron] of [[foldedButton, "ChevronRight"], [expandedButton, "ChevronDown"]] as const) {
@@ -961,7 +966,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           [runningChild.key, { bucket: "running" as const, activeTurn: true }],
         ]),
       );
-      const mixedFolded = RowCapsule({ node: mixedParent, open: false, running: null, ctx: { ...ctx, descendantSummary: mixedSummaries } });
+      const mixedFolded = renderCapsule({ node: mixedParent, open: false, running: null, ctx: { ...ctx, descendantSummary: mixedSummaries } });
       const mixedButton = findAll(mixedFolded, el => el.type === "Pressable")[0]!;
       assert.equal(mixedButton.props.style({ pressed: false }).backgroundColor, ctx.p.hover,
         "mixed failed + unread + running statuses keep the capsule neutral");

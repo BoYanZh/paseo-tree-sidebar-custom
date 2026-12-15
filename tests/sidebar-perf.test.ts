@@ -3,13 +3,11 @@ import { describe, test } from "node:test";
 import type { ProjectTree } from "../shared/tree.ts";
 import {
   ACTIVITY_BUCKET_MS,
-  PROJECT_INDICATOR_SEP,
   computeDescendantSummaries,
   shareUnchanged,
   shownBranches,
   computeProjectIndex,
-  computeProjectPendingPermissions,
-  computeProjectUrgency,
+  computeProjectSummaries,
   quantizeActivityMs,
   sameDescendantSummary,
   type AgentStatusEntry,
@@ -141,8 +139,8 @@ describe("computeDescendantSummaries", () => {
       attentionCount: 0,
     });
 
-    const pendingProjects = computeProjectPendingPermissions(blocks, summaries, status);
-    assert.equal(pendingProjects.has("p1"), true);
+    const pendingProjects = computeProjectSummaries(blocks, summaries, status);
+    assert.equal(pendingProjects.get("p1")?.hasPendingPermission, true);
   });
 
   test("distinguishes initializing activeTurn when bucket is needs_input or failed", () => {
@@ -176,10 +174,10 @@ describe("computeDescendantSummaries", () => {
       failedCount: 0,
       attentionCount: 0,
     });
-    assert.equal(computeProjectPendingPermissions(blocks, summaries, status).has("p1"), false);
+    assert.equal(computeProjectSummaries(blocks, summaries, status).get("p1")?.hasPendingPermission, false);
   });
 
-  test("computeProjectPendingPermissions detects pending permission on root agent itself", () => {
+  test("project summary detects pending permission on root agent itself", () => {
     const blocks: ProjectTree[] = [
       {
         projectKey: "p-root-perm",
@@ -199,9 +197,42 @@ describe("computeDescendantSummaries", () => {
       ["ag-clean", { bucket: "done", activeTurn: false, pendingPermission: false }],
     ]);
     const summaries = computeDescendantSummaries(blocks, status);
-    const pendingProjects = computeProjectPendingPermissions(blocks, summaries, status);
-    assert.equal(pendingProjects.has("p-root-perm"), true);
-    assert.equal(pendingProjects.has("p-clean"), false);
+    const pendingProjects = computeProjectSummaries(blocks, summaries, status);
+    assert.equal(pendingProjects.get("p-root-perm")?.hasPendingPermission, true);
+    assert.equal(pendingProjects.get("p-clean")?.hasPendingPermission, false);
+  });
+});
+
+describe("computeProjectSummaries", () => {
+  test("counts mixed root and nested statuses, root provider work and duplicate pointers once", () => {
+    const projects: ProjectTree[] = [{
+      projectKey: "p",
+      roots: [{
+        kind: "workspace", key: "ws", agentKey: "root", children: [
+          { kind: "agent", key: "waiting", ownsWorkspace: false, children: [] },
+          { kind: "agent", key: "failed", ownsWorkspace: false, children: [] },
+          { kind: "agent", key: "unread", ownsWorkspace: false, children: [] },
+        ],
+      }, { kind: "workspace", key: "ws-done", agentKey: "done", children: [] }],
+      idle: [{ kind: "workspace", key: "empty", agentKey: null, children: [] }],
+      pointers: [{ key: "link", rootProject: "other", rootKey: "other-root", rootAgent: null, agents: ["linked", "linked"] }],
+    }];
+    const status = new Map<string, AgentStatusEntry>([
+      ["root", { bucket: "running", activeTurn: true }],
+      ["waiting", { bucket: "needs_input", activeTurn: false, pendingPermission: true }],
+      ["failed", { bucket: "failed", activeTurn: false }],
+      ["unread", { bucket: "attention", activeTurn: false }],
+      ["done", { bucket: "done", activeTurn: false }],
+      ["linked", { bucket: "running", activeTurn: true }],
+    ]);
+    const counts = new Map([["root", 2], ["unread", 3], ["linked", 4]]);
+    const descendants = computeDescendantSummaries(projects, status, counts);
+    assert.deepEqual(computeProjectSummaries(projects, descendants, status, counts).get("p"), {
+      totalCount: 7, runningCount: 2, providerRunningCount: 9,
+      needsCount: 1, failedCount: 1, attentionCount: 1,
+      hasActiveDescendants: true, hasPendingPermission: true, urgentBelow: "needs_input",
+    });
+    assert.equal(descendants.get("ws")?.providerRunningCount, 5, "provider work is independent of detail-row visibility");
   });
 });
 
@@ -220,23 +251,6 @@ describe("computeProjectIndex", () => {
     assert.deepEqual(index.get("h1:d"), { index: 2, last: 2 });
     assert.deepEqual(index.get("h2:c"), { index: 0, last: 1 });
     assert.deepEqual(index.get("h2:e"), { index: 1, last: 1 });
-  });
-});
-
-describe("computeProjectUrgency", () => {
-  test("picks highest urgency indicator per project and ignores empty or done groups", () => {
-    const result = computeProjectUrgency([
-      { key: `p1${PROJECT_INDICATOR_SEP}attention`, items: ["w1"] },
-      { key: `p1${PROJECT_INDICATOR_SEP}running`, items: ["w2"] },
-      { key: `p1${PROJECT_INDICATOR_SEP}failed`, items: [] }, // empty group ignored
-      { key: `p2${PROJECT_INDICATOR_SEP}done`, items: ["w3"] },
-      { key: `p3${PROJECT_INDICATOR_SEP}running`, items: ["w4"] },
-      { key: `p3${PROJECT_INDICATOR_SEP}needs_input`, items: ["w5"] },
-    ]);
-
-    assert.equal(result.get("p1"), "running");
-    assert.equal(result.has("p2"), false);
-    assert.equal(result.get("p3"), "needs_input");
   });
 });
 

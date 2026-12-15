@@ -336,11 +336,49 @@ export function RowCapsule({
   running: RunningBadge | null;
   ctx: Ctx;
 }) {
-  const { t } = useTranslation(extText);
   const summary = useKeyed(ctx.descendantSummary, node.key);
   const nested = summary?.totalCount ?? 0;
   const total = nested + (running?.count ?? 0);
-  const delegated = runningSubtasks(summary);
+  const shown = nested > 0 ? open : (running?.open ?? false);
+  const toggle = nested > 0 ? () => ctx.toggleNode(node.key, true) : running?.toggle;
+  return (
+    <FoldCapsule
+      total={total}
+      delegated={runningSubtasks(summary)}
+      busy={(summary?.runningCount ?? 0) + (running?.active ?? 0)}
+      needs={summary?.needsCount ?? 0}
+      failed={(summary?.failedCount ?? 0) + (running?.failedCount ?? 0)}
+      attention={summary?.attentionCount ?? 0}
+      shown={shown}
+      onToggle={toggle}
+      ctx={ctx}
+    />
+  );
+}
+
+/** Read-only inside a project header, or a separate fold button on a session row. */
+export function FoldCapsule({
+  total,
+  delegated,
+  busy,
+  needs,
+  failed,
+  attention,
+  shown = false,
+  onToggle,
+  ctx,
+}: {
+  total: number;
+  delegated: number;
+  busy: number;
+  needs: number;
+  failed: number;
+  attention: number;
+  shown?: boolean;
+  onToggle?: () => void;
+  ctx: Ctx;
+}) {
+  const { t } = useTranslation(extText);
   const { p } = ctx;
   const subtaskLabel = t("runningSubtasks", { n: delegated });
   const subtaskMark = delegated > 0 ? (
@@ -351,12 +389,6 @@ export function RowCapsule({
   ) : null;
   // The signal survives hiding running-item rows, without drawing a fold button that can open nothing.
   if (total === 0) return subtaskMark;
-  const busy = (summary?.runningCount ?? 0) + (running?.active ?? 0);
-  const needs = summary?.needsCount ?? 0;
-  const failed = (summary?.failedCount ?? 0) + (running?.failedCount ?? 0);
-  const shown = nested > 0 ? open : (running?.open ?? false);
-  const attention = summary?.attentionCount ?? 0;
-  const toggle = nested > 0 ? () => ctx.toggleNode(node.key, true) : (running?.toggle ?? (() => {}));
   // Status indicators shown before "/ total". Expanded children already show their own failed/unread dots.
   const leads: Array<{ kind: "needs" | "failed" | "attention" | "busy"; n: number; color: string }> = [];
   if (needs > 0) leads.push({ kind: "needs", n: needs, color: p.warning });
@@ -366,28 +398,21 @@ export function RowCapsule({
   const visibleLeads = leads.slice(0, 2);
   const hasLeads = delegated > 0 || visibleLeads.length > 0;
   const num = { fontSize: 11, lineHeight: 14, fontVariant: ["tabular-nums" as const] };
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs, finished: attention })}
-      accessibilityState={{ expanded: shown }}
-      hitSlop={ctx.compact ? 10 : 6}
-      onPress={(e) => {
-        e.stopPropagation();
-        ctx.guard(toggle)();
-      }}
-      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-        height: 20,
-        paddingLeft: 5,
-        paddingRight: 4,
-        borderRadius: 10,
-        backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : p.hover,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 3,
-        alignSelf: "center",
-      })}
-    >
+  const style = {
+    height: 20,
+    paddingLeft: 3,
+    paddingRight: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: p.guide,
+    backgroundColor: p.hover,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    alignSelf: "center",
+  } as const;
+  const content = (
+    <>
       {hasLeads ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
@@ -404,6 +429,25 @@ export function RowCapsule({
       ) : null}
       <Text style={{ ...num, color: p.muted, fontWeight: hasLeads ? "500" : "600" }}>{total}</Text>
       <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={11} color={p.muted} />
+    </>
+  );
+  if (!onToggle) return <View style={style}>{content}</View>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("subagentCapsuleLabel", { n: total, running: busy, waiting: needs, finished: attention })}
+      accessibilityState={{ expanded: shown }}
+      hitSlop={ctx.compact ? 10 : 6}
+      onPress={(e) => {
+        e.stopPropagation();
+        ctx.guard(onToggle)();
+      }}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        ...style,
+        backgroundColor: pressed ? p.pressed : hovered ? p.accentTint : p.hover,
+      })}
+    >
+      {content}
     </Pressable>
   );
 }

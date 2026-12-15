@@ -14,7 +14,8 @@ import {
 } from "../../shared/host-appearance";
 import { worktreeKey } from "../../shared/project-rpc";
 import { projectSessionRows } from "../../shared/sidebar-logic";
-import { worktreeBadge, type Bucket } from "../look";
+import { runningSubtasks } from "../../shared/sidebar-perf";
+import { worktreeBadge } from "../look";
 import { ProviderMark, StatusMark, agentBucket } from "../marks";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { CardBranch, CardProject, CardTerminals } from "./session-rows";
@@ -35,7 +36,7 @@ import {
   IDLE_CONTINUES,
   EMPTY_MID_TRAIL,
 } from "./context";
-import { ProjectName, DragItem, Row, titleStyle, Glyph, useDragSource } from "./row";
+import { ProjectName, DragItem, FoldCapsule, Row, titleStyle, Glyph, useDragSource } from "./row";
 import { ArchiveButton } from "../archive";
 import { DetachModal, useDetach } from "../detach";
 import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
@@ -226,13 +227,11 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   const target = useMemo(() => ({ group: projectsGroup, key: project.projectKey }), [projectsGroup, project.projectKey]);
   const hasReorderPeers = (ctx.projectIndex.get(project.projectKey)?.last ?? 0) > 0;
   const group = ctx.rootGroup(project.projectKey);
-  const projectPending = useKeyed(ctx.projectPendingPermissions, project.projectKey) ?? false;
-  const hasPendingPermission = !open && projectPending;
   if (!ref) return null;
   return (
     <DragItem target={target} inset={0} ctx={ctx}>
       <DragTargetContext.Provider value={hasReorderPeers ? target : null}>
-        <ProjectRow reference={ref} open={open} hasVisibleBody={hasVisibleBody} hasPendingPermission={hasPendingPermission} ctx={ctx} />
+        <ProjectRow reference={ref} open={open} hasVisibleBody={hasVisibleBody} ctx={ctx} />
       </DragTargetContext.Provider>
       {hasVisibleBody ? (
         // The project's line leaves its chevron and runs down to the first row.
@@ -605,13 +604,11 @@ export const ProjectRow = memo(function ProjectRow({
   reference,
   open,
   hasVisibleBody,
-  hasPendingPermission,
   ctx,
 }: {
   reference: ProjectRef;
   open: boolean;
   hasVisibleBody: boolean;
-  hasPendingPermission: boolean;
   ctx: Ctx;
 }) {
   const toast = useToast();
@@ -631,10 +628,8 @@ export const ProjectRow = memo(function ProjectRow({
   const { index, last } = ctx.projectIndex.get(reference.key) ?? { index: 0, last: 0 };
   const dragTarget = useContext(DragTargetContext);
   const dragSource = useDragSource(dragTarget, ctx);
-  // Folded, the header stands in for its rows: it shows the most urgent state among them.
-  const projectUrgency = useKeyed(ctx.projectUrgent, reference.key);
-  const workspaceUrgency: Bucket = !open ? (projectUrgency ?? "done") : "done";
-  const urgent = hasPendingPermission ? "needs_input" : workspaceUrgency;
+  const projectSummary = useKeyed(ctx.projectSummary, reference.key);
+  const foldedSummary = !open && !ctx.reordering ? projectSummary : undefined;
   // Folded over the workspace that is open right now: the header is the only place left to show it.
   const activeKey = ctx.view.active.workspace?.key ?? null;
   const holdsActive = !open && activeKey !== null && ctx.workspaceProject.get(activeKey) === reference.key;
@@ -642,7 +637,6 @@ export const ProjectRow = memo(function ProjectRow({
   if (!name || !project) return null;
   const hostAppearance = resolveHostAppearance(ctx.settings.hostAppearance, reference.hostId);
   const hostColor = hostColorForeground(hostAppearance.color, p.dark ? "dark" : "light") ?? p.muted;
-  const showStatus = !ctx.reordering && !open && urgent !== "done";
 
   const buildMenuItems = (): ContextMenuItem[] => [
     {
@@ -737,6 +731,13 @@ export const ProjectRow = memo(function ProjectRow({
         accessibilityRole="button"
         accessibilityState={{ expanded: open, selected: holdsActive }}
         accessibilityLabel={name}
+        accessibilityHint={foldedSummary?.totalCount ? te("projectCapsuleLabel", {
+          n: foldedSummary.totalCount,
+          running: runningSubtasks(foldedSummary),
+          waiting: foldedSummary.needsCount,
+          failed: foldedSummary.failedCount,
+          finished: foldedSummary.attentionCount,
+        }) : undefined}
         onPress={ctx.guard(() => (ctx.reordering ? undefined : ctx.toggleProject(reference.key)))}
         onLongPress={ctx.compact && !ctx.reordering ? () => ctx.openContextMenu(name, 16, 16, buildMenuItems()) : undefined}
         style={({ pressed }) => ({
@@ -783,7 +784,17 @@ export const ProjectRow = memo(function ProjectRow({
             {host}
           </Text>
         </View>
-        {showStatus ? <StatusMark bucket={urgent} p={p} /> : null}
+        {foldedSummary ? (
+          <FoldCapsule
+            total={foldedSummary.totalCount}
+            delegated={runningSubtasks(foldedSummary)}
+            busy={foldedSummary.runningCount}
+            needs={foldedSummary.needsCount}
+            failed={foldedSummary.failedCount}
+            attention={foldedSummary.attentionCount}
+            ctx={ctx}
+          />
+        ) : null}
       </Pressable>
       {ctx.reordering ? (
         <View style={{ position: "absolute", right: 6, top: actionTop, flexDirection: "row", gap: 2 }}>

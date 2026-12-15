@@ -40,9 +40,7 @@ import {
   PROJECT_INDICATOR_SEP,
   computeDescendantSummaries,
   computeProjectIndex,
-  computeProjectPendingPermissions,
-  computeProjectUrgency,
-  mergeProjectUrgency,
+  computeProjectSummaries,
   sameBranchList,
   sameDescendantSummary,
   sameLane,
@@ -452,42 +450,21 @@ export function NestedSidebar(
   const sharedCounts = useRef<ReadonlyMap<string, number>>(new Map());
   const counts = sharedCounts.current = shareUnchanged(sharedCounts.current, providerCounts, Object.is);
   const descendantSummary = useMemo(() => computeDescendantSummaries(tree, agentStatus, counts), [tree, agentStatus, counts]);
-  const projectPendingPermissions = useMemo(() => computeProjectPendingPermissions(tree, descendantSummary, agentStatus), [tree, descendantSummary, agentStatus]);
   // Unchanged values keep their object so only the rows whose numbers moved re-render.
   const sharedSummary = useRef<ReadonlyMap<string, NodeDescendantSummary>>(new Map());
   sharedSummary.current = shareUnchanged(sharedSummary.current, descendantSummary, sameDescendantSummary);
   const summaryStore = useKeyedStore(sharedSummary.current);
-  const pendingMap = useMemo(
-    () => new Map([...projectPendingPermissions].map((key) => [key, true] as const)),
-    [projectPendingPermissions],
-  );
-  const sharedPending = useRef<ReadonlyMap<string, boolean>>(new Map());
-  sharedPending.current = shareUnchanged(sharedPending.current, pendingMap, (a, b) => a === b);
-  const pendingStore = useKeyedStore(sharedPending.current);
-
   const workspacesByProjectIndicator = useWorkspaces({
     where: inTree,
-    groupBy: (w) => `${w.project.key}${PROJECT_INDICATOR_SEP}${w.indicator}`,
+    groupBy: (w) => `${projectAlias.get(w.project.key) ?? w.project.key}${PROJECT_INDICATOR_SEP}${w.indicator}`,
   });
-  const projectUrgent = useMemo(
-    () =>
-      mergeProjectUrgency(
-        computeProjectUrgency(
-          workspacesByProjectIndicator.map((group) => {
-            const sep = group.key.lastIndexOf(PROJECT_INDICATOR_SEP);
-            const alias = sep > 0 ? projectAlias.get(group.key.slice(0, sep)) : undefined;
-            return alias ? { ...group, key: alias + group.key.slice(sep) } : group;
-          }),
-        ),
-        tree,
-        agentStatus,
-        descendantSummary,
-      ),
-    [workspacesByProjectIndicator, projectAlias, tree, agentStatus, descendantSummary],
+  const projectSummary = useMemo(
+    () => computeProjectSummaries(tree, descendantSummary, agentStatus, counts, workspacesByProjectIndicator),
+    [tree, descendantSummary, agentStatus, counts, workspacesByProjectIndicator],
   );
-  const sharedUrgent = useRef<ReadonlyMap<string, Bucket>>(new Map());
-  sharedUrgent.current = shareUnchanged(sharedUrgent.current, projectUrgent, (a, b) => a === b);
-  const urgentStore = useKeyedStore(sharedUrgent.current);
+  const sharedProjectSummary = useRef<ReadonlyMap<string, NodeDescendantSummary>>(new Map());
+  sharedProjectSummary.current = shareUnchanged(sharedProjectSummary.current, projectSummary, sameDescendantSummary);
+  const projectSummaryStore = useKeyedStore(sharedProjectSummary.current);
 
   // Refresh a session folder's git branch promptly when an agent turn on this host completes.
   const prevActiveAgentsRef = useRef<Set<string> | null>(null);
@@ -1414,8 +1391,7 @@ export function NestedSidebar(
       activeArchiveAncestors: activeArchiveAncestorStore,
       activeArchiveWorkspaces: activeArchiveWorkspaceStore,
       soleArchiveChats: soleArchiveChatStore,
-      projectPendingPermissions: pendingStore,
-      projectUrgent: urgentStore,
+      projectSummary: projectSummaryStore,
       backgroundWorkAgentKeys,
       worktrees: worktreesStore,
       retitleAvailable,
@@ -1491,8 +1467,7 @@ export function NestedSidebar(
       activeArchiveAncestorStore,
       activeArchiveWorkspaceStore,
       soleArchiveChatStore,
-      pendingStore,
-      urgentStore,
+      projectSummaryStore,
       backgroundWorkAgentKeys,
       worktreesStore,
       retitleAvailable,
