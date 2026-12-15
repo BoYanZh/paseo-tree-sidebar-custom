@@ -526,18 +526,21 @@ test("activity fallbacks handle singular, plural, and just now", () => {
 test("activity keeps a stable right-aligned slot per locale, including missing timestamps", () => {
   const blank = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: null });
   const invalid = WorkspaceTrailing({ settings: DEFAULT_SIDEBAR_SETTINGS, p, diff: null, activityAt: "invalid" });
-  const small = renderActivity({}, "en", 8);
+  const short = renderActivity({}, "en", 8);
+  const time = renderActivity({}, "en", 24);
   const long = renderActivity({}, "zh-CN", 59);
-  assert.equal(textOf(small), "8m");
+  assert.equal(textOf(short), "8m");
+  assert.equal(textOf(time), "24m");
   assert.equal(textOf(long), "59分钟");
   const localizedSlot = trailingLayout.rowTrailingSlot(DEFAULT_SIDEBAR_SETTINGS, "zh-CN");
-  assert.equal(small.props.style.textAlign, "right");
-  assert.equal(small.props.style.width, 34, "short English timestamps use the compact slot");
-  assert.equal(small.props.style.width, blank.props.style.width);
-  assert.equal(small.props.style.width, invalid.type(invalid.props).props.style.width);
+  assert.equal(time.props.style.textAlign, "right");
+  assert.equal(time.props.style.width, 28, "short English timestamps use the compact slot");
+  assert.equal(time.props.style.width, short.props.style.width);
+  assert.equal(time.props.style.width, blank.props.style.width);
+  assert.equal(time.props.style.width, invalid.type(invalid.props).props.style.width);
   assert.equal(long.props.style.textAlign, "right");
   assert.equal(long.props.style.width, localizedSlot.width);
-  assert.ok(localizedSlot.width > small.props.style.width, "reserve room for longer localized timestamps");
+  assert.ok(localizedSlot.width > time.props.style.width, "reserve room for longer localized timestamps");
 });
 
 test("the trailing slot displays diff stats or activity, not both", () => {
