@@ -9,7 +9,7 @@ import type { SidebarSettings } from "../../shared/sidebar-settings";
 import type { Palette } from "../look";
 import { rowDisplayText } from "../sidebar/row-display-strings";
 import { useWorkspaceDetails } from "../sidebar/use-workspace-details";
-import { rowTrailingSlot } from "./trailing-layout";
+import { rowTrailingSlot, usesCompactActivity } from "./trailing-layout";
 
 interface FactFields {
   branch: string | null;
@@ -133,7 +133,7 @@ export function RowFacts({ settings, p, fields, details, worktree, extra }: {
   if (items.length === 0) return null;
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, flexShrink: 1, columnGap: 5, rowGap: 2, flexWrap: settings.rowLayout === "two-line" ? "wrap" : "nowrap", overflow: "hidden" }}>
+    <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, flexShrink: 1, flexWrap: "nowrap", gap: 5, overflow: "hidden" }}>
       {items.map(([key, item], index) => (
         <View key={key} style={{ flexDirection: "row", alignItems: "center", columnGap: 4, maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           {settings.rowLayout === "single" && index > 0 ? <Text style={{ color: p.muted, fontSize: 11 }}>·</Text> : null}
@@ -204,11 +204,20 @@ function Activity({ timestamp, p, slot }: { timestamp: string; p: Palette; slot:
         return new Intl.RelativeTimeFormat(locale, { style: "long" }).format(value, unit);
       }
     }) ?? t(`activityAge.${n === 1 ? "one" : "many"}.${unit}`, { n });
-    label = tryActivityFormat(() => {
-      if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
-        return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(n);
-      }
-    }) ?? t(`activityAge.short.${unit}`, { n });
+    // Use predictable short English labels so the text fits the shared 24 px action slot.
+    // Keep the original age for accessibility, even when the visible label changes units.
+    if (usesCompactActivity(locale)) {
+      label = unit !== "day" || n < 100 ? t(`activityAge.short.${unit}`, { n })
+        : n < 365 ? t("activityAge.short.week", { n: Math.floor(n / 7) })
+        : n < 36_500 ? t("activityAge.short.year", { n: Math.floor(n / 365) })
+        : "99+";
+    } else {
+      label = tryActivityFormat(() => {
+        if (typeof Intl !== "undefined" && typeof Intl.NumberFormat === "function") {
+          return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(n);
+        }
+      }) ?? t(`activityAge.short.${unit}`, { n });
+    }
   }
   return (
     <Text accessible accessibilityLabel={`${t("activity")}: ${accessibleAge}`} numberOfLines={1}

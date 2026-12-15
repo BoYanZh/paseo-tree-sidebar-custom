@@ -30,6 +30,7 @@ import {
 import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, HOVER_ACTIONS } from "../shared/sidebar-settings.ts";
 import { EMPTY_KEYED_STORE } from "../client/keyed-store.ts";
 import { worktreeBarColorKey } from "../client/look.ts";
+import * as sessionLayout from "../client/tree/session-layout.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
 import { clearWorktreeCache, getWorktreeInfo } from "../server/core/worktree.ts";
@@ -330,11 +331,11 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
         "./row-details": { RowHostBadges: "RowHostBadges", WorkspaceRowDetails: "WorkspaceRowDetails", WorkspaceTrailing: "WorkspaceTrailing" },
+        "./session-layout": sessionLayout,
         "./row": {
           ForeignProjectChip: "ForeignProjectChip",
           PinnedProjectChip: () => null,
           ProjectName: "ProjectName",
-          SUB_LINE: 16,
           SubLine: "SubLine",
           pinnedProject: () => undefined,
           readSelectionModifiers: () => ({}),
@@ -421,6 +422,29 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       (el) => typeName(el) === "PinMark" || typeName(el) === "WorktreeMark",
     ).map(typeName);
     assert.deepEqual(typesAtRest, ["PinMark", "WorktreeMark"]);
+
+    await t.test("folded workspace and chat rows fit branch summaries in the existing detail line", () => {
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      const branches = [{ label: "feat/child", count: 2 }];
+      const branchesBelow = storeOf([[agentKey, branches], [wsKey, branches]]);
+      for (const rowLayout of ["two-line", "single", "quiet"] as const) {
+        const prefs = { ...settings, rowLayout, rowDisplay: { ...settings.rowDisplay, branch: true } };
+        for (const open of [false, true]) {
+          const props = { depth: 1, open, lane: null, runningBadge: null, ctx: { ...ctx, settings: prefs, branchesBelow, retitleAvailable: () => false } };
+          for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+            const [frame] = findAll(result, (el) => el.type === "Row");
+            const body = frame.props.children(false);
+            const details = findAll(body, (el) => el.props.style === sessionLayout.sessionDetailLine);
+            const summaries = (tree: unknown) => findAll(tree, (el) => typeName(el) === "BranchesBelow");
+            assert.equal(frame.props.withDetails, rowLayout === "two-line");
+            assert.equal(details.length, rowLayout === "two-line" ? 1 : 0);
+            assert.equal(summaries(body).length, !open && rowLayout !== "quiet" ? 1 : 0);
+            if (!open && rowLayout === "two-line") assert.equal(summaries(details[0]).length, 1);
+            assert.equal(summaries(frame.props.card()).length, open ? 0 : 1);
+          }
+        }
+      }
+    });
 
     await t.test("only child chats offer detach on carrier and agent menus, including remote and running chats", () => {
       const previousParent = agentSnap.parentAgent;

@@ -12,6 +12,7 @@ import { ProjectPinDivider } from "../tree/project";
 import { HOVER_ICON, PinMark } from "../tree/row";
 import { HostBadge, RowFacts, WorkspaceTrailing } from "../tree/row-details";
 import { ROW_TRAILING_GAP, ROW_TRAILING_INSET, rowTrailingSlot } from "../tree/trailing-layout";
+import { sessionDetailLine, sessionRowFrame } from "../tree/session-layout";
 import { chatText } from "../chat-strings";
 import { sidebarText } from "../sidebar-strings";
 import { extText } from "./ext-strings";
@@ -172,7 +173,7 @@ function ProjectHeader({ label, host, pinned, settings, g, p }: { label: string;
         gap: ROW_TRAILING_GAP,
         paddingLeft: 8,
         paddingRight: ROW_TRAILING_INSET,
-        minHeight: g.projectHeaderHeight,
+        height: g.projectHeaderHeight,
         marginBottom: g.sectionHeaderGap,
       }}
     >
@@ -204,7 +205,7 @@ function PreviewRowView({
 }) {
   const sel = selectionColors(p, settings.selectionStyle);
   const active = row.active === true;
-  const showBorder = active && sel.borderColor !== "transparent";
+  const borderWidth = active && sel.borderColor !== "transparent" ? 1 : 0;
   const firstGuide = settings.grouping === "project" ? 0 : 1;
   const left = g.slotX(row.depth);
   const title = (
@@ -244,17 +245,16 @@ function PreviewRowView({
   return (
     <View
       style={{
-        minHeight: g.rowMinHeight,
-        paddingVertical: g.rowPaddingY,
-        paddingLeft: left,
-        paddingRight: ROW_TRAILING_INSET - (showBorder ? 1 : 0),
+        ...sessionRowFrame(g, layout === "two-line", borderWidth),
+        paddingLeft: left - borderWidth,
+        paddingRight: ROW_TRAILING_INSET - borderWidth,
         marginBottom: g.rowGap,
         borderRadius: 7,
         flexDirection: "row",
         alignItems: "flex-start",
         gap: 7,
-        borderWidth: showBorder ? 1 : 0,
-        borderColor: showBorder ? sel.borderColor : "transparent",
+        borderWidth,
+        borderColor: sel.borderColor,
         backgroundColor: active ? sel.backgroundColor : row.hovered ? p.hover : "transparent",
       }}
     >
@@ -264,7 +264,7 @@ function PreviewRowView({
       {guides
         ? Array.from({ length: row.depth + 1 - firstGuide }, (_, i) => {
             const column = i + firstGuide;
-            return <View key={column} style={{ position: "absolute", left: g.connectorX(column) - 0.5, top: -2, bottom: -2, width: 1, backgroundColor: p.guide }} />;
+            return <View key={column} style={{ position: "absolute", left: g.connectorX(column) - borderWidth - 0.5, top: -2 - borderWidth, bottom: -2 - borderWidth, width: 1, backgroundColor: p.guide }} />;
           })
         : null}
       {row.provider ? (
@@ -275,7 +275,7 @@ function PreviewRowView({
         </View>
       )}
       <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
+        <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
           {title}
           {row.hovered ? null : pins}
           {layout !== "quiet" ? iconBadge : null}
@@ -287,7 +287,7 @@ function PreviewRowView({
             ? <HostBadge settings={settings} p={p} hostId="preview" host="LAPTOP" /> : null}
           {trailing}
         </View>
-        {layout === "two-line" ? facts : null}
+        {layout === "two-line" ? <View style={sessionDetailLine}>{facts}</View> : null}
       </View>
     </View>
   );

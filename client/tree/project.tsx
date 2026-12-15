@@ -41,7 +41,7 @@ import { DetachModal, useDetach } from "../detach";
 import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
 import { Node } from "./node";
 import { HostBadge } from "./row-details";
-import { ROW_TRAILING_GAP, ROW_TRAILING_INSET, rowTrailingSlot } from "./trailing-layout";
+import { PROJECT_ACTION_SIZE, ROW_TRAILING_GAP, ROW_TRAILING_INSET, rowTrailingSlot } from "./trailing-layout";
 
 /** The head of one host's section, shown when more than one host is configured. */
 export const HostHeader = memo(function HostHeader({ hostId, ctx, expanded, disabled, onToggle, move, menu, onNewWorkspace, appearance, onEditAppearance }: {
@@ -705,7 +705,7 @@ export const ProjectRow = memo(function ProjectRow({
   ];
 
   const headerHeight = projectHeaderHeight(ctx);
-  const actionTop = Math.round((headerHeight - 24) / 2);
+  const actionTop = Math.round((headerHeight - PROJECT_ACTION_SIZE) / 2);
   const trailingSlot = rowTrailingSlot(ctx.settings, locale);
 
   return (
@@ -741,7 +741,7 @@ export const ProjectRow = memo(function ProjectRow({
         onPress={ctx.guard(() => (ctx.reordering ? undefined : ctx.toggleProject(reference.key)))}
         onLongPress={ctx.compact && !ctx.reordering ? () => ctx.openContextMenu(name, 16, 16, buildMenuItems()) : undefined}
         style={({ pressed }) => ({
-          minHeight: headerHeight,
+          height: headerHeight,
           paddingVertical: 0,
           paddingLeft: 8,
           paddingRight: ctx.reordering ? 64 : ROW_TRAILING_INSET + trailingSlot.width + ROW_TRAILING_GAP,
@@ -801,8 +801,8 @@ export const ProjectRow = memo(function ProjectRow({
             hitSlop={6}
             onPress={ctx.guard(() => ctx.view.navigation.openProject(reference))}
             style={({ pressed }) => ({
-              width: 24,
-              height: 24,
+              width: PROJECT_ACTION_SIZE,
+              height: PROJECT_ACTION_SIZE,
               borderRadius: 6,
               alignItems: "flex-end",
               justifyContent: "center",

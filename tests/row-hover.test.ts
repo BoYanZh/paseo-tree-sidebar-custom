@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as look from "../client/look.ts";
 import * as trailingLayout from "../client/tree/trailing-layout.ts";
+import * as sessionLayout from "../client/tree/session-layout.ts";
 import * as settings from "../shared/sidebar-settings.ts";
 import { createReact, findAll, loadClient, typeName } from "./helpers/client-sandbox.ts";
 
@@ -26,6 +27,7 @@ function mountRow() {
       "../web": web,
       "../../shared/sidebar-settings": settings,
       "./trailing-layout": trailingLayout,
+      "./session-layout": sessionLayout,
       "./reveal": { useReveal: () => 1 },
       "./hover-card": { useRowCard: () => ({ ref, open: () => { cardOpens++; }, close() {} }) },
     },
@@ -36,7 +38,7 @@ function mountRow() {
     guard: (fn: unknown) => fn,
   };
   const props = {
-    depth: 0, active: false, selected: false, label: "Chat", onPress() {}, ctx,
+    depth: 0, active: false, selected: false, withDetails: false, label: "Chat", onPress() {}, ctx,
     children: (hovered: boolean) => hovered
       ? HoverActions({ items: [{ id: "archive", icon: "Archive", label: "Archive", onPress() {} }], ctx })
       : null,
@@ -50,15 +52,27 @@ function mountRow() {
   };
 }
 
-test("selecting a row leaves its trailing edge at the same inset", () => {
+test("selecting a row leaves its height and both insets unchanged", () => {
   const h = mountRow();
-  const rest = h.pressable().props.style({ pressed: false });
-  h.row.update({ ...h.props, selected: true });
-  const selected = h.pressable().props.style({ pressed: false });
-  assert.equal(rest.borderWidth, 0);
-  assert.equal(selected.borderWidth, 1);
-  assert.equal(rest.paddingRight, trailingLayout.ROW_TRAILING_INSET);
-  assert.equal(selected.paddingRight + selected.borderWidth, rest.paddingRight);
+  for (const [densityPreset, singleHeight, doubleHeight] of [["compact", 32, 50], ["standard", 36, 56], ["relaxed", 40, 60]] as const) {
+    for (const withDetails of [false, true]) {
+      const prefs = { ...h.props.ctx.settings, densityPreset };
+      const ctx = { ...h.props.ctx, settings: prefs, g: settings.computeGeometry(prefs) };
+      const props = { ...h.props, ctx, withDetails };
+      h.row.update(props);
+      const rest = h.pressable().props.style({ pressed: false });
+      h.row.update({ ...props, selected: true });
+      const selected = h.pressable().props.style({ pressed: false });
+      assert.equal(rest.height, withDetails ? doubleHeight : singleHeight);
+      assert.equal(rest.borderWidth, 0);
+      assert.equal(selected.borderWidth, 1);
+      assert.equal(rest.paddingRight, trailingLayout.ROW_TRAILING_INSET);
+      assert.equal(selected.paddingLeft + selected.borderWidth, rest.paddingLeft);
+      assert.equal(selected.paddingRight + selected.borderWidth, rest.paddingRight);
+      assert.equal(selected.paddingVertical + selected.borderWidth, rest.paddingVertical);
+      assert.equal(selected.height, rest.height);
+    }
+  }
 });
 
 test("archive appears on pointer move inside a replacement row without leave/re-enter", () => {

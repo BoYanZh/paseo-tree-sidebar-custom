@@ -29,7 +29,7 @@ const en = {
     activity: "Last activity",
     now: "now",
     activityAge: {
-      short: { minute: "{{n}}m", hour: "{{n}}h", day: "{{n}}d" },
+      short: { minute: "{{n}}m", hour: "{{n}}h", day: "{{n}}d", week: "{{n}}w", year: "{{n}}y" },
       one: { minute: "{{n}} minute ago", hour: "{{n}} hour ago", day: "{{n}} day ago" },
       many: { minute: "{{n}} minutes ago", hour: "{{n}} hours ago", day: "{{n}} days ago" },
     },

@@ -10,6 +10,7 @@ import { worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette, type W
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
 import { ROW_TRAILING_GAP } from "./trailing-layout";
+import { SESSION_DETAIL_HEIGHT, sessionDetailLine } from "./session-layout";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt } from "../../shared/sidebar-logic";
 import {
   ProviderMark,
@@ -34,7 +35,6 @@ import { type BranchBelow, type Ctx, type RunningBadge } from "./context";
 import {
   ForeignProjectChip,
   ProjectName,
-  SUB_LINE,
   readSelectionModifiers,
   Row,
   RowCapsule,
@@ -411,9 +411,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     return items;
   };
 
+  const branchSummary = settings.rowDisplay.branch && !open && branchesBelow?.length
+    ? <BranchesBelow branches={branchesBelow} ctx={ctx} /> : null;
   const detailLines = (
     <>
       <CardBranch worktree={worktree} badge={badge} fallback={ws.branch} p={p} />
+      {branchSummary}
       <CardLine icon="Folder" p={p}>{ws.directory}</CardLine>
       {ws.additions !== null && ws.deletions !== null ? <CardDiff additions={ws.additions} deletions={ws.deletions} p={p} /> : null}
       <CardTerminals workspaceKey={node.key} ctx={ctx} />
@@ -437,6 +440,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       depth={depth}
       active={active}
       selected={rowSelected}
+      withDetails={settings.rowLayout === "two-line"}
       onToggleSelect={() => ctx.toggleSelectRow(node.key)}
       label={t("openRow", { name: label })}
       onPress={(e) => {
@@ -497,7 +501,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <WorkspaceRowDetails
             settings={settings} p={p} fields={workspaceFields}
             worktree={worktree && badge && showFullBadge ? <WorktreeBadge info={worktree} spec={badge} p={p} /> : null}
-            extra={hasTerminals ? <TerminalChips workspaceKey={node.key} height={SUB_LINE} ctx={ctx} /> : null}
+            extra={hasTerminals ? <TerminalChips workspaceKey={node.key} height={SESSION_DETAIL_HEIGHT} ctx={ctx} /> : null}
           />
         ) : null;
         const trailing = <WorkspaceTrailing settings={settings} p={p} diff={workspaceDiff} activityAt={root?.activityAt ?? ws.activityAt} />;
@@ -505,13 +509,13 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
               {title}{pins}{iconBadge}
-              {layout === "single" ? facts : null}
+              {layout === "single" ? <>{facts}{branchSummary}</> : null}
               {status}
               <RowHostBadges settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId}
                 outsideHostFilter={outsideHostFilter} detailHostId={reference.hostId} />
               {trailing}
             </View>
-            {layout === "two-line" ? facts : null}
+            {layout === "two-line" ? <View style={sessionDetailLine}>{facts}{branchSummary}</View> : null}
           </>
         );
         return (
@@ -525,7 +529,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
                 )}
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}
-              <BranchesBelow branches={settings.rowDisplay.branch ? branchesBelow : null} open={open} ctx={ctx} />
             </View>
           </>
         );
@@ -801,10 +804,13 @@ export const AgentRow = memo(function AgentRow({
   };
 
   const bucket = agentBucket(agent, ctx.hasPendingPermission(reference), ctx.statusAgentWorkspaces);
+  const branchSummary = settings.rowDisplay.branch && !open && branchesBelow?.length
+    ? <BranchesBelow branches={branchesBelow} ctx={ctx} /> : null;
   const detailLines = (
     <>
       <CardProject projectKey={node.foreignProject} ctx={ctx} />
       <CardBranch worktree={worktree} badge={badge} fallback={ownWs?.branch} p={p} />
+      {branchSummary}
       <CardLine icon="Folder" p={p}>{agent.cwd}</CardLine>
       {ownDiff ? <CardDiff additions={ownDiff.additions} deletions={ownDiff.deletions} p={p} /> : null}
       <CardTerminals workspaceKey={ownWorkspace} ctx={ctx} />
@@ -830,6 +836,7 @@ export const AgentRow = memo(function AgentRow({
       depth={depth}
       active={active}
       selected={rowSelected}
+      withDetails={settings.rowLayout === "two-line"}
       onToggleSelect={() => ctx.toggleSelectRow(node.key)}
       label={t("openAgentRow", { name: agent.label })}
       onPress={(e) => {
@@ -885,7 +892,7 @@ export const AgentRow = memo(function AgentRow({
             fields={{ reference: agentWsRef, branch: worktree?.branch ?? agentWorkspaceFacts.branch, project: agentWorkspaceFacts.project, labels: agentWorkspaceFacts.labels }}
             worktree={fullBadge}
             includeRuntime={ownWorkspace !== null}
-            extra={hasTerminals && ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} height={SUB_LINE} ctx={ctx} /> : null}
+            extra={hasTerminals && ownWorkspace ? <TerminalChips workspaceKey={ownWorkspace} height={SESSION_DETAIL_HEIGHT} ctx={ctx} /> : null}
           />
         ) : fullBadge || (settings.rowDisplay.project && project) ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
@@ -898,13 +905,13 @@ export const AgentRow = memo(function AgentRow({
           <>
             <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
               {title}{pins}{iconBadge}
-              {layout === "single" ? facts : null}
+              {layout === "single" ? <>{facts}{branchSummary}</> : null}
               {status}
               <RowHostBadges settings={settings} p={p} hostId={reference.hostId} parentHostId={parentHostId}
                 outsideHostFilter={outsideHostFilter} detailHostId={agentWorkspaceFacts ? agentWsRef?.hostId : undefined} />
               {trailing}
             </View>
-            {layout === "two-line" ? facts : null}
+            {layout === "two-line" ? <View style={sessionDetailLine}>{facts}{branchSummary}</View> : null}
           </>
         );
         return (
@@ -913,7 +920,6 @@ export const AgentRow = memo(function AgentRow({
             <ProviderMark provider={agent.provider} p={ctx.p} />
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}
-              <BranchesBelow branches={settings.rowDisplay.branch ? branchesBelow : null} open={open} ctx={ctx} />
             </View>
           </>
         );
@@ -926,15 +932,13 @@ export const AgentRow = memo(function AgentRow({
 // ── Running background work and provider sub-agents ────────────────────
 
 /**
- * Under a parent row: the branches its nested sessions work on, e.g. "● feat/x 5 · ● main 3 · +2".
+ * With the other row details: the branches its nested sessions work on, e.g. "● feat/x 5 · ● main 3 · +2".
  * The count of sessions is the capsule's; this line only says where they work, the two busiest
  * branches first and how many more. Shown only while the row is collapsed: expanded, the nested
  * rows show their own badges and color bars.
  */
-export function BranchesBelow({ branches, open, ctx }: { branches: readonly BranchBelow[] | null; open: boolean; ctx: Ctx }) {
+function BranchesBelow({ branches, ctx }: { branches: readonly BranchBelow[]; ctx: Ctx }) {
   const { t } = useTranslation(sidebarText);
-  if (!branches || branches.length === 0) return null;
-  if (open) return null;
   const { p } = ctx;
   const list = branches.map((b) => `${b.label} ${b.count}`).join(", ");
   const { shown, more } = shownBranches(branches);
@@ -942,12 +946,12 @@ export function BranchesBelow({ branches, open, ctx }: { branches: readonly Bran
     <View
       accessible
       accessibilityLabel={t("branchesBelow", { list })}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0, flexShrink: 1 }}
     >
       <View style={{ flexShrink: 0 }}>
         <Icon name="CornerDownRight" size={12} color={p.muted} />
       </View>
-      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, fontSize: 12, color: p.muted }}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, fontSize: 12, lineHeight: SESSION_DETAIL_HEIGHT, color: p.muted }}>
         {shown.map((b, i) => {
           const color = b.worktreePath ? worktreeColor(p, b.worktreePath) : p.muted;
           return (

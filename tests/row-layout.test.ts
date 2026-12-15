@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as look from "../client/look.ts";
 import * as trailingLayout from "../client/tree/trailing-layout.ts";
+import * as sessionLayout from "../client/tree/session-layout.ts";
 import * as rowDisplay from "../shared/row-display.ts";
 import * as hostAppearance from "../shared/host-appearance.ts";
 import * as hostFilter from "../shared/host-filter.ts";
@@ -21,6 +22,8 @@ const modules = {
   "../../shared/sidebar-logic": sidebarLogic,
   "./trailing-layout": trailingLayout,
   "../tree/trailing-layout": trailingLayout,
+  "./session-layout": sessionLayout,
+  "../tree/session-layout": sessionLayout,
   "@getpaseo/plugin/client": { ...translations, useHosts: () => [{ serverId: "mac", label: "Mac" }, { serverId: "devbox", label: "Devbox" }] },
   "@getpaseo/plugin/client/ui": { Icon: "Icon", useToast: () => ({ error() {} }) },
 };
@@ -155,7 +158,7 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     const title = named(row.tree(), "Pressable").find((el) => el.props.accessibilityLabel === `paseo · ${hostLabel}`);
     assert.ok(title);
     const titleStyle = title.props.style({ pressed: false });
-    assert.equal(titleStyle.minHeight, 24, "project headings must not reserve a full chat row's height");
+    assert.equal(titleStyle.height, 24, "project headings must not reserve a full chat row's height");
     assert.equal(titleStyle.paddingVertical, 0, "the heading should not inherit chat padding");
     assert.deepEqual(named(title, "Text").map(textOf), ["paseo"]);
     const badge = named(title, "HostBadge")[0];
@@ -326,6 +329,12 @@ test("PinnedRow places the host slot between status and activity and forwards th
   assert.equal(badges.props.outsideHostFilter, true);
   const titleLine = findAll(outside, (el) => el.props.children?.includes?.(badges))[0];
   assert.deepEqual(Array.from(titleLine.props.children.slice(-3), typeName), ["StatusMark", "RowHostBadges", "WorkspaceTrailing"]);
+  assert.equal(titleLine.props.style.height, baseProps.g.titleLine);
+  assert.equal(named(outside, "Pressable")[0].props.style({ pressed: false }).height, 50);
+  assert.equal(findAll(outside, (el) => el.props.style === sessionLayout.sessionDetailLine).length, 1);
+  const single = runtime.mount(PinnedRow, { ...baseProps, settings: { ...baseProps.settings, rowLayout: "single" } }).tree();
+  assert.equal(named(single, "Pressable")[0].props.style({ pressed: false }).height, 32);
+  assert.equal(findAll(single, (el) => el.props.style === sessionLayout.sessionDetailLine).length, 0);
 });
 
 test("new and legacy default layouts show details; new explicit Minimal stays Minimal", () => {
@@ -354,6 +363,21 @@ test("all grouping previews share the same compact section and header gaps", () 
       assert.equal(g.rowMinHeight, sidebarSettings.DENSITY_PRESETS[densityPreset].rowMinHeight);
     }
   }
+});
+
+test("preview keeps the same two-line height with or without facts or an active border", () => {
+  const empty = preview("two-line", { chip: undefined });
+  const full = preview("two-line", { active: true, sample: true });
+  const [emptyFacts] = named(empty, "RowFacts");
+  assert.equal(RowFacts(emptyFacts.props), null);
+  assert.ok(RowFacts(named(full, "RowFacts")[0].props));
+  assert.equal(full.props.style.height, 50);
+  assert.equal(empty.props.style.height, full.props.style.height);
+  assert.equal(full.props.style.paddingVertical + full.props.style.borderWidth, empty.props.style.paddingVertical);
+  for (const row of [empty, full]) {
+    assert.equal(findAll(row, (el) => el.props.style === sessionLayout.sessionDetailLine).length, 1);
+  }
+  assert.equal(preview("single").props.style.height, 32);
 });
 
 test("two-line preview uses the same row facts as the tree, beneath the title", () => {
@@ -477,7 +501,7 @@ function renderActivity(intl: object | undefined, locale = "en", minutes = 5) {
       "@getpaseo/plugin/client": {
         ...modules["@getpaseo/plugin/client"],
         useTranslation: () => ({ locale, t: (key: string, { n }: { n?: number } = {}) => {
-          const messages = rowDisplayText.resources[locale];
+          const messages = rowDisplayText.resources[locale] ?? rowDisplayText.resources.en;
           const message = key.split(".").reduce((entry, part) => entry?.[part], messages);
           return (message ?? key).replaceAll("{{n}}", String(n));
         } }),
@@ -491,18 +515,29 @@ function renderActivity(intl: object | undefined, locale = "en", minutes = 5) {
 }
 
 test("activity preserves native short formatting without Intl.RelativeTimeFormat", () => {
-  const row = renderActivity({ NumberFormat: class { format() { return "5 min"; } } });
-  assert.equal(textOf(row), "5 min");
-  assert.equal(row.props.accessibilityLabel, "Last activity: 5 minutes ago");
+  const row = renderActivity({ NumberFormat: class { format() { return "5 分钟"; } } }, "zh-CN");
+  assert.equal(textOf(row), "5 分钟");
+  assert.equal(row.props.accessibilityLabel, "最后活动: 5 分钟前");
 });
 
 test("activity preserves native relative formatting when Intl unit formatting throws", () => {
   const row = renderActivity({
-    RelativeTimeFormat: class { format() { return "five minutes ago"; } },
+    RelativeTimeFormat: class { format() { return "五分钟前"; } },
     NumberFormat: class { constructor() { throw new RangeError("Unit formatting not supported"); } },
-  });
-  assert.equal(textOf(row), "5m");
-  assert.equal(row.props.accessibilityLabel, "Last activity: five minutes ago");
+  }, "zh-CN");
+  assert.equal(textOf(row), "5分钟");
+  assert.equal(row.props.accessibilityLabel, "最后活动: 五分钟前");
+});
+
+test("English regional locales fit the shared slot without shortening accessible ages", () => {
+  for (const [days, label] of [[99, "99d"], [100, "14w"], [364, "52w"], [365, "1y"], [36_499, "99y"], [36_500, "99+"]] as const) {
+    const row = renderActivity({}, "en-CA", days * 1440);
+    assert.equal(textOf(row), label);
+    assert.equal(row.props.accessibilityLabel, `Last activity: ${days} days ago`);
+  }
+  const regional = renderActivity(Intl, "en-CA", 59);
+  assert.equal(textOf(regional), "59m");
+  assert.equal(regional.props.accessibilityLabel, "Last activity: 59 minutes ago");
 });
 
 test("activity fallbacks use the client's language", () => {
@@ -534,7 +569,8 @@ test("activity keeps a stable right-aligned slot per locale, including missing t
   assert.equal(textOf(long), "59分钟");
   const localizedSlot = trailingLayout.rowTrailingSlot(DEFAULT_SIDEBAR_SETTINGS, "zh-CN");
   assert.equal(time.props.style.textAlign, "right");
-  assert.equal(time.props.style.width, 28, "short English timestamps use the compact slot");
+  assert.equal(time.props.style.width, 24, "short English timestamps share the project action's width");
+  assert.equal(time.props.style.width, trailingLayout.PROJECT_ACTION_SIZE);
   assert.equal(time.props.style.width, short.props.style.width);
   assert.equal(time.props.style.width, blank.props.style.width);
   assert.equal(time.props.style.width, invalid.type(invalid.props).props.style.width);

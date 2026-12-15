@@ -15,6 +15,7 @@ import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
 import { extText } from "../sidebar/ext-strings";
 import { type SelectionModifiers } from "../../shared/sidebar-selection";
 import { ROW_TRAILING_INSET } from "./trailing-layout";
+import { sessionRowFrame } from "./session-layout";
 import {
   TrailContext,
   type DragTarget,
@@ -102,7 +103,7 @@ export function DragItem({
 // ── Row chrome ─────────────────────────────────────────────────────────
 
 /** Tree connectors: ancestor lines that continue past this row, then this row's elbow. */
-export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
+export const Connectors = memo(function Connectors({ ctx, borderWidth = 0 }: { ctx: Ctx; borderWidth?: number }) {
   const { continues, last } = useContext(TrailContext);
   const color = ctx.p.guide;
   const { g } = ctx;
@@ -110,7 +111,8 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
   // Only Project grouping has a rail above its root rows.
   const projectRail = ctx.settings.grouping === "project";
   if (continues.length === 0 && !projectRail) return null;
-  const x = (column: number) => g.connectorX(column) - 0.5;
+  const elbowY = g.elbowY - borderWidth;
+  const x = (column: number) => g.connectorX(column) - borderWidth - 0.5;
   // The elbow reaches to just short of the row's leading slot.
   const tick = Math.max(4, g.slotX(own) - g.connectorX(own) - 2);
   // Deduplicate clamped ancestor columns when depth exceeds maxIndentDepth.
@@ -127,7 +129,7 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
         <View
           key={column}
           pointerEvents="none"
-          style={{ position: "absolute", left: x(column), top: -2, bottom: -2, width: 1, backgroundColor: color }}
+          style={{ position: "absolute", left: x(column), top: -2 - borderWidth, bottom: -2 - borderWidth, width: 1, backgroundColor: color }}
         />
       ))}
       <View
@@ -135,10 +137,10 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
         style={{
           position: "absolute",
           left: x(own),
-          top: -2,
+          top: -2 - borderWidth,
           width: 1,
           backgroundColor: color,
-          ...(last ? { height: g.elbowY + 2.5 } : { bottom: -2 }),
+          ...(last ? { height: g.elbowY + 2.5 } : { bottom: -2 - borderWidth }),
         }}
       />
       <View
@@ -146,7 +148,7 @@ export const Connectors = memo(function Connectors({ ctx }: { ctx: Ctx }) {
         style={{
           position: "absolute",
           left: x(own),
-          top: g.elbowY - 0.5,
+          top: elbowY - 0.5,
           width: tick,
           height: 1,
           backgroundColor: color,
@@ -177,6 +179,7 @@ export function Row({
   onContextMenu,
   card,
   cardAlways = false,
+  withDetails = false,
   ctx,
   children,
 }: {
@@ -192,6 +195,8 @@ export function Row({
   card?: () => ReactNode;
   /** Opens the hover card regardless of `settings.rowLayout` (used by compact running-work rows). */
   cardAlways?: boolean;
+  /** Reserve a metadata line for two-line sessions, including rows with no facts. */
+  withDetails?: boolean;
   ctx: Ctx;
   children: (hovered: boolean) => ReactNode;
 }) {
@@ -210,7 +215,7 @@ export function Row({
     const timer = setTimeout(() => scrollToRow(target.key), 60);
     return () => clearTimeout(timer);
   }, [flashing, target, scrollToRow]);
-  const showBorder = selected || flashing || (active && sel.borderColor !== "transparent");
+  const borderWidth = selected || flashing || (active && sel.borderColor !== "transparent") ? 1 : 0;
   const opacity = useReveal();
   const details = useRowCard(card !== undefined && !ctx.compact && (cardAlways || settings.rowLayout !== "single"));
   const syncHover = useCallback(() => {
@@ -249,16 +254,15 @@ export function Row({
       }}
       // Indent is row padding, so hover and selection still span the full width.
       style={({ pressed }) => ({
-        minHeight: g.rowMinHeight,
-        paddingVertical: g.rowPaddingY,
-        paddingLeft: g.slotX(depth),
-        paddingRight: ROW_TRAILING_INSET - (showBorder ? 1 : 0),
+        ...sessionRowFrame(g, withDetails, borderWidth),
+        paddingLeft: g.slotX(depth) - borderWidth,
+        paddingRight: ROW_TRAILING_INSET - borderWidth,
         borderRadius: 7,
         marginBottom: g.rowGap,
         flexDirection: "row",
         alignItems: "flex-start",
         gap: 7,
-        borderWidth: showBorder ? 1 : 0,
+        borderWidth,
         borderColor: selected || flashing ? p.accentBorder : active ? sel.borderColor : "transparent",
         backgroundColor: selected || flashing
           ? p.accentTint
@@ -271,7 +275,7 @@ export function Row({
                 : "transparent",
       })}
     >
-      <Connectors ctx={ctx} />
+      <Connectors ctx={ctx} borderWidth={borderWidth} />
       {active && sel.barColor ? (
         <View
           pointerEvents="none"
@@ -544,9 +548,6 @@ export function PinMark({ shortcut, level, ctx }: { shortcut: boolean; level: bo
     </View>
   );
 }
-
-/** The height of a compact detail line. */
-export const SUB_LINE = 16;
 
 export function titleStyle(ctx: Ctx, emphasized: boolean, active = false) {
   return {

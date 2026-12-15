@@ -23,6 +23,7 @@ import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
 import { HoverButton } from "../tree/row";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
 import { ROW_TRAILING_GAP, ROW_TRAILING_INSET } from "../tree/trailing-layout";
+import { sessionDetailLine, sessionRowFrame } from "../tree/session-layout";
 import { effectiveChatActivityAt, emptyWorkspaceActivityAt, type ActivityFreezeMap } from "../../shared/sidebar-logic";
 
 const NEVER = () => false;
@@ -320,14 +321,13 @@ const PinnedRow = memo(function PinnedRow({
           details.close();
         }}
         style={({ pressed }) => ({
-          minHeight: g.rowMinHeight,
-          paddingVertical: g.rowPaddingY,
-          paddingLeft: 10,
+          ...sessionRowFrame(g, layout === "two-line", borderWidth),
+          paddingLeft: 10 - borderWidth,
           paddingRight: ROW_TRAILING_INSET - borderWidth,
           borderRadius: 7,
           marginBottom: g.rowGap,
           flexDirection: "row",
-          alignItems: layout === "two-line" ? "flex-start" : "center",
+          alignItems: "flex-start",
           gap: 7,
           borderWidth,
           borderColor: active ? sel.borderColor : "transparent",
@@ -356,7 +356,7 @@ const PinnedRow = memo(function PinnedRow({
         ) : null}
         {mark}
         <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
+          <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 numberOfLines={1}
@@ -380,7 +380,7 @@ const PinnedRow = memo(function PinnedRow({
               outsideHostFilter={outsideHostFilter} detailHostId={reference.hostId} />
             <WorkspaceTrailing settings={settings} p={p} diff={diff} activityAt={rootAgent?.activityAt ?? ws.activityAt} />
           </View>
-          {layout === "two-line" ? facts : null}
+          {layout === "two-line" ? <View style={sessionDetailLine}>{facts}</View> : null}
         </View>
       </Pressable>
       {details.anchor ? (
