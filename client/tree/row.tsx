@@ -462,12 +462,15 @@ export const HOVER_ICON: Record<HoverAction, string> = {
  * exactly what the menu item does and is left out where the menu leaves it out or disables it.
  * Existing bookmarks still offer removal even when hover actions are off.
  */
-export function HoverActions({ items, ctx }: { items: readonly ContextMenuItem[]; ctx: Ctx }) {
+export function HoverActions({ items, ctx, archiveWidth, shortcutInPlace = false }: {
+  items: readonly ContextMenuItem[]; ctx: Ctx; archiveWidth?: number; shortcutInPlace?: boolean;
+}) {
   const enabled = new Set<string>(ctx.settings.hoverActions);
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
     <>
       {HOVER_ACTIONS.map((id) => {
+        if (id === "shortcut" && shortcutInPlace) return null;
         const item = byId.get(id);
         if (!item || item.disabled || !item.icon) return null;
         const bookmarked = id === "shortcut" && item.icon === "BookmarkMinus";
@@ -476,6 +479,7 @@ export function HoverActions({ items, ctx }: { items: readonly ContextMenuItem[]
           <HoverButton
             key={id}
             icon={HOVER_ICON[id]}
+            width={id === "archive" ? archiveWidth : undefined}
             hoverIcon={bookmarked ? item.icon : undefined}
             label={item.label}
             onPress={ctx.guard(item.onPress)}
@@ -501,12 +505,16 @@ export function levelPinItem(nodeKey: string, ctx: Ctx, te: (key: "pinLevel" | "
 export function HoverButton({
   icon,
   hoverIcon,
+  width = hoverButtonWidth(icon),
+  iconSize = 13,
   label,
   onPress,
   ctx,
 }: {
   icon: string;
   hoverIcon?: string;
+  width?: number;
+  iconSize?: number;
   label: string;
   onPress(): void;
   ctx: Pick<Ctx, "p" | "g">;
@@ -525,7 +533,9 @@ export function HoverButton({
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       style={{
-        width: hoverButtonWidth(icon),
+        width,
+        flexShrink: 0,
+        overflow: "visible",
         height: ctx.g.titleLine,
         borderRadius: 5,
         alignItems: "center",
@@ -533,18 +543,26 @@ export function HoverButton({
         backgroundColor: hovered ? p.pressed : "transparent",
       }}
     >
-      <Icon name={hovered && hoverIcon ? hoverIcon : icon} size={13} color={hovered ? p.foreground : p.muted} />
+      {/* Keep the glyph full-size even when replacing a narrower dot slot. */}
+      <View pointerEvents="none" style={{ width: iconSize, height: iconSize, flexShrink: 0 }}>
+        <Icon name={hovered && hoverIcon ? hoverIcon : icon} size={iconSize} color={hovered ? p.foreground : p.muted} />
+      </View>
     </Pressable>
   );
 }
 
 /** The pin orders siblings; the bookmark denotes a separate shortcut. Color isn't the only cue. */
-export function PinMark({ shortcut, level, ctx }: { shortcut: boolean; level: boolean; ctx: Pick<Ctx, "p" | "g"> }) {
+export function PinMark({ shortcut, level, ctx, shortcutAction }: {
+  shortcut: boolean; level: boolean; ctx: Pick<Ctx, "p" | "g">; shortcutAction?: ContextMenuItem;
+}) {
   if (!shortcut && !level) return null;
   return (
     <View style={{ height: ctx.g.titleLine, flexDirection: "row", alignItems: "center", gap: 2 }}>
       {level ? <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.accent} /></View> : null}
-      {shortcut ? <Icon name="Bookmark" size={11} color={ctx.p.muted} /> : null}
+      {shortcut ? shortcutAction && !shortcutAction.disabled ? (
+        <HoverButton icon="Bookmark" hoverIcon="BookmarkMinus" width={11} iconSize={11}
+          label={shortcutAction.label} onPress={shortcutAction.onPress} ctx={ctx} />
+      ) : <Icon name="Bookmark" size={11} color={ctx.p.muted} /> : null}
     </View>
   );
 }

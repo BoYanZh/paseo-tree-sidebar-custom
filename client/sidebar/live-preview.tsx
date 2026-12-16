@@ -6,7 +6,7 @@ import { useTranslation } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { showHostInRow } from "../../shared/row-display";
 import { HOVER_ACTIONS, computeGeometry, type SidebarGeometry, type SidebarSettings } from "../../shared/sidebar-settings";
-import { hoverButtonWidth, selectionColors, type Bucket, type Palette } from "../look";
+import { hoverButtonWidth, statusSlotWidth, selectionColors, type Bucket, type Palette } from "../look";
 import { ProviderMark, StatusMark } from "../marks";
 import { ProjectPinDivider } from "../tree/project";
 import { HOVER_ICON, PinMark } from "../tree/row";
@@ -240,8 +240,10 @@ function PreviewRowView({
     <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
   const pins = (row.shortcut || row.levelPin) && <PinMark shortcut={!!row.shortcut} level={!!row.levelPin} ctx={{ p, g }} />;
-  const status = row.status && (!row.hovered || row.status === "running" || row.status === "needs_input")
-    ? <StatusMark bucket={row.status} p={p} /> : null;
+  const archiveVisible = row.hovered && settings.hoverActions.includes("archive");
+  const snug = row.provider !== undefined;
+  const status = row.status && (!archiveVisible || row.status === "running" || row.status === "needs_input")
+    ? <StatusMark bucket={row.status} p={p} snug={snug} /> : null;
   return (
     <View
       style={{
@@ -277,12 +279,15 @@ function PreviewRowView({
       <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
         <View style={{ height: g.titleLine, flexDirection: "row", alignItems: "center", gap: ROW_TRAILING_GAP }}>
           {title}
-          {row.hovered ? null : pins}
+          {pins}
           {layout !== "quiet" ? iconBadge : null}
           {layout === "single" ? facts : null}
-          {row.hovered ? <HoverButtons settings={settings} g={g} p={p} /> : null}
-          {status}
-          {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            {row.hovered ? <HoverButtons settings={settings} g={g} p={p}
+              archiveWidth={row.status ? statusSlotWidth(row.status, snug) : undefined} shortcutInPlace={!!row.shortcut} /> : null}
+            {status}
+            {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
+          </View>
           {row.provider && row.sample && layout !== "quiet" && showHostInRow(settings.rowDisplay, settings.grouping)
             ? <HostBadge settings={settings} p={p} hostId="preview" host="LAPTOP" /> : null}
           {trailing}
@@ -303,17 +308,19 @@ function WorktreeBadge({ mode, p }: { mode: SidebarSettings["worktreeBadgeMode"]
   );
 }
 
-function HoverButtons({ settings, g, p }: { settings: SidebarSettings; g: SidebarGeometry; p: Palette }) {
-  const ids = HOVER_ACTIONS.filter((id) => settings.hoverActions.includes(id));
-  if (ids.length === 0) return null;
+function HoverButtons({ settings, g, p, archiveWidth, shortcutInPlace = false }: {
+  settings: SidebarSettings; g: SidebarGeometry; p: Palette; archiveWidth?: number; shortcutInPlace?: boolean;
+}) {
+  const ids = HOVER_ACTIONS.filter((id) => settings.hoverActions.includes(id) && !(id === "shortcut" && shortcutInPlace));
   return (
-    <View style={{ flexDirection: "row", gap: 2 }}>
+    <>
       {ids.map((id) => (
-        <View key={id} style={{ width: hoverButtonWidth(HOVER_ICON[id]), height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
-          <Icon name={HOVER_ICON[id]} size={13} color={p.muted} />
+        <View key={id} style={{ width: id === "archive" && archiveWidth !== undefined ? archiveWidth : hoverButtonWidth(HOVER_ICON[id]),
+          flexShrink: 0, overflow: "visible", height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 13, height: 13, flexShrink: 0 }}><Icon name={HOVER_ICON[id]} size={13} color={p.muted} /></View>
         </View>
       ))}
-    </View>
+    </>
   );
 }
 

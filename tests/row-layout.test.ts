@@ -33,7 +33,7 @@ const { LivePreview, PreviewRowView, ProjectHeader } = loadClient("client/sideba
     ...modules,
     "../tree/row": { HOVER_ICON: {} },
     "../tree/row-details": { HostBadge: "HostBadge", RowFacts: "RowFacts", WorkspaceTrailing: "WorkspaceTrailing" },
-    "../look": { selectionColors: () => ({ backgroundColor: "bg", borderColor: "border", barColor: null }) },
+    "../look": { ...look, selectionColors: () => ({ backgroundColor: "bg", borderColor: "border", barColor: null }) },
     "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark" },
   },
 });
@@ -55,20 +55,48 @@ test("archive on hover shares the status icon center in the chat row and preview
     const settings = { ...DEFAULT_SIDEBAR_SETTINGS, densityPreset };
     const ctx = { settings, g: computeGeometry(settings), p, guard: (fn: unknown) => fn };
     const items = [{ id: "archive", icon: "Archive", label: "Archive", onPress() {} }];
-    const [action] = named(row.HoverActions({ items, ctx }), "HoverButton");
-    const button = row.HoverButton(action.props);
-    const preview = HoverButtons(ctx);
-    const previewSlot = named(preview, "View").find((el) => el.props.children?.props?.name === "Archive");
-    assert.ok(previewSlot);
-    for (const bucket of ["done", "running"]) {
-      const mark = StatusMark({ bucket, p }).props.style;
+    for (const snug of [false, true]) for (const bucket of ["done", "attention", "failed", "running", "needs_input"] as const) {
+      const archiveWidth = look.statusSlotWidth(bucket, snug);
+      const [action] = named(row.HoverActions({ items, ctx, archiveWidth }), "HoverButton");
+      const button = row.HoverButton(action.props);
+      const preview = HoverButtons({ ...ctx, archiveWidth });
+      const previewSlot = named(preview, "View").find((el) => el.props.style.height === ctx.g.titleLine);
+      assert.ok(previewSlot);
+      const mark = StatusMark({ bucket, p, snug }).props.style;
       // These slots have the same trailing edge. Their horizontal midpoint must not jump on hover.
       for (const { style } of [button.props, previewSlot.props]) {
-        assert.equal(style.width / 2, mark.width / 2, `${densityPreset}: center from trailing edge`);
+        assert.equal(style.width / 2, mark.width / 2, `${densityPreset}/${bucket}/${snug}: center from trailing edge`);
         assert.equal(style.height, mark.height);
         assert.equal(style.alignItems, "center");
         assert.equal(style.justifyContent, "center");
+        assert.equal(style.flexShrink, 0);
+        assert.equal(style.overflow, "visible", "the full-size archive glyph must not be clipped to the dot width");
       }
+      assert.equal(named(button, "Icon")[0]!.props.size, 13);
+      assert.equal(named(button, "View")[0]!.props.style.width, 13);
+    }
+  }
+});
+
+test("preview uses the real snug archive slot and preserves pins and non-replaceable statuses", () => {
+  const rowParts = loadClient("client/tree/row.tsx", [], { modules: { ...modules, "../look": look } });
+  const parts = loadClient("client/sidebar/live-preview.tsx", ["PreviewRowView", "HoverButtons"], {
+    modules: { ...modules, "../look": look, "../tree/row": rowParts, "../marks": { StatusMark: "StatusMark" } },
+  });
+  for (const bucket of ["done", "attention", "failed", "running", "needs_input"]) for (const archive of [false, true]) {
+    const settings: sidebarSettings.SidebarSettings = { ...DEFAULT_SIDEBAR_SETTINGS, hoverActions: archive ? ["archive"] : [] };
+    const props = { settings, p, g: computeGeometry(settings), row: {
+      key: "r", label: "Title", depth: 0, provider: "claude", status: bucket, shortcut: true, levelPin: true,
+    } };
+    const resting = parts.PreviewRowView(props);
+    const hovered = parts.PreviewRowView({ ...props, row: { ...props.row, hovered: true } });
+    assert.equal(named(hovered, "PinMark").length, 1);
+    assert.equal(named(hovered, "StatusMark").length, !archive || bucket === "running" || bucket === "needs_input" ? 1 : 0);
+    if (archive) {
+      const mark = named(resting, "StatusMark")[0]!;
+      const actions = named(hovered, "HoverButtons")[0]!;
+      assert.equal(actions.props.archiveWidth, look.statusSlotWidth(mark.props.bucket, mark.props.snug));
+      assert.equal(named(parts.HoverButtons(actions.props), "Icon").length, 1, "no duplicate bookmark action");
     }
   }
 });
@@ -469,7 +497,10 @@ test("preview keeps the Host column aligned across project headers, selected row
       const tree = PreviewRowView({ row: { depth: 0, label: "Title", provider: "claude", status: "done", sample: true, active }, settings, g, p });
       const [badge] = named(tree, "HostBadge");
       const titleLine = findAll(tree, (el) => el.props.children?.includes?.(badge))[0];
-      assert.deepEqual(Array.from(titleLine.props.children.filter(Boolean).slice(-3), typeName), ["StatusMark", "HostBadge", "WorkspaceTrailing"]);
+      assert.deepEqual(Array.from(titleLine.props.children.filter(Boolean).slice(-3), typeName), ["View", "HostBadge", "WorkspaceTrailing"]);
+      const statusGroup = titleLine.props.children.filter(Boolean).at(-3);
+      assert.equal(named(statusGroup, "StatusMark").length, 1);
+      assert.equal(statusGroup.props.style.gap, 4);
       const rowStyle = tree.props.style;
       const trailingEl = named(tree, "WorkspaceTrailing")[0];
       const slot = WorkspaceTrailing(trailingEl.props);

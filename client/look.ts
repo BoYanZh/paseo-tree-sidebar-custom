@@ -14,6 +14,11 @@ export type Bucket = "needs_input" | "failed" | "running" | "attention" | "done"
 export const TITLE_LINE = 20;
 export const STATUS_SLOT_WIDTH = 16;
 
+/** Snug slots keep one pixel around the status glyph; replacements use this same width. */
+export function statusSlotWidth(bucket: Bucket, snug = false): number {
+  return snug ? (bucket === "running" || bucket === "needs_input" ? 14 : 8) : STATUS_SLOT_WIDTH;
+}
+
 /** Archive replaces the status mark on hover; keep its center on the same column. */
 export function hoverButtonWidth(icon: string): number {
   return icon === "Archive" ? STATUS_SLOT_WIDTH : 20;

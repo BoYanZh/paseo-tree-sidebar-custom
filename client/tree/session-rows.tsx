@@ -6,7 +6,7 @@ import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { worktreeKey, type WorktreeInfo } from "../../shared/project-rpc";
 import { type Lane, type TreeNode } from "../../shared/tree";
 import { shownBranches } from "../../shared/sidebar-perf";
-import { worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
+import { statusSlotWidth, worktreeBadge, worktreeBarColorKey, worktreeColor, type Palette, type WorktreeBadgeSpec } from "../look";
 import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "./row-details";
 import { ROW_TRAILING_GAP } from "./trailing-layout";
@@ -482,14 +482,16 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             {label}
           </Text>
         );
-        const pins = actions ? null : <PinMark shortcut={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const menuItems = actions ? buildMenuItems() : [];
+        const shortcutAction = menuItems.find((item) => item.id === "shortcut");
+        const pins = <PinMark shortcut={rowPinned} level={ctx.isLevelPinned(node.key)} ctx={ctx}
+          shortcutAction={shortcutAction && { ...shortcutAction, onPress: ctx.guard(shortcutAction.onPress) }} />;
         // Only a visible archive button replaces the idle mark, not hover itself.
         const archiveVisible = settings.hoverActions.includes("archive")
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
+            {actions ? <HoverActions items={menuItems} ctx={ctx} archiveWidth={statusSlotWidth(bucket, true)} shortcutInPlace={rowPinned} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} snug /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </View>
@@ -869,14 +871,16 @@ export const AgentRow = memo(function AgentRow({
             {agent.label}
           </Text>
         );
-        const pins = actions ? null : <PinMark shortcut={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx} />;
         const menuItems = actions ? buildMenuItems() : [];
+        const shortcutAction = menuItems.find((item) => item.id === "shortcut");
+        const pins = <PinMark shortcut={pinned} level={ctx.isLevelPinned(node.key)} ctx={ctx}
+          shortcutAction={shortcutAction && { ...shortcutAction, onPress: ctx.guard(shortcutAction.onPress) }} />;
         // Only a visible archive button replaces the idle mark, not hover itself.
         const archiveVisible = settings.hoverActions.includes("archive")
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            {actions ? <HoverActions items={menuItems} ctx={ctx} /> : null}
+            {actions ? <HoverActions items={menuItems} ctx={ctx} archiveWidth={statusSlotWidth(bucket, true)} shortcutInPlace={pinned} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} snug /> : null}
             <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </View>

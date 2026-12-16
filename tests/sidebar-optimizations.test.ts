@@ -29,7 +29,7 @@ import {
 } from "../shared/sidebar-perf.ts";
 import { computeGeometry, DEFAULT_SIDEBAR_SETTINGS, HOVER_ACTIONS } from "../shared/sidebar-settings.ts";
 import { EMPTY_KEYED_STORE } from "../client/keyed-store.ts";
-import { worktreeBarColorKey } from "../client/look.ts";
+import * as look from "../client/look.ts";
 import * as sessionLayout from "../client/tree/session-layout.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
@@ -37,6 +37,8 @@ import { clearWorktreeCache, getWorktreeInfo } from "../server/core/worktree.ts"
 import { registerAgent } from "../server/agent.ts";
 import { GENERATED_AT_META_KEY, registerTitleFollow } from "../server/title-follow.ts";
 import { createReact, findAll, loadClient, plain, textOf, typeName } from "./helpers/client-sandbox.ts";
+
+const { worktreeBarColorKey } = look;
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Handler = (input: Any, context?: Any) => Promise<Any>;
@@ -255,6 +257,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       directory: "/repo-wt-1",
       kind: "worktree",
       indicator: "idle",
+      pinnedAt: null,
       statusEnteredAt: "2026-12-05T01:30:00Z",
       branch: "feat/sub",
       projectDisplayName: "repo",
@@ -327,6 +330,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../look": {
           worktreeBadge: (info: Any) => (info ? { label: info.branch, folder: "wt-1", detached: false, tone: "linked" } : null),
           worktreeBarColorKey,
+          statusSlotWidth: look.statusSlotWidth,
           worktreeColor: () => "c1",
         },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
@@ -870,6 +874,81 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         agentSnap.status = "idle";
         agentSnap.requiresAttention = false;
         agentSnap.attentionReason = null;
+      }
+    });
+
+    for (const symptom of ["archive slot", "persistent pins"]) {
+      await t.test(`strict hover replacement: ${symptom}`, () => {
+        const rowParts = loadClient("client/tree/row.tsx", [], { modules: {
+          "../../shared/sidebar-settings": { HOVER_ACTIONS }, "../look": look,
+        } });
+        const { StatusMark } = loadClient("client/marks.tsx", [], { modules: {
+          "./look": look, "@getpaseo/plugin/client": { useTranslation: () => ({ t: (key: string) => key }) },
+        } });
+        const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+        const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+          isTopPinned: () => false, isLevelPinned: () => true,
+          settings: { ...settings, hoverActions: ["archive"] },
+        };
+        const props = { depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
+        for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+          const row = findAll(result, el => el.type === "Row")[0]!;
+          const resting = row.props.children(false);
+          const hovered = row.props.children(true);
+          if (symptom === "persistent pins") {
+            assert.equal(findAll(hovered, el => el.type === "PinMark" && el.props.level).length, 1,
+              "hover must preserve the level pin in its original location");
+          } else {
+            const mark = findAll(resting, el => el.type === "StatusMark")[0]!;
+            const actions = findAll(hovered, el => el.type === "HoverActions")[0]!;
+            const archive = findAll(rowParts.HoverActions(actions.props), el => typeName(el) === "HoverButton" && el.props.icon === "Archive")[0]!;
+            assert.equal(rowParts.HoverButton(archive.props).props.style.width, StatusMark(mark.props).props.style.width,
+              "Archive must occupy the exact snug status slot");
+          }
+        }
+      });
+    }
+
+    await t.test("bookmarks remove in place without hiding level pins or duplicating hover actions", () => {
+      const rowParts = loadClient("client/tree/row.tsx", [], { modules: {
+        "../../shared/sidebar-settings": { HOVER_ACTIONS }, "../look": look,
+        "@getpaseo/plugin/client/ui": { Icon: "Icon" },
+      } });
+      const workspace = { kind: "workspace", key: wsKey, agentKey, children: [] };
+      for (const shortcut of [false, true]) for (const level of [false, true]) for (const hoverActions of [[], ["archive"], ["shortcut", "archive"]]) {
+        const removed: unknown[] = [];
+        const statusCtx = { ...ctx, hasPendingPermission: () => false, retitleAvailable: () => false,
+          isTopPinned: () => shortcut, isLevelPinned: () => level,
+          setTopPinned: (...args: unknown[]) => removed.push(args),
+          settings: { ...settings, hoverActions },
+        };
+        const props = { depth: 0, open: false, lane: null, runningBadge: null, ctx: statusCtx };
+        for (const result of [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })]) {
+          const row = findAll(result, el => el.type === "Row")[0]!;
+          const hovered = row.props.children(true);
+          const restingPins = findAll(row.props.children(false), el => el.type === "PinMark")[0]!;
+          const pins = findAll(hovered, el => el.type === "PinMark")[0]!;
+          assert.equal(pins.props.shortcut, restingPins.props.shortcut);
+          assert.equal(pins.props.level, restingPins.props.level);
+          const renderedPins = rowParts.PinMark(pins.props);
+          assert.equal(findAll(renderedPins, el => el.type === "Icon" && el.props.name === "Pin").length, level ? 1 : 0);
+          const inPlace = findAll(renderedPins, el => typeName(el) === "HoverButton");
+          const actions = findAll(hovered, el => el.type === "HoverActions")[0]!;
+          const shortcutButtons = findAll(rowParts.HoverActions(actions.props), el => typeName(el) === "HoverButton" && el.props.icon === "Bookmark");
+          assert.equal(inPlace.length, shortcut ? 1 : 0);
+          assert.equal(shortcutButtons.length, !shortcut && hoverActions.includes("shortcut") ? 1 : 0);
+          if (shortcut) {
+            const button = rowParts.HoverButton(inPlace[0]!.props);
+            assert.equal(button.props.style.width, 11, "removal keeps the original bookmark slot");
+            assert.equal(inPlace[0]!.props.iconSize, 11);
+            assert.equal(inPlace[0]!.props.hoverIcon, "BookmarkMinus");
+            const before = removed.length;
+            let stopped = false;
+            button.props.onPress({ stopPropagation() { stopped = true; } });
+            assert.equal(stopped, true);
+            assert.equal(removed.length, before + 1, "the original shortcut-removal action remains usable");
+          }
+        }
       }
     });
 
