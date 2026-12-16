@@ -87,9 +87,16 @@ test("preview uses the real snug archive slot and preserves pins and non-replace
     const settings: sidebarSettings.SidebarSettings = { ...DEFAULT_SIDEBAR_SETTINGS, hoverActions: archive ? ["archive"] : [] };
     const props = { settings, p, g: computeGeometry(settings), row: {
       key: "r", label: "Title", depth: 0, provider: "claude", status: bucket, shortcut: true, levelPin: true,
+      capsule: { total: 2, open: false },
     } };
     const resting = parts.PreviewRowView(props);
     const hovered = parts.PreviewRowView({ ...props, row: { ...props.row, hovered: true } });
+    for (const tree of [resting, hovered]) {
+      const capsule = named(tree, "PreviewCapsule")[0]!;
+      const group = findAll(tree, el => el.props.children?.includes?.(capsule))[0]!;
+      assert.equal(group.props.children.filter(Boolean)[0], capsule, "preview capsule precedes the status/Archive slot");
+      assert.equal(group.props.style.gap, 4);
+    }
     assert.equal(named(hovered, "PinMark").length, 1);
     assert.equal(named(hovered, "StatusMark").length, !archive || bucket === "running" || bucket === "needs_input" ? 1 : 0);
     if (archive) {

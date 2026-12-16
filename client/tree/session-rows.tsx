@@ -491,9 +491,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
             {actions ? <HoverActions items={menuItems} ctx={ctx} archiveWidth={statusSlotWidth(bucket, true)} shortcutInPlace={rowPinned} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} snug /> : null}
-            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </View>
         );
         const layout = settings.rowLayout;
@@ -880,9 +880,9 @@ export const AgentRow = memo(function AgentRow({
           && menuItems.some((item) => item.id === "archive" && !item.disabled);
         const status = (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
             {actions ? <HoverActions items={menuItems} ctx={ctx} archiveWidth={statusSlotWidth(bucket, true)} shortcutInPlace={pinned} /> : null}
             {!archiveVisible || bucket === "running" || bucket === "needs_input" ? <StatusMark bucket={bucket} p={p} snug /> : null}
-            <RowCapsule node={node} open={open} running={runningBadge} ctx={ctx} />
           </View>
         );
         const layout = settings.rowLayout;

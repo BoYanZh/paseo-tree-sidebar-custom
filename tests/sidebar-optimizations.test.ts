@@ -588,7 +588,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
             const titleLine = findAll(content, (el) => el.props.children?.includes?.(badge))[0]!;
             const [status, host, trailing] = titleLine.props.children.slice(-3);
             assert.equal(host, badge);
-            assert.deepEqual(findAll(status, (el) => el.type === "StatusMark" || el.type === "RowCapsule").map(typeName), ["StatusMark", "RowCapsule"]);
+            assert.deepEqual(findAll(status, (el) => el.type === "StatusMark" || el.type === "RowCapsule").map(typeName), ["RowCapsule", "StatusMark"]);
             assert.equal(trailing.type, "WorkspaceTrailing");
           }
         }
@@ -895,6 +895,13 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           const row = findAll(result, el => el.type === "Row")[0]!;
           const resting = row.props.children(false);
           const hovered = row.props.children(true);
+          for (const [content, slot] of [[resting, "StatusMark"], [hovered, "HoverActions"]] as const) {
+            const capsule = findAll(content, el => el.type === "RowCapsule")[0]!;
+            const group = findAll(content, el => el.props.children?.includes?.(capsule))[0]!;
+            assert.deepEqual(Array.from(group.props.children.filter(Boolean), typeName), ["RowCapsule", slot],
+              "capsule stays to the left of both the status dot and its Archive replacement");
+            assert.equal(group.props.style.gap, 4);
+          }
           if (symptom === "persistent pins") {
             assert.equal(findAll(hovered, el => el.type === "PinMark" && el.props.level).length, 1,
               "hover must preserve the level pin in its original location");

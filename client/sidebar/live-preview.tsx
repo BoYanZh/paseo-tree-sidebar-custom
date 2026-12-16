@@ -283,10 +283,10 @@ function PreviewRowView({
           {layout !== "quiet" ? iconBadge : null}
           {layout === "single" ? facts : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
             {row.hovered ? <HoverButtons settings={settings} g={g} p={p}
               archiveWidth={row.status ? statusSlotWidth(row.status, snug) : undefined} shortcutInPlace={!!row.shortcut} /> : null}
             {status}
-            {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
           </View>
           {row.provider && row.sample && layout !== "quiet" && showHostInRow(settings.rowDisplay, settings.grouping)
             ? <HostBadge settings={settings} p={p} hostId="preview" host="LAPTOP" /> : null}
