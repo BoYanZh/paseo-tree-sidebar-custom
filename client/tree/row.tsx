@@ -521,6 +521,8 @@ export function HoverButton({
 }) {
   const [hovered, setHovered] = useState(false);
   const { p } = ctx;
+  const archive = icon === "Archive";
+  const highlight = hovered ? p.pressed : "transparent";
   return (
     <Pressable
       accessibilityRole="button"
@@ -540,11 +542,18 @@ export function HoverButton({
         borderRadius: 5,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: hovered ? p.pressed : "transparent",
+        backgroundColor: archive ? "transparent" : highlight,
       }}
     >
-      {/* Keep the glyph full-size even when replacing a narrower dot slot. */}
-      <View pointerEvents="none" style={{ width: iconSize, height: iconSize, flexShrink: 0 }}>
+      {/* The status dot slot can be just 8px wide. Center the highlight independently. */}
+      <View pointerEvents="none" style={{
+        width: archive ? 18 : iconSize,
+        height: archive ? 18 : iconSize,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        ...(archive ? { borderRadius: 5, backgroundColor: highlight } : {}),
+      }}>
         <Icon name={hovered && hoverIcon ? hoverIcon : icon} size={iconSize} color={hovered ? p.foreground : p.muted} />
       </View>
     </Pressable>

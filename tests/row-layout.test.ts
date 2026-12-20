@@ -73,9 +73,29 @@ test("archive on hover shares the status icon center in the chat row and preview
         assert.equal(style.overflow, "visible", "the full-size archive glyph must not be clipped to the dot width");
       }
       assert.equal(named(button, "Icon")[0]!.props.size, 13);
-      assert.equal(named(button, "View")[0]!.props.style.width, 13);
+      const face = named(button, "View")[0]!.props.style;
+      assert.equal(face.width, 18);
+      assert.equal(face.height, face.width);
+      assert.equal(face.alignItems, "center");
+      assert.equal(face.justifyContent, "center");
     }
   }
+});
+
+test("archive hover paints the square face, not the narrow status slot", () => {
+  const runtime = createReact();
+  const { HoverButton } = loadClient("client/tree/row.tsx", [], { react: runtime.react, modules });
+  const button = runtime.mount(HoverButton, {
+    icon: "Archive", width: 8, label: "Archive", onPress() {},
+    ctx: { p: { ...p, pressed: "pressed" }, g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS) },
+  });
+  const slot = () => named(button.tree(), "Pressable")[0]!.props;
+  const face = () => named(button.tree(), "View")[0]!.props.style;
+  slot().onPointerEnter();
+  assert.equal(slot().style.backgroundColor, "transparent");
+  assert.equal(face().backgroundColor, "pressed");
+  slot().onPointerLeave();
+  assert.equal(face().backgroundColor, "transparent");
 });
 
 test("preview uses the real snug archive slot and preserves pins and non-replaceable statuses", () => {
