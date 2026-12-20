@@ -356,7 +356,7 @@ test("hostIdFromKey and hostsFromKeys extract host IDs from encoded ref and proj
   );
 });
 
-test("filterBlocksByHost filters pinned projects but keeps level-pinned subtrees across filtered-out hosts", () => {
+test("Project grouping hides excluded projects even with level pins; Host and Status keep pinned subtrees", () => {
   const key = (host: string, id: string) => JSON.stringify([host, id]);
   const ws = (host: string, id: string, children: readonly TreeNode[] = []): TreeNode => ({
     kind: "workspace", key: key(host, id), agentKey: key(host, `ag-${id}`), children,
@@ -384,11 +384,14 @@ test("filterBlocksByHost filters pinned projects but keeps level-pinned subtrees
     grouping: "project" as const,
     includesHost: (id: string) => id === "mac",
     hostOfProject: hostIdFromKey,
-    isProjectPinned: (projectKey: string) => projectKey === key("devbox", "prj-pinned"),
+
     isLevelPinned: (nodeKey: string) => nodeKey === pinnedRoot.key || nodeKey === nestedPinned.key,
   };
 
-  const filtered = filterBlocksByHost(blocks, base);
+  assert.deepEqual(filterBlocksByHost(blocks, base), [blocks[0]]);
+  assert.deepEqual(filterBlocksByHost(blocks, { ...base, includesHost: () => true }), blocks);
+  const filtered = filterBlocksByHost(blocks, { ...base, grouping: "host" });
+  assert.deepEqual(filterBlocksByHost(blocks, { ...base, grouping: "status" }), filtered);
   assert.deepEqual(filtered.map((b) => b.projectKey), [key("mac", "prj-mac"), key("devbox", "prj-mixed")]);
   assert.deepEqual(filtered[1].roots.map((r) => r.key), [pinnedRoot.key, nestedPinned.key]);
   assert.deepEqual(filtered[1].roots[0].children[0].children.map((c) => c.key), [grandchild.key]);

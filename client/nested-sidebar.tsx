@@ -178,7 +178,6 @@ export function NestedSidebar(
   const { settings, saving: savingSettings, ready: settingsReady, patch } = useSidebarSettingsValues();
   const collapse = useSidebarCollapse(settings.defaultCollapseSubagents);
   const levelPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.levelPins), [collapse.state.levelPins]);
-  const projectPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.projectPins ?? []), [collapse.state.projectPins]);
   const hosts = useHosts();
   const knownHostIds = useMemo(() => orderedHostIds(hosts.map((host) => host.serverId), settings.hostOrder), [hosts, settings.hostOrder]);
   const hostFilter = useMemo(() => resolveHostFilter(settings.hostFilters, knownHostIds), [settings.hostFilters, knownHostIds]);
@@ -209,8 +208,8 @@ export function NestedSidebar(
   const isHostVisible = useCallback(
     (hostId: string) =>
       isHostExpanded(hostId) &&
-      (includesHost(hostId) || levelPinnedHosts.has(hostId) || (projectSections && projectPinnedHosts.has(hostId))),
-    [isHostExpanded, includesHost, levelPinnedHosts, projectSections, projectPinnedHosts],
+      (includesHost(hostId) || (!projectSections && levelPinnedHosts.has(hostId))),
+    [isHostExpanded, includesHost, levelPinnedHosts, projectSections],
   );
   const toggleHost = useCallback((hostId: string) => {
     void patch("collapsedHostIds", toggleHostSection(settings, hostId));
@@ -366,7 +365,7 @@ export function NestedSidebar(
       hostOfAgent: (key: string) => workspace.refs.get(key)?.hostId ?? null,
       agentWorkspace,
       agentParent: parent.owner,
-      isLevelPinned,
+      isLevelPinned: grouping === "project" ? () => false : isLevelPinned,
     };
     // A hidden, filtered-out, or not-yet-loaded parent must not swallow a visible session on another host.
     return {
@@ -660,6 +659,7 @@ export function NestedSidebar(
     // With General turned off its folder's project is left out, like a hidden project.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys).filter((b) => settings.showGeneral || !isChatProject(b.projectKey));
     const hostFiltered = hostFilter.size === 0 ? shown : filterBlocksByHost(shown, {
+      grouping,
       includesHost,
       hostOfProject: hostOf,
       isLevelPinned,

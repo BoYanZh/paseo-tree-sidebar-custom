@@ -1,3 +1,4 @@
+import type { SidebarGrouping } from "./sidebar-settings";
 import type { ProjectTree, TreeNode } from "./tree";
 
 /** Ignore deleted hosts without discarding offline hosts (which remain in the catalog). */
@@ -88,6 +89,7 @@ export function isWorkspaceKeptByHostFilter(
 }
 
 export interface FilterBlocksByHostOptions {
+  grouping: SidebarGrouping;
   includesHost: (hostId: string) => boolean;
   hostOfProject: (projectKey: string) => string | null;
   hostOfNode?: (nodeKey: string) => string | null;
@@ -96,7 +98,7 @@ export interface FilterBlocksByHostOptions {
 
 /**
  * Filters project blocks against the active host filter.
- * Project pins affect ordering only. The filter preserves:
+ * Project grouping strictly follows the host selection. Other groupings preserve:
  * - Level-pinned sessions (workspace or agent) together with their full descendant subtrees.
  *   When a nested child is level-pinned under a filtered-out unpinned ancestor, the pinned
  *   branch is promoted cleanly to the root of its project block.
@@ -112,7 +114,7 @@ export function filterBlocksByHost(
     let changed = false;
     const out: TreeNode[] = [];
     for (const node of nodes) {
-      if (isLevelPinned(node.key)) {
+      if (options.grouping !== "project" && isLevelPinned(node.key)) {
         out.push(node);
         continue;
       }
@@ -138,6 +140,7 @@ export function filterBlocksByHost(
   for (const block of blocks) {
     const projectHost = hostOfProject(block.projectKey);
     const projectIncluded = projectHost !== null && includesHost(projectHost);
+    if (options.grouping === "project" && !projectIncluded) continue;
     const roots = filterNodes(block.roots, projectIncluded);
     const idle = block.idle ? filterNodes(block.idle, projectIncluded) : undefined;
 
