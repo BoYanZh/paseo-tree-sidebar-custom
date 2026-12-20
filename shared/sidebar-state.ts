@@ -111,6 +111,20 @@ export function setTopPins(state: SidebarCollapseState, agentKeys: readonly stri
 }
 
 /**
+ * Reorders visible top-pinned agents (given in display order: newest/topmost first) while keeping
+ * unloaded or filtered pins in their saved slots.
+ */
+export function reorderTopPins(state: SidebarCollapseState, visibleDisplayOrder: readonly string[]): SidebarCollapseState {
+  const pins = state.topPins ?? [];
+  const inStorageOrder = [...new Set(visibleDisplayOrder)].filter((key) => pins.includes(key)).reverse();
+  if (inStorageOrder.length <= 1) return state;
+  const slots = new Set(inStorageOrder);
+  let i = 0;
+  const topPins = pins.map((key) => (slots.has(key) ? inStorageOrder[i++] : key));
+  return normalizeCollapseState({ ...state, topPins });
+}
+
+/**
  * Adds pins found in agent metadata, older than any pin saved here, oldest first, and marks the
  * move done. A later write from a client that has not seen the move cannot undo the mark.
  */

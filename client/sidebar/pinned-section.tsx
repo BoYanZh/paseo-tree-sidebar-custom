@@ -14,12 +14,15 @@ import {
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginAgentSnapshot, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { SidebarGeometry, SidebarSettings } from "../../shared/sidebar-settings";
+import type { TopPinnedNode } from "../../shared/tree";
 import { selectionColors, type Palette } from "../look";
 import { ProviderMark, StatusMark, agentBucket } from "../marks";
 import { ContextMenuArea, type ContextMenuItem } from "./context-menu";
 import { extText } from "./ext-strings";
 import { runAiRetitle, useRetitleAvailable } from "../retitle";
+import { EMPTY_LAST_TRAIL, TOP_PINS, type Ctx } from "../tree/context";
 import { CardLine, CardTitle, RowCard, useRowCard } from "../tree/hover-card";
+import { Node } from "../tree/node";
 import { HoverButton } from "../tree/row";
 import { RowHostBadges, WorkspaceRowDetails, WorkspaceTrailing } from "../tree/row-details";
 import { ROW_TRAILING_GAP, ROW_TRAILING_INSET } from "../tree/trailing-layout";
@@ -34,6 +37,8 @@ export const PinnedSection = memo(function PinnedSection({
   view,
   p,
   g,
+  ctx,
+  pinnedNodes,
   settings,
   includesHost,
   resolveRootAgent,
@@ -47,6 +52,8 @@ export const PinnedSection = memo(function PinnedSection({
   view: PluginSidebarViewProps;
   p: Palette;
   g: SidebarGeometry;
+  ctx?: Ctx;
+  pinnedNodes?: readonly TopPinnedNode[];
   settings: SidebarSettings;
   includesHost(hostId: string): boolean;
   resolveRootAgent(workspaceKey: string): AgentRef | null;
@@ -74,14 +81,17 @@ export const PinnedSection = memo(function PinnedSection({
   const pinnedAgents = [...useAgents({ where: show ? wherePinnedAgent : NEVER })].sort(
     (a, b) => (pinOrder.get(b.key) ?? 0) - (pinOrder.get(a.key) ?? 0),
   );
-  const pinnedAgentKeys = new Set(pinnedAgents.map((ref) => ref.key));
+  const extractedNodes = ctx && pinnedNodes ? pinnedNodes : [];
+  const extractedAgentKeys = new Set(extractedNodes.map((entry) => entry.agentKey));
+  const fallbackPinnedAgents = pinnedAgents.filter((ref) => !extractedAgentKeys.has(ref.key));
+  const pinnedAgentKeys = new Set([...extractedAgentKeys, ...pinnedAgents.map((ref) => ref.key)]);
   // A workspace pinned before pins moved to agents, unless its row's agent is pinned itself.
   const legacy = pinnedRefs.filter((ref) => {
     const root = resolveRootAgent(ref.key);
     return !root || !pinnedAgentKeys.has(root.key);
   });
 
-  if (!show || (legacy.length === 0 && pinnedAgents.length === 0)) return null;
+  if (!show || (extractedNodes.length === 0 && legacy.length === 0 && fallbackPinnedAgents.length === 0)) return null;
 
   return (
     <View
@@ -95,7 +105,21 @@ export const PinnedSection = memo(function PinnedSection({
       <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>
         {t("pinnedTag")}
       </Text>
-      {pinnedAgents.map((ref) => (
+      {ctx
+        ? extractedNodes.map((entry, i) => (
+            <Node
+              key={entry.node.key}
+              node={entry.node}
+              group={TOP_PINS}
+              depth={0}
+              place={null}
+              trailContinues={EMPTY_LAST_TRAIL.continues}
+              trailLast={i === extractedNodes.length - 1}
+              ctx={ctx}
+            />
+          ))
+        : null}
+      {fallbackPinnedAgents.map((ref) => (
         <PinnedAgentRow
           key={ref.key}
           agentRef={ref}

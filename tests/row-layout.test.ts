@@ -321,6 +321,7 @@ test("Pinned renders one named section with the newest pins first across hosts a
   const refs = [{ key: "a:chat", hostId: "a" }, { key: "b:chat", hostId: "b" }];
   const { PinnedSection } = loadClient("client/sidebar/pinned-section.tsx", [], {
     modules: {
+      "../tree/context": { EMPTY_LAST_TRAIL: { continues: [], last: true }, TOP_PINS: "__top_pins__" },
       "@getpaseo/plugin/client": {
         ...translations,
         useAgents: ({ where }: { where: (agent: { ref: typeof refs[number]; background: boolean }) => boolean }) => refs.filter((ref) => where({ ref, background: false })),
@@ -339,6 +340,14 @@ test("Pinned renders one named section with the newest pins first across hosts a
   const filtered = PinnedSection({ ...props, includesHost: (id: string) => id === "a" });
   assert.deepEqual(named(filtered, "PinnedAgentRow").map((row) => [row.props.agentRef.key, row.props.outsideHostFilter]), [["b:chat", true], ["a:chat", false]]);
   assert.deepEqual(named(filtered, "PinnedRow").map((row) => [row.props.reference.key, row.props.outsideHostFilter]), [["b:legacy", true]]);
+  // When ctx and extracted pinnedNodes are passed, extracted chats render as full tree Nodes and are not duplicated in fallback rows.
+  const extracted = PinnedSection({
+    ...props,
+    ctx: { g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS, false) },
+    pinnedNodes: [{ agentKey: "b:chat", projectKey: "p1", node: { kind: "workspace", key: "b:ws", agentKey: "b:chat", children: [] } }],
+  });
+  assert.deepEqual(named(extracted, "Node").map((row) => [row.props.node.key, row.props.depth, row.props.group]), [["b:ws", 0, "__top_pins__"]]);
+  assert.deepEqual(named(extracted, "PinnedAgentRow").map((row) => row.props.agentRef.key), ["a:chat"]);
   assert.equal(PinnedSection({ ...props, settings: { ...props.settings, showPinnedSection: false } }), null);
 });
 

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EMPTY_COLLAPSE_STATE, getSidebarState, mergeMigratedPins, setTopPins } from "../shared/sidebar-state.ts";
+import { EMPTY_COLLAPSE_STATE, getSidebarState, mergeMigratedPins, reorderTopPins, setTopPins } from "../shared/sidebar-state.ts";
+import { extractTopPinnedNodes, type ProjectTree } from "../shared/tree.ts";
 import { AGENT_PINNED_AT, LEGACY_AGENT_PINNED_AT } from "../shared/agent-rpc.ts";
 import { registerSidebarState } from "../server/sidebar-state.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
@@ -16,6 +17,59 @@ test("top pins: a new pin goes last (newest), re-pinning moves it, unpinning dro
   assert.deepEqual(state.topPins, ["b", "c", "a"]);
   state = setTopPins(state, ["b", "x"], false);
   assert.deepEqual(state.topPins, ["c", "a"]);
+});
+
+test("top pins: reorderTopPins reorders visible pins in display order while keeping unloaded slots", () => {
+  // Storage order is oldest first: display order is ["c", "b", "offline", "a"].
+  const initial = { ...EMPTY_COLLAPSE_STATE, topPins: ["a", "offline", "b", "c"] };
+  // User drags "a" above "c" -> new visible display order is ["a", "c", "b"].
+  const reordered = reorderTopPins(initial, ["a", "c", "b"]);
+  // Storage order reverses visible order to ["b", "c", "a"], keeping "offline" at index 1.
+  assert.deepEqual(reordered.topPins, ["b", "offline", "c", "a"]);
+});
+
+test("extractTopPinnedNodes detaches pinned root and nested chats from project groups in newest-first order", () => {
+  const blocks: ProjectTree[] = [
+    {
+      projectKey: "p1",
+      roots: [
+        {
+          kind: "workspace",
+          key: "ws1",
+          agentKey: "a1",
+          children: [
+            { kind: "agent", key: "a1-child", ownsWorkspace: false, children: [] },
+            { kind: "agent", key: "a1-pinned-child", ownsWorkspace: false, children: [] },
+          ],
+        },
+        {
+          kind: "workspace",
+          key: "ws2",
+          agentKey: "a2",
+          children: [],
+        },
+      ],
+    },
+    {
+      projectKey: "p2",
+      roots: [],
+      pointers: [
+        { key: "ptr1", rootProject: "p1", rootKey: "ws1", rootAgent: "a1", agents: ["a1-child", "a1-pinned-child"] },
+        { key: "ptr2", rootProject: "p1", rootKey: "ws2", rootAgent: "a2", agents: ["a2"] },
+      ],
+    },
+  ];
+
+  // Pin a1 first, then a1-pinned-child -> display order is ["a1-pinned-child", "a1"].
+  const { pinned, blocks: remaining } = extractTopPinnedNodes(blocks, ["a1", "a1-pinned-child"]);
+  assert.deepEqual(pinned.map((entry) => entry.agentKey), ["a1-pinned-child", "a1"]);
+  // a1 keeps its unpinned child, while a1-pinned-child is extracted separately (not duplicated).
+  assert.deepEqual(pinned[1].node.children.map((child) => child.key), ["a1-child"]);
+  assert.deepEqual(pinned[0].node.children, []);
+  // p1 no longer contains ws1 (a1), only ws2 (a2).
+  assert.deepEqual(remaining[0].roots.map((node) => node.key), ["ws2"]);
+  // ptr1's agents were all inside extracted subtrees (a1 + a1-child + a1-pinned-child), so ptr1 is dropped; ptr2 remains.
+  assert.deepEqual(remaining[1].pointers?.map((ptr) => ptr.key), ["ptr2"]);
 });
 
 test("top pins: moved pins go before the saved ones and mark the move done", () => {

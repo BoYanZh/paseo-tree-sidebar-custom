@@ -148,6 +148,7 @@ export function patchSidebarSetting<K extends keyof SidebarSettings>(
 }
 
 export interface SidebarGeometry {
+  readonly projectRail: boolean;
   readonly titleLine: number;
   readonly titleFontSize: number;
   readonly rowMinHeight: number;
@@ -186,6 +187,7 @@ export function computeGeometry(settings: Pick<SidebarSettings, "densityPreset">
   const slotX = (depth: number) => x0 + (clampedDepth(depth) + 1) * indentStep - 8 - railOffset;
 
   return {
+    projectRail,
     titleLine,
     titleFontSize: density.titleFontSize,
     rowMinHeight: density.rowMinHeight,

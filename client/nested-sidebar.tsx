@@ -25,6 +25,7 @@ import {
   branchesBelow,
   buildTree,
   checkoutLanes,
+  extractTopPinnedNodes,
   hoistLevelPins,
   worktreeProjectAliases,
   type Lane,
@@ -135,6 +136,7 @@ import {
   DAY_MS,
   EMPTY_LAST_TRAIL,
   PROJECTS,
+  TOP_PINS,
   projectsGroup,
   isProjectsGroup,
   type DragTarget,
@@ -178,6 +180,7 @@ export function NestedSidebar(
   const { settings, saving: savingSettings, ready: settingsReady, patch } = useSidebarSettingsValues();
   const collapse = useSidebarCollapse(settings.defaultCollapseSubagents);
   const levelPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.levelPins), [collapse.state.levelPins]);
+  const topPinnedHosts = useMemo(() => hostsFromKeys(collapse.state.topPins), [collapse.state.topPins]);
   const hosts = useHosts();
   const knownHostIds = useMemo(() => orderedHostIds(hosts.map((host) => host.serverId), settings.hostOrder), [hosts, settings.hostOrder]);
   const hostFilter = useMemo(() => resolveHostFilter(settings.hostFilters, knownHostIds), [settings.hostFilters, knownHostIds]);
@@ -207,9 +210,10 @@ export function NestedSidebar(
   // Subscribe to included hosts, plus filtered-out hosts only when they have a relevant pin.
   const isHostVisible = useCallback(
     (hostId: string) =>
-      isHostExpanded(hostId) &&
-      (includesHost(hostId) || (!projectSections && levelPinnedHosts.has(hostId))),
-    [isHostExpanded, includesHost, levelPinnedHosts, projectSections],
+      (isHostExpanded(hostId) &&
+        (includesHost(hostId) || (!projectSections && levelPinnedHosts.has(hostId)))) ||
+      (settings.showPinnedSection && topPinnedHosts.has(hostId)),
+    [isHostExpanded, includesHost, levelPinnedHosts, projectSections, settings.showPinnedSection, topPinnedHosts],
   );
   const toggleHost = useCallback((hostId: string) => {
     void patch("collapsedHostIds", toggleHostSection(settings, hostId));
@@ -346,7 +350,7 @@ export function NestedSidebar(
     [chatDir, projectRoot],
   );
 
-  const { tree, workspaceRefs, agentRefs, agentWorkspace, workspaceProject } = useMemo(() => {
+  const { tree: rawTree, workspaceRefs, agentRefs, agentWorkspace, workspaceProject } = useMemo(() => {
     const project = index(byProject);
     const creator = index(byCreator);
     const workspace = index(byWorkspace);
@@ -398,6 +402,19 @@ export function NestedSidebar(
     };
   }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isLevelPinned]);
 
+  const { pinned: rawTopPinnedNodes, blocks: tree } = useMemo(
+    () => (settings.showPinnedSection ? extractTopPinnedNodes(rawTree, collapse.state.topPins) : { pinned: [], blocks: rawTree }),
+    [rawTree, settings.showPinnedSection, collapse.state.topPins],
+  );
+  const topPinnedTrees = useMemo<readonly ProjectTree[]>(
+    () => (rawTopPinnedNodes.length > 0 ? [{ projectKey: TOP_PINS, roots: rawTopPinnedNodes.map((entry) => entry.node) }] : []),
+    [rawTopPinnedNodes],
+  );
+  const treeWithTopPins = useMemo(
+    () => (topPinnedTrees.length > 0 ? [...topPinnedTrees, ...tree] : tree),
+    [topPinnedTrees, tree],
+  );
+
   const focusedRunningRaw = useFocusedRunningTabKey(workspaceLayout, view.active.workspace, ownHost);
   const focusedRunning = useMemo(() => parseFocusedRunningTab(focusedRunningRaw), [focusedRunningRaw]);
   const activeSubagentMap = useMemo(
@@ -445,7 +462,7 @@ export function NestedSidebar(
   const providerCounts = useMemo(() => runningProviderCounts(agentRefs, byHost), [agentRefs, byHost]);
   const sharedCounts = useRef<ReadonlyMap<string, number>>(new Map());
   const counts = sharedCounts.current = shareUnchanged(sharedCounts.current, providerCounts, Object.is);
-  const descendantSummary = useMemo(() => computeDescendantSummaries(tree, agentStatus, counts), [tree, agentStatus, counts]);
+  const descendantSummary = useMemo(() => computeDescendantSummaries(treeWithTopPins, agentStatus, counts), [treeWithTopPins, agentStatus, counts]);
   // Unchanged values keep their object so only the rows whose numbers moved re-render.
   const sharedSummary = useRef<ReadonlyMap<string, NodeDescendantSummary>>(new Map());
   sharedSummary.current = shareUnchanged(sharedSummary.current, descendantSummary, sameDescendantSummary);
@@ -499,9 +516,9 @@ export function NestedSidebar(
         walk(n.children);
       }
     };
-    for (const block of tree) walk(block.roots);
+    for (const block of rawTree) walk(block.roots);
     return map;
-  }, [tree]);
+  }, [rawTree]);
   const resolveRootAgent = useCallback(
     (workspaceKey: string): AgentRef | null => {
       const key = rowAgentByWorkspace.get(workspaceKey);
@@ -621,9 +638,9 @@ export function NestedSidebar(
         rowAgentByWorkspace,
         agentWorkspace,
         workspaceProject,
-        tree,
+        tree: rawTree,
       }),
-    [view.active.agent?.key, view.active.workspace?.key, focusedSubagentParentKey, rowAgentByWorkspace, agentWorkspace, workspaceProject, tree],
+    [view.active.agent?.key, view.active.workspace?.key, focusedSubagentParentKey, rowAgentByWorkspace, agentWorkspace, workspaceProject, rawTree],
   );
   const { sortNodeMeta, sortAgentStatus, sortDescendantSummary } = useActiveSessionPositionFreeze({
     activeTarget: activeSessionTarget,
@@ -678,6 +695,35 @@ export function NestedSidebar(
     return sectionByHost(ordered, (b) => hostOf(b.projectKey), knownHostIds);
   }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, sortNodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
 
+  const topPinnedNodes = useMemo(() => {
+    if (rawTopPinnedNodes.length === 0) return rawTopPinnedNodes;
+    const manual = !projectSections && settings.sortMode === "manual";
+    return rawTopPinnedNodes.map((entry) => {
+      if (entry.node.children.length === 0) return entry;
+      const sortedChildren = projectSections
+        ? sortSessionTreeByActivity(entry.node.children, sortNodeMeta)
+        : manual
+          ? orderTree(entry.node.children, entry.node.key, order.nodes)
+          : sortTreeNodesByMode(entry.node.children, settings.sortMode, sortNodeMeta);
+      return {
+        ...entry,
+        node: { ...entry.node, children: hoistLevelPins(sortedChildren, levelPinOrder, manual) },
+      };
+    });
+  }, [rawTopPinnedNodes, projectSections, settings.sortMode, sortNodeMeta, order.nodes, levelPinOrder]);
+  const topPinnedBlock = useMemo<readonly ProjectTree[]>(
+    () => (topPinnedNodes.length > 0 ? [{ projectKey: TOP_PINS, roots: topPinnedNodes.map((entry) => entry.node) }] : []),
+    [topPinnedNodes],
+  );
+  const topPinnedAgentByNodeKey = useMemo(
+    () => new Map(topPinnedNodes.map((entry) => [entry.node.key, entry.agentKey] as const)),
+    [topPinnedNodes],
+  );
+  const blocksWithTopPins = useMemo(
+    () => (topPinnedBlock.length > 0 ? [...topPinnedBlock, ...blocks] : blocks),
+    [topPinnedBlock, blocks],
+  );
+
   const sessionSections = useMemo(() => {
     if (projectSections) return [];
     type SessionRoot = { node: TreeNode; projectKey: string };
@@ -687,7 +733,7 @@ export function NestedSidebar(
       let rows = all;
       if (hostSections) {
         const id = hostOf(block.projectKey);
-        if (!id || !isHostVisible(id)) continue;
+        if (!id || !isHostExpanded(id) || !(includesHost(id) || levelPinnedHosts.has(id))) continue;
         rows = byHost.get(id) ?? [];
         if (!byHost.has(id)) byHost.set(id, rows);
       }
@@ -707,7 +753,7 @@ export function NestedSidebar(
     return hostSections
       ? [...byHost].map(([id, rows]) => ({ kind: "host" as const, id, rows: orderHostSessionRoots(rows, { ...order, status: sortAgentStatus, summaries: sortDescendantSummary }) }))
       : sectionSessionRootsByStatus(orderSessionRoots(all, order), sortAgentStatus, sortDescendantSummary, sortNodeMeta).map(([id, rows]) => ({ kind: "status" as const, id, rows }));
-  }, [projectSections, hostSections, blocks, hostIds, knownHostIds, levelPinnedHosts, isHostExpanded, hostOf, isHostVisible, isChatProject, sortAgentStatus, sortDescendantSummary, settings.sortMode, sortNodeMeta, levelPinOrder]);
+  }, [projectSections, hostSections, blocks, hostIds, knownHostIds, levelPinnedHosts, isHostExpanded, hostOf, includesHost, isChatProject, sortAgentStatus, sortDescendantSummary, settings.sortMode, sortNodeMeta, levelPinOrder]);
 
   // Top-level rows where nothing, the row's own agent or any below it, was active for the set days.
   const olderRoots = useMemo(() => {
@@ -725,11 +771,11 @@ export function NestedSidebar(
   const activePath = useMemo(
     () =>
       computeActivePath(
-        blocks,
+        blocksWithTopPins,
         view.active.workspace?.key ?? null,
         view.active.agent?.key ?? focusedSubagentParentKey,
       ),
-    [blocks, view.active.workspace?.key, view.active.agent?.key, focusedSubagentParentKey],
+    [blocksWithTopPins, view.active.workspace?.key, view.active.agent?.key, focusedSubagentParentKey],
   );
 
   const projectRanks = useMemo(
@@ -885,12 +931,18 @@ export function NestedSidebar(
         if (shown.some((key) => projectsGroupOf(key) !== target.group)) return;
         const next = placeAt(shown.map(rootOf), [], rootOf(target.key), land.at);
         saveProjectPeers(target.group, next);
+      } else if (target.group === TOP_PINS) {
+        const nextNodeKeys = placeAt(shown, [], target.key, land.at);
+        const nextAgentKeys = nextNodeKeys
+          .map((nodeKey) => topPinnedAgentByNodeKey.get(nodeKey))
+          .filter((key): key is string => key !== undefined);
+        collapse.reorderTopPins(nextAgentKeys);
       } else if (canDragSessionsRef.current) {
         // Only the children shown now: archived sessions do not come back, so they need no place.
         order.saveNodes(target.group, placeAt(shown, [], target.key, land.at));
       }
     },
-    [landing, projectsGroupOf, saveProjectPeers, order, rootOf, stopTimer],
+    [landing, projectsGroupOf, saveProjectPeers, topPinnedAgentByNodeKey, collapse.reorderTopPins, order, rootOf, stopTimer],
   );
   const dropMark = useMemo((): DropMark | null => {
     if (!drag) return null;
@@ -936,8 +988,9 @@ export function NestedSidebar(
           const target = pressedRef.current;
           if (compactRef.current || target === null) return false;
           const isProject = isProjectsGroup(target.group);
+          const isTopPin = target.group === TOP_PINS;
           if (Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx)) {
-            return isProject || canDragSessionsRef.current;
+            return isProject || isTopPin || canDragSessionsRef.current;
           }
           return false;
         },
@@ -1004,19 +1057,21 @@ export function NestedSidebar(
   // Used by keyboard/range selection and lane calculation, in the same order as the render.
   const visibleRootBlocks = useMemo(() => {
     if (reorderingHosts) return [];
-    if (!projectSections) return sessionSections.map(({ id, rows }) => ({ projectKey: id, roots: rows.map(({ node }) => node) }));
-    return projectBlocks.map((block) => {
-      const { roots, inactive } = projectSessionRows(block, {
-        open: isProjectOpen(block.projectKey),
-        chat: isChatProject(block.projectKey),
-        activePath,
-        keepActiveVisible: settings.keepActiveVisibleWhenCollapsed,
-        isOlderRoot,
-        isLevelPinned,
-      });
-      return { projectKey: block.projectKey, roots: inactive.length > 0 && collapse.isGroupOpen(`idle:${block.projectKey}`) ? [...roots, ...inactive] : roots };
-    });
-  }, [reorderingHosts, projectSections, sessionSections, projectBlocks, isProjectOpen, isChatProject, activePath, settings.keepActiveVisibleWhenCollapsed, isOlderRoot, isLevelPinned, collapse.isGroupOpen]);
+    const main = !projectSections
+      ? sessionSections.map(({ id, rows }) => ({ projectKey: id, roots: rows.map(({ node }) => node) }))
+      : projectBlocks.map((block) => {
+          const { roots, inactive } = projectSessionRows(block, {
+            open: isProjectOpen(block.projectKey),
+            chat: isChatProject(block.projectKey),
+            activePath,
+            keepActiveVisible: settings.keepActiveVisibleWhenCollapsed,
+            isOlderRoot,
+            isLevelPinned,
+          });
+          return { projectKey: block.projectKey, roots: inactive.length > 0 && collapse.isGroupOpen(`idle:${block.projectKey}`) ? [...roots, ...inactive] : roots };
+        });
+    return topPinnedBlock.length > 0 ? [...topPinnedBlock, ...main] : main;
+  }, [reorderingHosts, projectSections, sessionSections, projectBlocks, isProjectOpen, isChatProject, activePath, settings.keepActiveVisibleWhenCollapsed, isOlderRoot, isLevelPinned, collapse.isGroupOpen, topPinnedBlock]);
 
   const lanes = useMemo(() => {
     const collapsedNodes = new Set<string>();
@@ -1046,13 +1101,13 @@ export function NestedSidebar(
     const byKey = new Map<string, { label: string; worktreePath: string | null }>();
     for (const b of rowBranches.values()) byKey.set(b.key, b);
     const all = new Map<string, readonly BranchBelow[]>();
-    for (const block of blocks) {
+    for (const block of blocksWithTopPins) {
       for (const [node, counts] of branchesBelow(block.roots, (key) => rowBranches.get(key)?.key ?? null)) {
         all.set(node, counts.map(({ key, count }) => ({ ...byKey.get(key)!, count })));
       }
     }
     return all;
-  }, [blocks, rowBranches]);
+  }, [blocksWithTopPins, rowBranches]);
   const sharedBranchesBelow = useRef<ReadonlyMap<string, readonly BranchBelow[]>>(new Map());
   sharedBranchesBelow.current = shareUnchanged(sharedBranchesBelow.current, summaries, sameBranchList);
   const branchesBelowStore = useKeyedStore(sharedBranchesBelow.current);
@@ -1080,12 +1135,12 @@ export function NestedSidebar(
         collect(node.children);
       }
     };
-    for (const block of blocks) {
+    for (const block of blocksWithTopPins) {
       collect(block.roots);
       if (!isChatProject(block.projectKey) && block.idle) collect(block.idle);
     }
     return keys;
-  }, [blocks, isChatProject]);
+  }, [blocksWithTopPins, isChatProject]);
 
   const allLiveSessionKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -1095,12 +1150,13 @@ export function NestedSidebar(
         collect(node.children);
       }
     };
+    for (const block of topPinnedBlock) collect(block.roots);
     for (const block of allBlocks) {
       collect(block.roots);
       if (block.idle) collect(block.idle);
     }
     return keys;
-  }, [allBlocks]);
+  }, [topPinnedBlock, allBlocks]);
   const onlineHostsSet = useMemo(
     () => new Set(hosts.filter((h) => h.status === "online" && includesHost(h.serverId) && isHostExpanded(h.serverId)).map((h) => h.serverId)),
     [hosts, includesHost, isHostExpanded],
@@ -1229,7 +1285,7 @@ export function NestedSidebar(
     removeKeys: removeSelectedKeys,
   });
 
-  const { unreadUnder, unreadInProject, markRead } = useMarkRead(blocks, agentRefs);
+  const { unreadUnder, unreadInProject, markRead } = useMarkRead(blocksWithTopPins, agentRefs);
 
   // Archiving a whole group: select its rows, wait until each has drawn and registered what
   // archiving it takes, then open the batch dialog. Cancelling it drops the selection again.
@@ -1509,6 +1565,11 @@ export function NestedSidebar(
 
 
 
+  const pinCtx = useMemo<Ctx>(
+    () => ({ ...ctx, g: pinGeometry, inPinnedSection: true }),
+    [ctx, pinGeometry],
+  );
+
   const activeWorkspaceKeyForNew = view.active.workspace?.key ?? null;
   const activeProjectKeyForNew = activeWorkspaceKeyForNew ? (workspaceProject.get(activeWorkspaceKeyForNew) ?? null) : null;
   const hostNewWorkspaceProject = useMemo(() => {
@@ -1568,6 +1629,8 @@ export function NestedSidebar(
           view={view}
           p={p}
           g={pinGeometry}
+          ctx={pinCtx}
+          pinnedNodes={topPinnedNodes}
           settings={settings}
           includesHost={includesHost}
           resolveRootAgent={resolveRootAgent}

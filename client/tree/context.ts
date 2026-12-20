@@ -48,6 +48,9 @@ export const TrailContext = createContext<Trail>(EMPTY_LAST_TRAIL);
 /** The group projects are dragged in; sessions are dragged among their parent's children. */
 export const PROJECTS = "__projects__";
 
+/** The group top-pinned chats are dragged in. */
+export const TOP_PINS = "__top_pins__";
+
 /** Manual project order breaks exact ties in automatic ranking, within each host. */
 export const projectsGroup = (hostId: string | null, priority: number, lastPromptMs: number) => `${PROJECTS}\u0000${JSON.stringify([hostId, priority, lastPromptMs])}`;
 
@@ -125,6 +128,8 @@ export interface Ctx {
   toggleProjectPin(projectKey: string): void;
   p: Palette;
   g: SidebarGeometry;
+  /** True when rendering inside the detached top pinned section. */
+  inPinnedSection?: boolean;
   settings: SidebarSettings;
   activePath: ActivePath;
   compact: boolean;

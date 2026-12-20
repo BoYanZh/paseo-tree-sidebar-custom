@@ -374,3 +374,83 @@ export function hoistLevelPins(
   const result = [...pinned, ...rest];
   return changed || result.some((node, i) => node !== nodes[i]) ? result : nodes;
 }
+
+export interface TopPinnedNode {
+  readonly agentKey: string;
+  readonly node: TreeNode;
+  readonly projectKey: string;
+}
+
+/** The agent key a tree node represents: an agent row's own key, or a workspace row's carrier agent. */
+export function nodeAgentKey(node: TreeNode): string | null {
+  return node.kind === "agent" ? node.key : node.agentKey;
+}
+
+/**
+ * Extracts top-pinned chat nodes (and their unpinned subtrees) out of project trees so they render
+ * once in the top pinned section instead of repeating in their original groups.
+ * Returned `pinned` entries follow display order (newest pin first, reversed from `topPins`).
+ */
+export function extractTopPinnedNodes(
+  blocks: readonly ProjectTree[],
+  topPins: readonly string[],
+): { readonly pinned: TopPinnedNode[]; readonly blocks: ProjectTree[] } {
+  if (topPins.length === 0) return { pinned: [], blocks: [...blocks] };
+  const pinSet = new Set(topPins);
+  const byAgent = new Map<string, TopPinnedNode>();
+  const extractedAgents = new Set<string>();
+
+  const collectAllAgents = (node: TreeNode) => {
+    const key = nodeAgentKey(node);
+    if (key !== null) extractedAgents.add(key);
+    for (const child of node.children) collectAllAgents(child);
+  };
+
+  const pruneNodes = (nodes: readonly TreeNode[], projectKey: string): readonly TreeNode[] => {
+    let changed = false;
+    const out: TreeNode[] = [];
+    for (const node of nodes) {
+      const remainingChildren = node.children.length > 0 ? pruneNodes(node.children, projectKey) : node.children;
+      const nextNode = remainingChildren === node.children ? node : { ...node, children: remainingChildren };
+      if (nextNode !== node) changed = true;
+      const agentKey = nodeAgentKey(nextNode);
+      if (agentKey !== null && pinSet.has(agentKey) && !byAgent.has(agentKey)) {
+        byAgent.set(agentKey, { agentKey, node: nextNode, projectKey });
+        collectAllAgents(nextNode);
+        changed = true;
+      } else {
+        out.push(nextNode);
+      }
+    }
+    return changed ? out : nodes;
+  };
+
+  const pruned = blocks.map((block) => {
+    const roots = pruneNodes(block.roots, block.projectKey);
+    const idle = block.idle ? pruneNodes(block.idle, block.projectKey) : undefined;
+    if (roots === block.roots && idle === block.idle) return block;
+    return { ...block, roots, ...(idle !== undefined ? { idle } : null) };
+  });
+
+  const nextBlocks = extractedAgents.size === 0
+    ? pruned
+    : pruned.map((block) => {
+        if (!block.pointers || block.pointers.length === 0) return block;
+        const pointers = block.pointers
+          .map((pointer) => {
+            const agents = pointer.agents.filter((a) => !extractedAgents.has(a));
+            if (agents.length === pointer.agents.length) return pointer;
+            return agents.length > 0 ? { ...pointer, agents } : null;
+          })
+          .filter((pointer): pointer is TreePointer => pointer !== null);
+        if (pointers.length === block.pointers.length && pointers.every((p, i) => p === block.pointers![i])) return block;
+        return { ...block, pointers: pointers.length > 0 ? pointers : undefined };
+      });
+
+  const pinned: TopPinnedNode[] = [];
+  for (let i = topPins.length - 1; i >= 0; i--) {
+    const entry = byAgent.get(topPins[i]);
+    if (entry) pinned.push(entry);
+  }
+  return { pinned, blocks: nextBlocks };
+}

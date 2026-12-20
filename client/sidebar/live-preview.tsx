@@ -56,7 +56,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
   const shortcutGeometry = computeGeometry(settings, false);
   const folded = settings.defaultCollapseSubagents;
 
-  // The shortcut points to a chat still visible in the tree. It never gets a copy of its children.
+  // Bookmarked chats move into the top section while it is shown, and stay nested when hidden.
   const bookmarkedChat: PreviewRow = { key: "deep", depth: 2, label: t("previewDeep"), provider: "codex", shortcut: true, status: "running" };
   const project: PreviewRow[] = [
     {
@@ -71,7 +71,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       capsule: { busy: 1, total: settings.showRunningItems ? 3 : 2, open: true },
     },
     { key: "active", depth: 1, label: t("previewActive"), provider: "claude", active: true, badge: true, levelPin: true, status: "done" },
-    bookmarkedChat,
+    ...(settings.showPinnedSection ? [] : [bookmarkedChat]),
     ...(settings.showRunningItems
       ? [{ key: "shell", depth: 2, label: "npm test", icon: "SquareTerminal", muted: true, detail: "2m" } satisfies PreviewRow]
       : []),

@@ -63,7 +63,7 @@ test("batch menu and toolbar name shortcuts, not pins, in both languages", () =>
   }
 });
 
-test("settings preview shows a flat shortcut and keeps the original nested chat when shortcuts are hidden", () => {
+test("settings preview detaches the bookmarked chat to the top section and keeps it nested when hidden", () => {
   const { LivePreview } = loadClient("client/sidebar/live-preview.tsx", [], { modules: {
     "../../shared/sidebar-settings": sidebarSettings,
     "@getpaseo/plugin/client": { useTranslation: () => ({ t: (key: string) => key }) },
@@ -73,7 +73,7 @@ test("settings preview shows a flat shortcut and keeps the original nested chat 
     assert.ok(!("pinnedLeaveProject" in settings));
     const tree = LivePreview({ p: {}, settings });
     const rows = named(tree, "PreviewRowView").filter(({ props }) => props.row.shortcut);
-    assert.deepEqual(rows.map(({ props }) => props.row.depth), showPinnedSection ? [0, 2] : [2]);
+    assert.deepEqual(rows.map(({ props }) => props.row.depth), showPinnedSection ? [0] : [2]);
     assert.equal(new Set(rows.map(({ props }) => props.row.label)).size, 1);
     assert.ok(rows.every(({ props }) => !props.row.capsule));
   }

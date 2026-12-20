@@ -108,8 +108,8 @@ export const Connectors = memo(function Connectors({ ctx, borderWidth = 0 }: { c
   const color = ctx.p.guide;
   const { g } = ctx;
   const own = g.clampedDepth(continues.length);
-  // Only Project grouping has a rail above its root rows.
-  const projectRail = ctx.settings.grouping === "project";
+  // Only Project grouping has a rail above its root rows; top-pinned rows omit it via `pinGeometry`.
+  const projectRail = g.projectRail ?? (ctx.settings.grouping === "project");
   if (continues.length === 0 && !projectRail) return null;
   const elbowY = g.elbowY - borderWidth;
   const x = (column: number) => g.connectorX(column) - borderWidth - 0.5;

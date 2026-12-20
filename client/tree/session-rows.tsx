@@ -261,7 +261,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   if (!ws || !reference || label === undefined) return null;
   const { p, g, settings } = ctx;
   const parentHostId = rootAgent ? root?.parentHostId ?? null : ws.parentHostId;
-  const outsideHostFilter = settings.grouping === "status" && !ctx.includesHost(reference.hostId);
+  const outsideHostFilter = (settings.grouping === "status" || ctx.inPinnedSection === true) && !ctx.includesHost(reference.hostId);
   // The status mark belongs to this chat. The capsule reports activity below it.
   const bucket = root?.bucket ?? "done";
   const modal = target?.kind === "agent" ? (
@@ -688,7 +688,7 @@ export const AgentRow = memo(function AgentRow({
   if (!agent || !reference) return null;
   const { p, g, settings } = ctx;
   const parentHostId = agent.parentHostId;
-  const outsideHostFilter = settings.grouping === "status" && !ctx.includesHost(reference.hostId);
+  const outsideHostFilter = (settings.grouping === "status" || ctx.inPinnedSection === true) && !ctx.includesHost(reference.hostId);
   const badge = worktreeBadge(worktree);
   const barColorKey = worktreeBarColorKey(worktree, agentWorkspaceFacts, agent.cwd);
   const showBadge = !lane?.joinAbove;
