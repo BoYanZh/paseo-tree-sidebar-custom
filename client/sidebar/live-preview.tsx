@@ -122,8 +122,7 @@ export function LivePreview({ settings, p }: { settings: SidebarSettings; p: Pal
       <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600", marginBottom: 6 }}>{t("previewHeading")}</Text>
       <View testID="tree-sidebar-preview-sections" style={{ rowGap: g.sectionGap }}>
         {settings.showPinnedSection ? (
-          <View style={{ paddingBottom: g.sectionHeaderGap, borderBottomWidth: 1, borderBottomColor: p.guide }}>
-            <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>{t("pinnedTag")}</Text>
+          <View accessibilityLabel={t("pinnedTag")} style={{ paddingBottom: g.sectionHeaderGap, borderBottomWidth: 1, borderBottomColor: p.guide }}>
             <PreviewRowView row={{ ...bookmarkedChat, depth: 0 }} settings={settings} g={shortcutGeometry} p={p} guides={false} />
           </View>
         ) : null}

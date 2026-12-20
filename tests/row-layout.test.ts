@@ -334,7 +334,8 @@ test("Pinned renders one named section with the newest pins first across hosts a
   });
   const props = { settings: DEFAULT_SIDEBAR_SETTINGS, p, g: computeGeometry(DEFAULT_SIDEBAR_SETTINGS), topPins: refs.map((ref) => ref.key), includesHost: () => true, resolveRootAgent: () => null };
   const section = PinnedSection(props);
-  assert.equal(named(section, "Text").find((el) => el.props.accessibilityRole === "header")?.props.children, "pinnedTag");
+  assert.equal(section.props.accessibilityLabel, "pinnedTag");
+  assert.equal(named(section, "Text").find((el) => el.props.accessibilityRole === "header"), undefined);
   assert.deepEqual(named(section, "PinnedAgentRow").map((row) => [row.props.agentRef.key, row.props.outsideHostFilter]), [["b:chat", false], ["a:chat", false]]);
   assert.deepEqual(named(section, "PinnedRow").map((row) => [row.props.reference.key, row.props.outsideHostFilter]), [["b:legacy", false]]);
   const filtered = PinnedSection({ ...props, includesHost: (id: string) => id === "a" });

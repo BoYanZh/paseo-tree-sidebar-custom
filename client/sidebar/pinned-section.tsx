@@ -95,6 +95,7 @@ export const PinnedSection = memo(function PinnedSection({
 
   return (
     <View
+      accessibilityLabel={t("pinnedTag")}
       style={{
         paddingBottom: g.sectionHeaderGap,
         borderBottomWidth: 1,
@@ -102,9 +103,6 @@ export const PinnedSection = memo(function PinnedSection({
       }}
       testID="tree-sidebar-pinned"
     >
-      <Text accessibilityRole="header" style={{ color: p.muted, fontSize: 12, fontWeight: "600", marginBottom: g.sectionHeaderGap, paddingHorizontal: 8 }}>
-        {t("pinnedTag")}
-      </Text>
       {ctx
         ? extractedNodes.map((entry, i) => (
             <Node
