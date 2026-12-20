@@ -1,4 +1,3 @@
-import type { SidebarGrouping } from "./sidebar-settings";
 import type { ProjectTree, TreeNode } from "./tree";
 
 /** Ignore deleted hosts without discarding offline hosts (which remain in the catalog). */
@@ -44,13 +43,10 @@ export function hostsFromKeys(keys: readonly string[]): ReadonlySet<string> {
 }
 
 export interface HostFilterLinkOptions {
-  grouping: SidebarGrouping;
   includesHost: (hostId: string) => boolean;
   hostOfAgent: (agentKey: string) => string | null;
   agentWorkspace: ReadonlyMap<string, string>;
-  workspaceProject: ReadonlyMap<string, string>;
   agentParent: ReadonlyMap<string, string | null>;
-  isProjectPinned: (projectKey: string) => boolean;
   isLevelPinned: (nodeKey: string) => boolean;
 }
 
@@ -61,13 +57,7 @@ function isAgentInPinnedSubtree(agentKey: string, options: HostFilterLinkOptions
     seen.add(cur);
     if (options.isLevelPinned(cur)) return true;
     const ws = options.agentWorkspace.get(cur);
-    if (ws) {
-      if (options.isLevelPinned(ws)) return true;
-      if (options.grouping === "project") {
-        const project = options.workspaceProject.get(ws);
-        if (project && options.isProjectPinned(project)) return true;
-      }
-    }
+    if (ws && options.isLevelPinned(ws)) return true;
     cur = options.agentParent.get(cur);
   }
   return false;
@@ -75,7 +65,7 @@ function isAgentInPinnedSubtree(agentKey: string, options: HostFilterLinkOptions
 
 /**
  * Whether an agent stays visible when a host filter is active: either its host is included,
- * or it sits inside a level-pinned subtree or (in Project grouping) a pinned project.
+ * or it sits inside a level-pinned subtree.
  */
 export function isAgentKeptByHostFilter(agentKey: string, options: HostFilterLinkOptions): boolean {
   if (isAgentInPinnedSubtree(agentKey, options)) return true;
@@ -94,25 +84,19 @@ export function isWorkspaceKeptByHostFilter(
 ): boolean {
   if (hostId !== null && options.includesHost(hostId)) return true;
   if (options.isLevelPinned(workspaceKey)) return true;
-  if (options.grouping === "project") {
-    const project = options.workspaceProject.get(workspaceKey);
-    if (project && options.isProjectPinned(project)) return true;
-  }
   return isAgentInPinnedSubtree(parentAgentKey, options);
 }
 
 export interface FilterBlocksByHostOptions {
-  grouping: SidebarGrouping;
   includesHost: (hostId: string) => boolean;
   hostOfProject: (projectKey: string) => string | null;
   hostOfNode?: (nodeKey: string) => string | null;
-  isProjectPinned: (projectKey: string) => boolean;
   isLevelPinned: (nodeKey: string) => boolean;
 }
 
 /**
- * Filters project blocks against the active host filter while keeping:
- * - Pinned projects (in Project grouping) completely intact.
+ * Filters project blocks against the active host filter.
+ * Project pins affect ordering only. The filter preserves:
  * - Level-pinned sessions (workspace or agent) together with their full descendant subtrees.
  *   When a nested child is level-pinned under a filtered-out unpinned ancestor, the pinned
  *   branch is promoted cleanly to the root of its project block.
@@ -121,7 +105,7 @@ export function filterBlocksByHost(
   blocks: readonly ProjectTree[],
   options: FilterBlocksByHostOptions,
 ): ProjectTree[] {
-  const { grouping, includesHost, hostOfProject, isProjectPinned, isLevelPinned } = options;
+  const { includesHost, hostOfProject, isLevelPinned } = options;
   const hostOfNode = options.hostOfNode ?? hostIdFromKey;
 
   const filterNodes = (nodes: readonly TreeNode[], projectIncluded: boolean): readonly TreeNode[] => {
@@ -154,13 +138,6 @@ export function filterBlocksByHost(
   for (const block of blocks) {
     const projectHost = hostOfProject(block.projectKey);
     const projectIncluded = projectHost !== null && includesHost(projectHost);
-    const keepWholeProject = grouping === "project" && isProjectPinned(block.projectKey);
-
-    if (keepWholeProject) {
-      result.push(block);
-      continue;
-    }
-
     const roots = filterNodes(block.roots, projectIncluded);
     const idle = block.idle ? filterNodes(block.idle, projectIncluded) : undefined;
 

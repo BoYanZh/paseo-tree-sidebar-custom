@@ -362,13 +362,10 @@ export function NestedSidebar(
       return !!ref && !isHiddenProject(ref, hiddenKeys) && (settings.showGeneral || !isChatProject(ref.key));
     };
     const hostLinkOpts = hostFilter.size === 0 ? null : {
-      grouping,
       includesHost,
       hostOfAgent: (key: string) => workspace.refs.get(key)?.hostId ?? null,
       agentWorkspace,
-      workspaceProject,
       agentParent: parent.owner,
-      isProjectPinned,
       isLevelPinned,
     };
     // A hidden, filtered-out, or not-yet-loaded parent must not swallow a visible session on another host.
@@ -400,7 +397,7 @@ export function NestedSidebar(
       agentWorkspace,
       workspaceProject,
     };
-  }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isProjectPinned, isLevelPinned]);
+  }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isLevelPinned]);
 
   const focusedRunningRaw = useFocusedRunningTabKey(workspaceLayout, view.active.workspace, ownHost);
   const focusedRunning = useMemo(() => parseFocusedRunningTab(focusedRunningRaw), [focusedRunningRaw]);
@@ -663,10 +660,8 @@ export function NestedSidebar(
     // With General turned off its folder's project is left out, like a hidden project.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys).filter((b) => settings.showGeneral || !isChatProject(b.projectKey));
     const hostFiltered = hostFilter.size === 0 ? shown : filterBlocksByHost(shown, {
-      grouping,
       includesHost,
       hostOfProject: hostOf,
-      isProjectPinned,
       isLevelPinned,
     });
     // Start with the saved project order, which breaks exact prompt-time and urgency ties.
@@ -681,7 +676,7 @@ export function NestedSidebar(
       return { ...b, roots: hoistLevelPins(roots, levelPinOrder, manual) };
     });
     return sectionByHost(ordered, (b) => hostOf(b.projectKey), knownHostIds);
-  }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isProjectPinned, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, sortNodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
+  }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, sortNodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
 
   const sessionSections = useMemo(() => {
     if (projectSections) return [];
