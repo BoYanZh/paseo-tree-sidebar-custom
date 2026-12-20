@@ -398,13 +398,6 @@ export function extractTopPinnedNodes(
   if (topPins.length === 0) return { pinned: [], blocks: [...blocks] };
   const pinSet = new Set(topPins);
   const byAgent = new Map<string, TopPinnedNode>();
-  const extractedAgents = new Set<string>();
-
-  const collectAllAgents = (node: TreeNode) => {
-    const key = nodeAgentKey(node);
-    if (key !== null) extractedAgents.add(key);
-    for (const child of node.children) collectAllAgents(child);
-  };
 
   const pruneNodes = (nodes: readonly TreeNode[], projectKey: string): readonly TreeNode[] => {
     let changed = false;
@@ -416,7 +409,6 @@ export function extractTopPinnedNodes(
       const agentKey = nodeAgentKey(nextNode);
       if (agentKey !== null && pinSet.has(agentKey) && !byAgent.has(agentKey)) {
         byAgent.set(agentKey, { agentKey, node: nextNode, projectKey });
-        collectAllAgents(nextNode);
         changed = true;
       } else {
         out.push(nextNode);
@@ -425,27 +417,14 @@ export function extractTopPinnedNodes(
     return changed ? out : nodes;
   };
 
-  const pruned = blocks.map((block) => {
+  // Preserve `pointers` so projects whose chats are delegated under a top-pinned chat still count
+  // as delegated in `filterDelegatedProjectBlocks` instead of appearing as empty project blocks.
+  const nextBlocks = blocks.map((block) => {
     const roots = pruneNodes(block.roots, block.projectKey);
     const idle = block.idle ? pruneNodes(block.idle, block.projectKey) : undefined;
     if (roots === block.roots && idle === block.idle) return block;
     return { ...block, roots, ...(idle !== undefined ? { idle } : null) };
   });
-
-  const nextBlocks = extractedAgents.size === 0
-    ? pruned
-    : pruned.map((block) => {
-        if (!block.pointers || block.pointers.length === 0) return block;
-        const pointers = block.pointers
-          .map((pointer) => {
-            const agents = pointer.agents.filter((a) => !extractedAgents.has(a));
-            if (agents.length === pointer.agents.length) return pointer;
-            return agents.length > 0 ? { ...pointer, agents } : null;
-          })
-          .filter((pointer): pointer is TreePointer => pointer !== null);
-        if (pointers.length === block.pointers.length && pointers.every((p, i) => p === block.pointers![i])) return block;
-        return { ...block, pointers: pointers.length > 0 ? pointers : undefined };
-      });
 
   const pinned: TopPinnedNode[] = [];
   for (let i = topPins.length - 1; i >= 0; i--) {

@@ -782,12 +782,23 @@ export function NestedSidebar(
     () => projectSections ? projectSessionRanks(blocks, sortAgentStatus, sortNodeMeta, agentWorkspace) : null,
     [projectSections, blocks, sortAgentStatus, sortNodeMeta, agentWorkspace],
   );
+  const topPinnedProjectKeys = useMemo(
+    () => new Set(rawTopPinnedNodes.map((entry) => entry.projectKey)),
+    [rawTopPinnedNodes],
+  );
+  // Hide unpinned projects left empty solely because their chats moved into the top pinned section.
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
-    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject, isProjectPinned);
+    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject, isProjectPinned).filter((block) =>
+      isProjectPinned(block.projectKey)
+      || isChatProject(block.projectKey)
+      || block.roots.length > 0
+      || (block.idle?.length ?? 0) > 0
+      || !topPinnedProjectKeys.has(block.projectKey),
+    );
     // Keep the full tree for navigation and other grouping modes; omit only delegated project headers.
     return orderProjectBlocks(filterDelegatedProjectBlocks(shown, isProjectPinned), projectRanks, projectPinIndex);
-  }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, workspaceProject, isChatProject]);
+  }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, workspaceProject, isChatProject, topPinnedProjectKeys]);
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
     if (isProjectPinned(key)) return PROJECTS;

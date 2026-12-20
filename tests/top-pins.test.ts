@@ -68,8 +68,8 @@ test("extractTopPinnedNodes detaches pinned root and nested chats from project g
   assert.deepEqual(pinned[0].node.children, []);
   // p1 no longer contains ws1 (a1), only ws2 (a2).
   assert.deepEqual(remaining[0].roots.map((node) => node.key), ["ws2"]);
-  // ptr1's agents were all inside extracted subtrees (a1 + a1-child + a1-pinned-child), so ptr1 is dropped; ptr2 remains.
-  assert.deepEqual(remaining[1].pointers?.map((ptr) => ptr.key), ["ptr2"]);
+  // Delegated project pointers stay intact so filterDelegatedProjectBlocks still hides p2 when it has no roots.
+  assert.deepEqual(remaining[1].pointers?.map((ptr) => ptr.key), ["ptr1", "ptr2"]);
 });
 
 test("top pins: moved pins go before the saved ones and mark the move done", () => {
