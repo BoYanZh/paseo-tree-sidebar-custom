@@ -659,6 +659,7 @@ export const ProjectRow = memo(function ProjectRow({
   // Menus and the hide dialog name the host too, so the right one of two same-named projects is meant.
   const name = displayName && host ? `${displayName} · ${host}` : displayName;
   const [hovered, setHovered] = useState(false);
+  const [actionHovered, setActionHovered] = useState(false);
   const hide = useHideProject(reference);
   const removal = useDeleteProject(reference);
   const rename = useProjectRename(chat ? null : reference, project?.displayName ?? null);
@@ -819,6 +820,7 @@ export const ProjectRow = memo(function ProjectRow({
 
   const headerHeight = projectHeaderHeight(ctx);
   const actionTop = Math.round((headerHeight - PROJECT_ACTION_SIZE) / 2);
+  const actionIconSize = 14;
   const trailingSlot = rowTrailingSlot(ctx.settings, locale);
 
   return (
@@ -921,17 +923,21 @@ export const ProjectRow = memo(function ProjectRow({
             accessibilityRole="button"
             accessibilityLabel={chat ? tc("newChat") : t("newWorkspaceIn", { name })}
             hitSlop={6}
+            onHoverIn={() => setActionHovered(true)}
+            onHoverOut={() => setActionHovered(false)}
             onPress={ctx.guard(() => ctx.view.navigation.openProject(reference))}
             style={({ pressed }) => ({
               width: PROJECT_ACTION_SIZE,
               height: PROJECT_ACTION_SIZE,
+              // Keep the glyph aligned with the trailing column while centering its highlight.
+              marginRight: (actionIconSize - PROJECT_ACTION_SIZE) / 2,
               borderRadius: 6,
-              alignItems: "flex-end",
+              alignItems: "center",
               justifyContent: "center",
-              backgroundColor: pressed ? p.pressed : "transparent",
+              backgroundColor: pressed || actionHovered ? p.pressed : "transparent",
             })}
           >
-            <Icon name="Plus" size={14} color={p.muted} />
+            <Icon name="Plus" size={actionIconSize} color={p.muted} />
           </Pressable>
         </View>
       )}

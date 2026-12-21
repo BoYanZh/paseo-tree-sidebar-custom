@@ -203,7 +203,7 @@ test("Project headers use the owning host’s appearance and keep hide in the me
   const pins = new Set<string>();
   const toggled: string[] = [];
   const ctx = {
-    p: { ...p, dark: true }, g: computeGeometry(settings), settings,
+    p: { ...p, dark: true, pressed: "pressed" }, g: computeGeometry(settings), settings,
     reordering: false, toggleProject: (key: string) => toggled.push(key),
     isProjectPinned: (key: string) => pins.has(key),
     toggleProjectPin: (key: string) => pins.has(key) ? pins.delete(key) : pins.add(key),
@@ -252,6 +252,20 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     assert.equal(plus.props.style.width, time.props.style.width);
     assert.equal(plus.props.style.alignItems, "flex-end");
     assert.equal(plus.props.style.right, trailingLayout.ROW_TRAILING_INSET);
+    const getAction = () => named(row.tree(), "Pressable").find((el) =>
+      named(el, "Icon").some((icon) => icon.props.name === "Plus"))!;
+    const actionStyle = getAction().props.style({ pressed: false });
+    const plusIcon = named(getAction(), "Icon")[0];
+    assert.equal(actionStyle.alignItems, "center");
+    assert.equal(actionStyle.justifyContent, "center");
+    assert.equal(actionStyle.marginRight + (actionStyle.width - plusIcon.props.size) / 2, 0);
+    assert.equal(plus.props.style.top + actionStyle.height / 2, titleStyle.height / 2);
+    assert.equal(actionStyle.backgroundColor, "transparent");
+    getAction().props.onHoverIn();
+    assert.equal(getAction().props.style({ pressed: false }).backgroundColor, ctx.p.pressed);
+    getAction().props.onHoverOut();
+    assert.equal(getAction().props.style({ pressed: false }).backgroundColor, "transparent");
+    assert.equal(getAction().props.style({ pressed: true }).backgroundColor, ctx.p.pressed);
     assert.equal(titleStyle.paddingRight, plus.props.style.right + time.props.style.width + titleStyle.gap);
     assert.equal(titleStyle.gap, trailingLayout.ROW_TRAILING_GAP);
     assert.equal(title.props.children.at(-1), badge, "the Host column stays to the right of the folded capsule");
