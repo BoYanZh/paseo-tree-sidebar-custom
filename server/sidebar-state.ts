@@ -6,10 +6,14 @@ import { agentPinnedAt, AGENT_PINNED_AT, LEGACY_AGENT_PINNED_AT } from "../share
 import { ownHostId } from "./core/host-id.ts";
 import {
   EMPTY_COLLAPSE_STATE,
-  mergeMigratedPins,
   SidebarCollapseStateSchema,
+  applySidebarStatePatch,
   getSidebarState,
+  hasSidebarStructure,
+  mergeMigratedPins,
   normalizeCollapseState,
+  patchSidebarState,
+  setActivityFreezes,
   setSidebarState,
   type SidebarCollapseState,
 } from "../shared/sidebar-state";
@@ -37,9 +41,15 @@ export function createSidebarStateStore(
 
   async function read(): Promise<SidebarCollapseState> {
     await adopt();
+    let rawText: string;
     try {
-      const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
-      const parsed = SidebarCollapseStateSchema.safeParse(raw);
+      rawText = await readFile(filePath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return EMPTY_COLLAPSE_STATE;
+      throw error;
+    }
+    try {
+      const parsed = SidebarCollapseStateSchema.safeParse(JSON.parse(rawText) as unknown);
       return parsed.success ? normalizeCollapseState(parsed.data) : EMPTY_COLLAPSE_STATE;
     } catch {
       return EMPTY_COLLAPSE_STATE;
@@ -63,8 +73,18 @@ export function createSidebarStateStore(
   }
 
   // A client that loaded the state before the pin move cannot clear its mark.
+  // Also reject an uninitialized EMPTY_COLLAPSE_STATE write from a client whose state has not loaded yet.
   const write = (next: SidebarCollapseState) =>
-    queued(async () => writeNow({ ...next, agentPinsMigrated: next.agentPinsMigrated || (await read()).agentPinsMigrated }));
+    queued(async () => {
+      const current = await read();
+      if (!next.agentPinsMigrated && current.agentPinsMigrated && hasSidebarStructure(current) && !hasSidebarStructure(next)) {
+        const freezes = next.activityFreezes;
+        return freezes && Object.keys(freezes).length > 0
+          ? writeNow(setActivityFreezes(current, freezes))
+          : current;
+      }
+      return writeNow({ ...next, agentPinsMigrated: next.agentPinsMigrated || current.agentPinsMigrated });
+    });
 
   const update = (change: (current: SidebarCollapseState) => Promise<SidebarCollapseState | null>) =>
     queued(async () => {
@@ -139,4 +159,7 @@ export function registerSidebarState(server: PluginServerContext, filePath = DEF
     moveAgentMetadataPins(store, context?.paseo).catch(() => store.read()),
   );
   server.handle(setSidebarState, async (input) => store.write(input));
+  server.handle(patchSidebarState, async (patch) =>
+    store.update(async (current) => applySidebarStatePatch(current, patch)),
+  );
 }

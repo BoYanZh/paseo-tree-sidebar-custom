@@ -52,6 +52,42 @@ export const setSidebarState = defineRpc({
   output: SidebarCollapseStateSchema,
 });
 
+export const SidebarStatePatchSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("setProjectCollapsed"), projectStableKey: z.string(), collapsed: z.boolean() }),
+  z.object({ op: z.literal("setProjectPin"), projectStableKey: z.string(), pinned: z.boolean() }),
+  z.object({ op: z.literal("reorderProjectPins"), visibleOrder: z.array(z.string()) }),
+  z.object({
+    op: z.literal("setNodeOpen"),
+    nodeKey: z.string(),
+    open: z.boolean(),
+    defaultCollapseSubagents: z.boolean(),
+  }),
+  z.object({ op: z.literal("setGroupOpen"), key: z.string(), open: z.boolean() }),
+  z.object({ op: z.literal("setLevelPin"), nodeKey: z.string(), pinned: z.boolean() }),
+  z.object({ op: z.literal("setTopPins"), agentKeys: z.array(z.string()), pinned: z.boolean() }),
+  z.object({ op: z.literal("reorderTopPins"), visibleDisplayOrder: z.array(z.string()) }),
+  z.object({ op: z.literal("setActivityFreezes"), activityFreezes: z.record(z.string(), ActivityFreezeSchema) }),
+]);
+
+export type SidebarStatePatch = z.infer<typeof SidebarStatePatchSchema>;
+
+export const patchSidebarState = defineRpc({
+  name: "sidebar.state.patch",
+  input: SidebarStatePatchSchema,
+  output: SidebarCollapseStateSchema,
+});
+
+export function hasSidebarStructure(state: SidebarCollapseState): boolean {
+  return (
+    (state.projectPins?.length ?? 0) > 0 ||
+    state.collapsedProjects.length > 0 ||
+    state.expandedNodes.length > 0 ||
+    state.collapsedNodes.length > 0 ||
+    (state.levelPins?.length ?? 0) > 0 ||
+    (state.topPins?.length ?? 0) > 0
+  );
+}
+
 function dedupeCap(items: readonly string[], cap: number): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -89,18 +125,52 @@ export function setActivityFreezes(state: SidebarCollapseState, activityFreezes:
   return normalizeCollapseState({ ...state, activityFreezes });
 }
 
+export function setProjectPin(
+  state: SidebarCollapseState,
+  projectStableKey: string,
+  pinned: boolean,
+): SidebarCollapseState {
+  const pins = state.projectPins ?? [];
+  const projectPins = pinned
+    ? [...pins.filter((k) => k !== projectStableKey), projectStableKey]
+    : pins.filter((k) => k !== projectStableKey);
+  return normalizeCollapseState({ ...state, projectPins });
+}
+
 /** Pins a complete project after existing pins, or restores its automatic ranking. */
 export function toggleProjectPin(state: SidebarCollapseState, projectStableKey: string): SidebarCollapseState {
+  const pinned = (state.projectPins ?? []).includes(projectStableKey);
+  return setProjectPin(state, projectStableKey, !pinned);
+}
+
+/** Reorders visible project pins while keeping unloaded or filtered pins in their saved slots. */
+export function reorderProjectPins(
+  state: SidebarCollapseState,
+  visibleOrder: readonly string[],
+): SidebarCollapseState {
   const pins = state.projectPins ?? [];
-  const projectPins = pins.includes(projectStableKey) ? pins.filter((k) => k !== projectStableKey) : [...pins, projectStableKey];
+  const peers = [...new Set(visibleOrder)].filter((key) => pins.includes(key));
+  if (peers.length <= 1) return state;
+  const slots = new Set(peers);
+  let i = 0;
+  const projectPins = pins.map((key) => (slots.has(key) ? peers[i++] : key));
   return normalizeCollapseState({ ...state, projectPins });
+}
+
+export function setLevelPin(
+  state: SidebarCollapseState,
+  nodeKey: string,
+  pinned: boolean,
+): SidebarCollapseState {
+  const pins = state.levelPins ?? [];
+  const levelPins = pinned ? [...pins.filter((k) => k !== nodeKey), nodeKey] : pins.filter((k) => k !== nodeKey);
+  return normalizeCollapseState({ ...state, levelPins });
 }
 
 /** Pins a row within its level, or unpins it; a new pin goes after the existing ones. */
 export function toggleLevelPin(state: SidebarCollapseState, nodeKey: string): SidebarCollapseState {
-  const pins = state.levelPins ?? [];
-  const levelPins = pins.includes(nodeKey) ? pins.filter((k) => k !== nodeKey) : [...pins, nodeKey];
-  return normalizeCollapseState({ ...state, levelPins });
+  const pinned = (state.levelPins ?? []).includes(nodeKey);
+  return setLevelPin(state, nodeKey, !pinned);
 }
 
 /** Pins agents to the pinned section (as the newest pins), or unpins them. */
@@ -153,11 +223,24 @@ export function isGroupOpen(key: string, state: SidebarCollapseState): boolean {
   return state.expandedNodes.includes(key);
 }
 
-export function toggleGroupOpen(state: SidebarCollapseState, key: string): SidebarCollapseState {
-  const expandedNodes = isGroupOpen(key, state)
-    ? state.expandedNodes.filter((k) => k !== key)
-    : [...state.expandedNodes, key];
+export function setGroupOpen(state: SidebarCollapseState, key: string, open: boolean): SidebarCollapseState {
+  const filtered = state.expandedNodes.filter((k) => k !== key);
+  const expandedNodes = open ? [...filtered, key] : filtered;
   return normalizeCollapseState({ ...state, expandedNodes });
+}
+
+export function toggleGroupOpen(state: SidebarCollapseState, key: string): SidebarCollapseState {
+  return setGroupOpen(state, key, !isGroupOpen(key, state));
+}
+
+export function setProjectCollapsed(
+  state: SidebarCollapseState,
+  projectStableKey: string,
+  collapsed: boolean,
+): SidebarCollapseState {
+  const filtered = state.collapsedProjects.filter((k) => k !== projectStableKey);
+  const collapsedProjects = collapsed ? [...filtered, projectStableKey] : filtered;
+  return normalizeCollapseState({ ...state, collapsedProjects });
 }
 
 export function toggleProjectCollapsed(
@@ -165,10 +248,7 @@ export function toggleProjectCollapsed(
   projectStableKey: string,
 ): SidebarCollapseState {
   const isCollapsed = state.collapsedProjects.includes(projectStableKey);
-  const collapsedProjects = isCollapsed
-    ? state.collapsedProjects.filter((k) => k !== projectStableKey)
-    : [...state.collapsedProjects, projectStableKey];
-  return normalizeCollapseState({ ...state, collapsedProjects });
+  return setProjectCollapsed(state, projectStableKey, !isCollapsed);
 }
 
 export function setNodeOpenState(
@@ -195,4 +275,27 @@ export function toggleNodeOpenState(
 ): SidebarCollapseState {
   const currentlyOpen = isNodeExplicitlyOpen(nodeKey, hasChildren, state, defaultCollapseSubagents);
   return setNodeOpenState(state, nodeKey, !currentlyOpen, defaultCollapseSubagents);
+}
+
+export function applySidebarStatePatch(state: SidebarCollapseState, patch: SidebarStatePatch): SidebarCollapseState {
+  switch (patch.op) {
+    case "setProjectCollapsed":
+      return setProjectCollapsed(state, patch.projectStableKey, patch.collapsed);
+    case "setProjectPin":
+      return setProjectPin(state, patch.projectStableKey, patch.pinned);
+    case "reorderProjectPins":
+      return reorderProjectPins(state, patch.visibleOrder);
+    case "setNodeOpen":
+      return setNodeOpenState(state, patch.nodeKey, patch.open, patch.defaultCollapseSubagents);
+    case "setGroupOpen":
+      return setGroupOpen(state, patch.key, patch.open);
+    case "setLevelPin":
+      return setLevelPin(state, patch.nodeKey, patch.pinned);
+    case "setTopPins":
+      return setTopPins(state, patch.agentKeys, patch.pinned);
+    case "reorderTopPins":
+      return reorderTopPins(state, patch.visibleDisplayOrder);
+    case "setActivityFreezes":
+      return setActivityFreezes(state, patch.activityFreezes);
+  }
 }

@@ -3,6 +3,7 @@ import { useAgents } from "@getpaseo/plugin/client";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { chatActivityAt } from "../../shared/sidebar-logic";
 import {
+  freezesEqual,
   reconcileActivityFreezes,
   type ActivityFreezeMap,
   type ObservedAgentActivity,
@@ -20,6 +21,7 @@ export function useActivityFreeze(
   visibleAgent: (a: PluginAgentSnapshot) => boolean,
   savedFreezes: ActivityFreezeMap | undefined,
   saveFreezes: (next: ActivityFreezeMap) => void,
+  stateReady = true,
 ): ActivityFreezeMap {
   const agentGroups = useAgents({
     where: visibleAgent,
@@ -47,19 +49,27 @@ export function useActivityFreeze(
 
   const prevObservedRef = useRef<ReadonlyMap<string, ObservedAgentActivity>>(new Map());
   const localFreezesRef = useRef<ActivityFreezeMap>(savedFreezes ?? {});
+  const wasReadyRef = useRef(stateReady);
 
   const { freezes, changed } = useMemo(() => {
-    const base = savedFreezes && Object.keys(savedFreezes).length > 0 ? savedFreezes : localFreezesRef.current;
+    const base = stateReady
+      ? !wasReadyRef.current && Object.keys(localFreezesRef.current).length > 0
+        ? { ...localFreezesRef.current, ...(savedFreezes ?? {}) }
+        : (savedFreezes ?? {})
+      : localFreezesRef.current;
     return reconcileActivityFreezes(prevObservedRef.current, currentObserved, base);
-  }, [currentObserved, savedFreezes]);
+  }, [currentObserved, savedFreezes, stateReady]);
 
   useEffect(() => {
+    const becameReady = stateReady && !wasReadyRef.current;
+    wasReadyRef.current = stateReady;
     prevObservedRef.current = currentObserved;
     localFreezesRef.current = freezes;
-    if (changed) {
+    if (!stateReady) return;
+    if (changed || (becameReady && !freezesEqual(freezes, savedFreezes ?? {}))) {
       saveFreezes(freezes);
     }
-  }, [currentObserved, freezes, changed, saveFreezes]);
+  }, [currentObserved, freezes, changed, saveFreezes, stateReady, savedFreezes]);
 
   return freezes;
 }

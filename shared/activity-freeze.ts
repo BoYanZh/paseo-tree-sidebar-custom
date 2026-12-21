@@ -55,7 +55,7 @@ export function normalizeActivityFreezes(raw: ActivityFreezeMap | undefined): Ac
   return Object.fromEntries(valid.slice(0, MAX_SAVED_ACTIVITY_FREEZES));
 }
 
-function freezesEqual(a: ActivityFreezeMap, b: ActivityFreezeMap): boolean {
+export function freezesEqual(a: ActivityFreezeMap, b: ActivityFreezeMap): boolean {
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
   if (aKeys.length !== bKeys.length) return false;

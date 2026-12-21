@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, useTranslation } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -10,15 +10,18 @@ import {
 } from "../../shared/sidebar-settings";
 import {
   EMPTY_COLLAPSE_STATE,
+  SidebarCollapseStateSchema,
   getSidebarState,
   isNodeExplicitlyOpen,
   isProjectExplicitlyOpen,
+  patchSidebarState,
+  reorderProjectPins as reorderProjectPinsIn,
   setNodeOpenState,
-  setSidebarState,
   toggleNodeOpenState,
   toggleProjectCollapsed,
   toggleProjectPin as toggleProjectPinIn,
   type SidebarCollapseState,
+  type SidebarStatePatch,
   isGroupOpen as isGroupOpenIn,
   toggleGroupOpen,
   toggleLevelPin as toggleLevelPinIn,
@@ -28,7 +31,6 @@ import {
 } from "../../shared/sidebar-state";
 import type { ActivityFreezeMap } from "../../shared/activity-freeze";
 import { extText } from "./ext-strings";
-import { replaceProjectOrderSlots } from "../sidebar-visibility";
 import { markToggle } from "../tree/reveal";
 
 const STATE_KEY = ["tree-sidebar-custom", "sidebarState", 1] as const;
@@ -75,6 +77,7 @@ export function useSidebarSettingsValues(): {
 }
 
 export interface SidebarCollapseController {
+  readonly ready: boolean;
   readonly state: SidebarCollapseState;
   isProjectOpen(projectStableKey: string): boolean;
   isNodeOpen(nodeKey: string, hasChildren: boolean): boolean;
@@ -97,10 +100,11 @@ export interface SidebarCollapseController {
 
 export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCollapseController {
   const get = useRpc(getSidebarState);
-  const set = useRpc(setSidebarState);
+  const patchState = useRpc(patchSidebarState);
   const queryClient = useQueryClient();
   const toast = useToast();
   const { t } = useTranslation(extText);
+  const pendingRef = useRef(0);
 
   const query = useQuery({
     queryKey: STATE_KEY,
@@ -109,19 +113,37 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
     retry: 2,
   });
 
+  const ready = query.data !== undefined;
   const current = query.data ?? EMPTY_COLLAPSE_STATE;
 
   const commit = useCallback(
-    (updater: (prev: SidebarCollapseState) => SidebarCollapseState) => {
-      const previous = queryClient.getQueryData<SidebarCollapseState>(STATE_KEY) ?? EMPTY_COLLAPSE_STATE;
-      const next = updater(previous);
-      queryClient.setQueryData<SidebarCollapseState>(STATE_KEY, next);
-      set(next).catch(() => {
-        queryClient.setQueryData(STATE_KEY, previous);
-        toast.error(t("stateSaveFailed"));
-      });
+    (
+      makePatch: (prev: SidebarCollapseState) => SidebarStatePatch,
+      applyLocal: (prev: SidebarCollapseState) => SidebarCollapseState,
+    ) => {
+      const previous = queryClient.getQueryData<SidebarCollapseState>(STATE_KEY);
+      const base = previous ?? EMPTY_COLLAPSE_STATE;
+      const patch = makePatch(base);
+      const seq = ++pendingRef.current;
+      if (previous !== undefined) {
+        queryClient.setQueryData<SidebarCollapseState>(STATE_KEY, applyLocal(previous));
+      }
+      patchState(patch).then(
+        (serverState) => {
+          if (seq === pendingRef.current && SidebarCollapseStateSchema.safeParse(serverState).success) {
+            queryClient.setQueryData<SidebarCollapseState>(STATE_KEY, serverState);
+          }
+        },
+        () => {
+          if (previous !== undefined && seq === pendingRef.current) {
+            queryClient.setQueryData(STATE_KEY, previous);
+          }
+          void queryClient.invalidateQueries?.({ queryKey: STATE_KEY });
+          toast.error(t("stateSaveFailed"));
+        },
+      );
     },
-    [queryClient, set, toast, t],
+    [queryClient, patchState, toast, t],
   );
 
   const isProjectOpen = useCallback(
@@ -138,7 +160,14 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   const toggleProject = useCallback(
     (projectStableKey: string) => {
       markToggle();
-      commit((prev) => toggleProjectCollapsed(prev, projectStableKey));
+      commit(
+        (prev) => ({
+          op: "setProjectCollapsed",
+          projectStableKey,
+          collapsed: isProjectExplicitlyOpen(projectStableKey, prev),
+        }),
+        (prev) => toggleProjectCollapsed(prev, projectStableKey),
+      );
     },
     [commit],
   );
@@ -146,7 +175,15 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   const toggleNode = useCallback(
     (nodeKey: string, hasChildren: boolean) => {
       markToggle();
-      commit((prev) => toggleNodeOpenState(prev, nodeKey, hasChildren, defaultCollapseSubagents));
+      commit(
+        (prev) => ({
+          op: "setNodeOpen",
+          nodeKey,
+          open: !isNodeExplicitlyOpen(nodeKey, hasChildren, prev, defaultCollapseSubagents),
+          defaultCollapseSubagents,
+        }),
+        (prev) => toggleNodeOpenState(prev, nodeKey, hasChildren, defaultCollapseSubagents),
+      );
     },
     [commit, defaultCollapseSubagents],
   );
@@ -154,7 +191,10 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   const setNodeOpen = useCallback(
     (nodeKey: string, open: boolean) => {
       markToggle();
-      commit((prev) => setNodeOpenState(prev, nodeKey, open, defaultCollapseSubagents));
+      commit(
+        () => ({ op: "setNodeOpen", nodeKey, open, defaultCollapseSubagents }),
+        (prev) => setNodeOpenState(prev, nodeKey, open, defaultCollapseSubagents),
+      );
     },
     [commit, defaultCollapseSubagents],
   );
@@ -162,35 +202,77 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   const isGroupOpen = useCallback((key: string) => isGroupOpenIn(key, current), [current]);
   const toggleGroup = useCallback((key: string) => {
     markToggle();
-    commit((prev) => toggleGroupOpen(prev, key));
+    commit(
+      (prev) => ({ op: "setGroupOpen", key, open: !isGroupOpenIn(key, prev) }),
+      (prev) => toggleGroupOpen(prev, key),
+    );
   }, [commit]);
-  const toggleProjectPin = useCallback((key: string) => commit((prev) => toggleProjectPinIn(prev, key)), [commit]);
-  const reorderProjectPins = useCallback((keys: readonly string[]) => commit((prev) => {
-    const pins = prev.projectPins ?? [];
-    const peers = [...new Set(keys)].filter((key) => pins.includes(key));
-    return { ...prev, projectPins: replaceProjectOrderSlots(pins, peers) };
-  }), [commit]);
-  const toggleLevelPin = useCallback((key: string) => commit((prev) => toggleLevelPinIn(prev, key)), [commit]);
+  const toggleProjectPin = useCallback(
+    (projectStableKey: string) =>
+      commit(
+        (prev) => ({
+          op: "setProjectPin",
+          projectStableKey,
+          pinned: !(prev.projectPins ?? []).includes(projectStableKey),
+        }),
+        (prev) => toggleProjectPinIn(prev, projectStableKey),
+      ),
+    [commit],
+  );
+  const reorderProjectPins = useCallback(
+    (keys: readonly string[]) => {
+      if (queryClient.getQueryData<SidebarCollapseState>(STATE_KEY) === undefined) return;
+      commit(
+        () => ({ op: "reorderProjectPins", visibleOrder: [...keys] }),
+        (prev) => reorderProjectPinsIn(prev, keys),
+      );
+    },
+    [commit, queryClient],
+  );
+  const toggleLevelPin = useCallback(
+    (nodeKey: string) =>
+      commit(
+        (prev) => ({
+          op: "setLevelPin",
+          nodeKey,
+          pinned: !(prev.levelPins ?? []).includes(nodeKey),
+        }),
+        (prev) => toggleLevelPinIn(prev, nodeKey),
+      ),
+    [commit],
+  );
   const setTopPinned = useCallback(
-    (agentKeys: readonly string[], pinned: boolean) => commit((prev) => setTopPins(prev, agentKeys, pinned)),
+    (agentKeys: readonly string[], pinned: boolean) =>
+      commit(
+        () => ({ op: "setTopPins", agentKeys: [...agentKeys], pinned }),
+        (prev) => setTopPins(prev, agentKeys, pinned),
+      ),
     [commit],
   );
   const reorderTopPins = useCallback(
-    (agentKeys: readonly string[]) => commit((prev) => reorderTopPinsIn(prev, agentKeys)),
-    [commit],
+    (agentKeys: readonly string[]) => {
+      if (queryClient.getQueryData<SidebarCollapseState>(STATE_KEY) === undefined) return;
+      commit(
+        () => ({ op: "reorderTopPins", visibleDisplayOrder: [...agentKeys] }),
+        (prev) => reorderTopPinsIn(prev, agentKeys),
+      );
+    },
+    [commit, queryClient],
   );
   const setActivityFreezes = useCallback(
     (freezes: ActivityFreezeMap) => {
-      const previous = queryClient.getQueryData<SidebarCollapseState>(STATE_KEY) ?? EMPTY_COLLAPSE_STATE;
+      // Never write freezes before sidebar state has loaded, or EMPTY_COLLAPSE_STATE could replace saved state.
+      const previous = queryClient.getQueryData<SidebarCollapseState>(STATE_KEY);
+      if (previous === undefined) return;
       const next = setActivityFreezesIn(previous, freezes);
       queryClient.setQueryData<SidebarCollapseState>(STATE_KEY, next);
-      set(next).catch(() => {});
+      patchState({ op: "setActivityFreezes", activityFreezes: { ...freezes } }).catch(() => {});
     },
-    [queryClient, set],
+    [queryClient, patchState],
   );
 
   return useMemo(
-    () => ({ state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes }),
-    [current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes],
+    () => ({ ready, state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes }),
+    [ready, current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes],
   );
 }

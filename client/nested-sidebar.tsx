@@ -578,6 +578,7 @@ export function NestedSidebar(
     visibleAgent,
     collapse.state.activityFreezes,
     collapse.setActivityFreezes,
+    collapse.ready,
   );
   // Agents by the day of their last activity, for the "Inactive" groups: a coarse key, so streaming
   // does not re-render. Only General's agents unless the setting covers every project.
