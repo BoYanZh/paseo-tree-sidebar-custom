@@ -366,6 +366,72 @@ test("heartbeats and other background kinds wait; shells, monitors and sub-agent
   assert.equal(runningOpenByDefault([bg("heartbeat")]), false, "only waiting: starts folded");
   assert.equal(runningOpenByDefault([bg("heartbeat"), bg("shell")]), true, "something works: starts open");
   assert.equal(runningOpenByDefault([subEntry]), true);
+  assert.equal(runningOpenByDefault([subEntry], false), true);
+  assert.equal(runningOpenByDefault([subEntry], true), false, "sub-agents start folded when defaultCollapseSubagents is on");
+  assert.equal(runningOpenByDefault([subEntry, bg("heartbeat")], true), false);
+  assert.equal(runningOpenByDefault([subEntry, bg("shell")], true), true, "active shell still opens running work");
+});
+
+test("Node folds provider sub-agents by default when defaultCollapseSubagents is enabled", () => {
+  const runtime = createReact();
+  const subEntry = {
+    type: "subagent" as const,
+    key: "sub:a",
+    depth: 0 as const,
+    subagent: { id: "a", parentAgentId: "p", provider: "claude", title: null, description: null, status: "running" as const, createdAt: "", updatedAt: "" },
+  };
+  let seenCollapseFlag: boolean | undefined;
+  let openGroups = new Set<string>();
+  const { Node } = loadClient<typeof import("../client/tree/node.tsx")>("client/tree/node.tsx", [], {
+    react: runtime.react,
+    modules: {
+      "../../shared/sidebar-logic": { visibleChildrenForNode: () => [] },
+      "../keyed-store": { useKeyed: () => null },
+      "./context": { TrailContext: { Provider: "Trail" }, DragTargetContext: { Provider: "DragTarget" } },
+      "./running": {
+        runningFoldKeys: (k: string) => ({ closed: `run:${k}:closed`, opened: `run:${k}:open` }),
+        useRunning: () => [subEntry],
+        RunningRow: "RunningRow",
+        RunningMoreRow: "RunningMoreRow",
+      },
+      "../../shared/running-items": {
+        capEntries: (entries: unknown[]) => ({ visible: entries, hidden: 0 }),
+        entryTrails: () => [{ continues: [], last: true }],
+        isWaitingEntry: () => false,
+        runningOpenByDefault: (entries: typeof subEntry[], collapse = false) => {
+          seenCollapseFlag = collapse;
+          return entries.some(() => !collapse);
+        },
+      },
+    },
+  });
+  const makeCtx = (defaultCollapseSubagents: boolean) => ({
+    isNodeOpen: () => true,
+    activePath: { activeNodeKey: null, ancestorNodes: new Set() },
+    settings: { grouping: "project", keepActiveVisibleWhenCollapsed: true, defaultCollapseSubagents, maxRunningRows: 4 },
+    isLevelPinned: () => false,
+    agentWorkspace: new Map(),
+    agentRefs: new Map([["p", { key: "p", hostId: "h", id: "p" }]]),
+    isGroupOpen: (key: string) => openGroups.has(key),
+    toggleGroup: () => {},
+    focusedSubagentParentKey: null,
+    focusedSubagentEntryKey: null,
+    g: { slotX: () => 0 },
+  });
+  const node = { kind: "agent", key: "p", ownsWorkspace: true, children: [] };
+  const props = { node, group: "project", depth: 0, place: null, trailContinues: [], trailLast: true, ctx: makeCtx(true) };
+  const mounted = runtime.mount(Node as never, props as never);
+  assert.equal(seenCollapseFlag, true);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 0, "folded by default");
+
+  openGroups = new Set(["run:p:open"]);
+  mounted.update(props as never);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 1, "opens when expanded");
+
+  openGroups = new Set();
+  mounted.update({ ...props, ctx: makeCtx(false) } as never);
+  assert.equal(seenCollapseFlag, false);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 1, "open by default when setting is off");
 });
 
 test("agent.provider-subagents.list lists running and failed sub-agents on ownHost only", async () => {

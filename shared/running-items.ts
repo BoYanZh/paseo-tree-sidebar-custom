@@ -308,7 +308,13 @@ export function isWaitingEntry(entry: RunningEntry): boolean {
   return entry.type === "background" && entry.item.kind !== "shell" && entry.item.kind !== "monitor";
 }
 
-/** Running work starts open when something in it is working, folded when it only waits. */
-export function runningOpenByDefault(entries: readonly RunningEntry[]): boolean {
-  return entries.some((entry) => !isWaitingEntry(entry));
+/**
+ * Running work starts open when something in it is working (excluding provider sub-agents when
+ * `collapseSubagents` is true), and folded when it only waits or holds folded sub-agents.
+ */
+export function runningOpenByDefault(
+  entries: readonly RunningEntry[],
+  collapseSubagents = false,
+): boolean {
+  return entries.some((entry) => !isWaitingEntry(entry) && !(collapseSubagents && entry.type === "subagent"));
 }

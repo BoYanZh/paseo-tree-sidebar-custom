@@ -52,9 +52,9 @@ export const Node = memo(function Node({
   const running = useRunning(runningRef ?? null, ctx);
   const [showAllRunning, setShowAllRunning] = useState(false);
   // A row with nested sessions folds its running work with them. A row without folds it on its
-  // own: open by default while something works, folded when it only waits (a heartbeat).
+  // own: folded for waiting work and (when `defaultCollapseSubagents` is on) provider sub-agents.
   const runningKeys = runningFoldKeys(node.key);
-  const runningDefault = runningOpenByDefault(running);
+  const runningDefault = runningOpenByDefault(running, ctx.settings.defaultCollapseSubagents);
   const runningOpen = runningDefault ? !ctx.isGroupOpen(runningKeys.closed) : ctx.isGroupOpen(runningKeys.opened);
   const toggleRunning = useCallback(
     () => ctx.toggleGroup(runningDefault ? runningKeys.closed : runningKeys.opened),
