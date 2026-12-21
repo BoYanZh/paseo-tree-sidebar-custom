@@ -35,6 +35,23 @@ export const deleteProject = defineRpc({
   }),
 });
 
+/**
+ * Sets or clears a project's custom display name in Paseo. An empty or null name restores the
+ * folder name. Only projects on this plugin's own host.
+ */
+export const renameProject = defineRpc({
+  name: "project.rename",
+  input: z.object({
+    projectId: z.string().min(1),
+    hostId: projectHostIdSchema,
+    customName: z.string().nullable(),
+  }),
+  output: z.object({
+    ok: z.literal(true),
+    customName: z.string().nullable(),
+  }),
+});
+
 /** A host-scoped key; project ids alone can collide across connected hosts. */
 export const hiddenProjectKey = (hostId: string, projectId: string): string => JSON.stringify([hostId, projectId]);
 

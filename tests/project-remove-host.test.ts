@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order.ts";
-import { deleteProject, hiddenProjectKey, hideProject, removeProject, unhideProject } from "../shared/project-rpc.ts";
+import { deleteProject, hiddenProjectKey, hideProject, removeProject, renameProject, unhideProject } from "../shared/project-rpc.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { DATA_DIR_NAME } from "../server/core/data-dir.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
@@ -26,6 +26,7 @@ describe("project hide / unhide / remove", () => {
   let store: string;
   let daemonServerId = "srv_a";
   let removedIds: string[] = [];
+  let renamedCalls: Array<{ projectId: string; customName: string | null }> = [];
   let daemonRemovedWorkspaces: string[] = [];
   let touched: string[] = [];
 
@@ -58,6 +59,10 @@ describe("project hide / unhide / remove", () => {
       getLastServerInfoMessage: () => ({ serverId: daemonServerId }),
       clearAgentAttention: async () => {},
       updateAgent: async () => {},
+      renameProject: async (projectId: string, customName: string | null) => {
+        renamedCalls.push({ projectId, customName });
+        return { customName };
+      },
       removeProject: async (projectId: string) => {
         removedIds.push(projectId);
         return { removedWorkspaceIds: daemonRemovedWorkspaces };
@@ -74,6 +79,7 @@ describe("project hide / unhide / remove", () => {
     touched = [];
     daemonServerId = "srv_a";
     removedIds = [];
+    renamedCalls = [];
     daemonRemovedWorkspaces = [];
     clearOwnHostId();
     rmSync(join(home, "server-id"), { force: true });
@@ -285,6 +291,40 @@ describe("project hide / unhide / remove", () => {
       };
       assert.deepEqual(removedIds, ["p1"]);
       assert.deepEqual(out, { ok: true, removedWorkspaces: 2, hiddenProjects: [{ hostId: "srv_a", projectId: "p2" }] });
+    });
+  });
+
+  describe("project.rename renames the project in Paseo, on this host only", () => {
+    const self = (serverId: string) => ({ paseo: { hosts: { list: async () => ({ self: { serverId } }) } } });
+
+    test("a project on another host is refused before any daemon call runs", async () => {
+      await assert.rejects(call(renameProject, { projectId: "p1", hostId: "srv_other", customName: "Renamed" }, self("srv_a")), /own host/);
+      assert.deepEqual(renamedCalls, []);
+    });
+
+    test("an unknown own host refuses too", async () => {
+      await assert.rejects(call(renameProject, { projectId: "p1", hostId: "srv_a", customName: "Renamed" }, A), /own host/);
+      assert.deepEqual(renamedCalls, []);
+    });
+
+    test("refuses if the connected local daemon reports a different serverId", async () => {
+      daemonServerId = "srv_mismatch";
+      await assert.rejects(call(renameProject, { projectId: "p1", hostId: "srv_a", customName: "Renamed" }, self("srv_a")), /own host/);
+      assert.deepEqual(renamedCalls, []);
+    });
+
+    test("trims non-empty names and turns blank/null into null to restore the folder name", async () => {
+      const r1 = await call(renameProject, renameProject.input.parse({ projectId: "p1", hostId: "srv_a", customName: "  My App  " }), self("srv_a"));
+      assert.deepEqual(r1, { ok: true, customName: "My App" });
+      const r2 = await call(renameProject, renameProject.input.parse({ projectId: "p1", hostId: "srv_a", customName: "   " }), self("srv_a"));
+      assert.deepEqual(r2, { ok: true, customName: null });
+      const r3 = await call(renameProject, renameProject.input.parse({ projectId: "p1", hostId: "srv_a", customName: null }), self("srv_a"));
+      assert.deepEqual(r3, { ok: true, customName: null });
+      assert.deepEqual(renamedCalls, [
+        { projectId: "p1", customName: "My App" },
+        { projectId: "p1", customName: null },
+        { projectId: "p1", customName: null },
+      ]);
     });
   });
 });

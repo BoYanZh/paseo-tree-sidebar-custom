@@ -443,6 +443,7 @@ test("agent.provider-subagents.list lists running and failed sub-agents on ownHo
     getLastServerInfoMessage: () => ({ serverId: "srv_own" }),
     clearAgentAttention: async () => {},
     updateAgent: async () => {},
+    renameProject: async () => ({ customName: null }),
     removeProject: async () => ({ removedWorkspaceIds: [] }),
     listProviderSubagents: async (parentAgentId: string) => {
       queried.push(parentAgentId);

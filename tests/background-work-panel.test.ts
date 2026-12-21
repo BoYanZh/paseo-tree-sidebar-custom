@@ -189,6 +189,7 @@ describe("agent.background-work.inspect RPC handler", () => {
       getLastServerInfoMessage: () => ({ serverId: "srv_own" }),
       clearAgentAttention: async () => {},
       updateAgent: async () => {},
+      renameProject: async () => ({ customName: null }),
       removeProject: async () => ({ removedWorkspaceIds: [] }),
       fetchAgent: async (agentId: string) => {
         fetchAgentCalls++;

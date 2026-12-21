@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { usePaseo, useRpc, useTranslation, type AgentRef, type WorkspaceRef } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useTranslation, type AgentRef, type ProjectRef, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { renameAgent } from "../shared/agent-rpc";
+import { renameProject } from "../shared/project-rpc";
 import { Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import type { Palette } from "./look";
 import { useOwnHost } from "./own-host";
@@ -89,10 +90,35 @@ export function useCarrierRename(workspace: WorkspaceRef | null, agent: AgentRef
   return useRenameWith(workspace ? commit : null, current, true);
 }
 
+/**
+ * Whether this plugin's daemon can rename the project: it sets the name through its own host's
+ * daemon connection, so only projects on that host.
+ */
+export function useCanRenameProject(ref: ProjectRef | null): boolean {
+  const ownHost = useOwnHost();
+  return !!ref && !!ownHost && ref.hostId === ownHost;
+}
+
+/**
+ * Changes a project's custom display name in Paseo. An empty name clears the custom name so Paseo
+ * falls back to the folder name.
+ */
+export function useProjectRename(ref: ProjectRef | null, current: string | null): RenameState {
+  const { t } = useTranslation(sidebarText);
+  const local = useCanRenameProject(ref);
+  const rename = useRpc(renameProject);
+  const commit = useCallback(
+    (next: string | null) => rename({ projectId: ref!.id, hostId: ref!.hostId, customName: next }),
+    [rename, ref],
+  );
+  return useRenameWith(local ? commit : null, current, true, t("renameProjectFailed"));
+}
+
 function useRenameWith(
   commit: ((next: string | null) => Promise<unknown>) | null,
   current: string | null,
   allowEmpty: boolean,
+  fallbackError?: string,
 ): RenameState {
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
@@ -111,10 +137,10 @@ function useRenameWith(
     commit(next)
       .then(() => setEditing(false))
       .catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : t("renameFailed"));
+        toast.error(error instanceof Error ? error.message : (fallbackError ?? t("renameFailed")));
       })
       .finally(() => setPending(false));
-  }, [commit, current, draft, pending, allowEmpty, toast, t]);
+  }, [commit, current, draft, pending, allowEmpty, fallbackError, toast, t]);
 
   return {
     available: commit !== null,

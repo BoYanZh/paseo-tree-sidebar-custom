@@ -21,6 +21,7 @@ import { CardBranch, CardProject, CardTerminals } from "./session-rows";
 import { chatText } from "../chat-strings";
 import { DeleteProjectModal, HideProjectModal, useDeleteProject, useHideProject } from "../hide-project";
 import { MoveButton } from "../project-order";
+import { RenameModal, renameFallback, useProjectRename } from "../rename";
 import { sidebarText } from "../sidebar-strings";
 import { useKeyed } from "../keyed-store";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
@@ -625,6 +626,7 @@ export const ProjectRow = memo(function ProjectRow({
   const [hovered, setHovered] = useState(false);
   const hide = useHideProject(reference);
   const removal = useDeleteProject(reference);
+  const rename = useProjectRename(chat ? null : reference, project?.displayName ?? null);
   const pinned = ctx.isProjectPinned(reference.key);
   const { index, last } = ctx.projectIndex.get(reference.key) ?? { index: 0, last: 0 };
   const dragTarget = useContext(DragTargetContext);
@@ -656,6 +658,18 @@ export const ProjectRow = memo(function ProjectRow({
       icon: pinned ? "PinOff" : "Pin",
       onPress: () => ctx.toggleProjectPin(reference.key),
     },
+    ...(chat
+      ? []
+      : [
+          {
+            id: "rename-project",
+            label: t("renameProject"),
+            icon: "Pencil",
+            disabled: !rename.available,
+            disabledReason: rename.available ? undefined : t("renameProjectOtherHost"),
+            onPress: rename.begin,
+          },
+        ]),
     ...markReadItem(ctx.unreadInProject(reference.key), ctx, t),
     {
       id: "copy-path",
@@ -717,6 +731,14 @@ export const ProjectRow = memo(function ProjectRow({
       inProject={(workspaceKey) => ctx.workspaceProject.get(workspaceKey) === reference.key}
       p={p}
     />
+    {chat ? null : (
+      <RenameModal
+        state={rename}
+        title={t("renameProject")}
+        fallback={renameFallback(null, project.rootPath)}
+        p={p}
+      />
+    )}
     <ContextMenuArea
       onContextMenu={!ctx.reordering ? (x, y) => ctx.openContextMenu(name, x, y, buildMenuItems()) : undefined}
     >

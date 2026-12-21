@@ -172,8 +172,13 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     react: { ...runtime.react, useContext: () => null },
     modules: {
       ...modules,
-      "@getpaseo/plugin/client": { ...modules["@getpaseo/plugin/client"], useProject: () => ({ displayName: "paseo" }) },
+      "@getpaseo/plugin/client": { ...modules["@getpaseo/plugin/client"], useProject: () => ({ displayName: "paseo", rootPath: "/repo/paseo" }) },
       "../hide-project": { useHideProject: () => ({ begin() {} }), useDeleteProject: () => ({ available: true }) },
+      "../rename": {
+        RenameModal: "RenameModal",
+        renameFallback: (_branch: string | null, dir: string) => ({ kind: "folder", name: dir.split("/").pop() ?? dir }),
+        useProjectRename: (ref: { hostId: string } | null) => ({ available: ref?.hostId === "mac", editing: false, pending: false, draft: "", setDraft() {}, begin() {}, cancel() {}, save() {} }),
+      },
       "../sidebar/context-menu": { ContextMenuArea: "ContextMenuArea" },
       "../marks": { StatusMark: "StatusMark" },
       "./context": { DragTargetContext: {} },
@@ -253,6 +258,12 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     row.update(props);
     area.props.onContextMenu(0, 0);
     assert.ok(menu.some((item) => item.id === "hide"));
+    const renameItem = menu.find((item) => item.id === "rename-project") as { id: string; label: string; icon?: string; disabled?: boolean; disabledReason?: string } | undefined;
+    assert.ok(renameItem);
+    assert.equal(renameItem.label, "renameProject");
+    assert.equal(renameItem.icon, "Pencil");
+    assert.equal(Boolean(renameItem.disabled), hostId !== "mac");
+    assert.equal(renameItem.disabledReason, hostId === "mac" ? undefined : "renameProjectOtherHost");
     assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Pin"), false);
     const pin = menu.find((item) => item.id === "pin-project")!;
     assert.equal(pin.label, "pinProject");

@@ -132,3 +132,67 @@ test("workspace rename dialog identifies the target and uses branch/folder fallb
   assert.equal(sidebarText.resources["zh-CN"].renameWorkspace, "重命名工作区");
   assert.notEqual(sidebarText.resources.en.renameWorkspace, sidebarText.resources.en.renameChat);
 });
+
+function projectHarness(ref: { kind: "project"; hostId: string; id: string; key: string } | null, ownHost: string | null, current: string | null = "my-repo") {
+  const runtime = createReact();
+  const calls: Array<{ projectId: string; hostId: string; customName: string | null }> = [];
+  const errors: string[] = [];
+  let failure: unknown = null;
+  const module = loadClient("client/rename.tsx", [], {
+    react: runtime.react,
+    modules: {
+      "@getpaseo/plugin/client": {
+        usePaseo: () => { throw new Error("Project rename uses the project.rename RPC"); },
+        useRpc: () => async (input: { projectId: string; hostId: string; customName: string | null }) => {
+          calls.push(input);
+          if (failure) throw failure;
+          return { ok: true, customName: input.customName };
+        },
+        useTranslation: () => ({ t: (key: string) => key }),
+      },
+      "./own-host": { useOwnHost: () => ownHost },
+      "@getpaseo/plugin/client/ui": {
+        Modal: { Content: "Modal.Content" }, Icon: "Icon", TextInput: "TextInput",
+        useToast: () => ({ error: (message: string) => errors.push(message) }),
+      },
+    },
+  });
+  const mounted = runtime.mount(() => module.useProjectRename(ref, current), {});
+  const state = (): RenameState => mounted.tree();
+  return { state, calls, errors, failWith: (error: unknown) => { failure = error; } };
+}
+
+test("project rename works on this host, trims names, clears to null, and falls back to renameProjectFailed", async () => {
+  const ref = { kind: "project" as const, hostId: "local-host", id: "proj-1", key: '["local-host","proj-1"]' };
+  const { state, calls, errors, failWith } = projectHarness(ref, "local-host", "my-repo");
+  assert.equal(state().available, true);
+  state().begin();
+  state().setDraft("  Renamed App  ");
+  state().save();
+  await settle();
+  assert.deepEqual(plain(calls), [{ projectId: "proj-1", hostId: "local-host", customName: "Renamed App" }]);
+  assert.equal(state().editing, false);
+
+  state().begin();
+  state().setDraft("   ");
+  state().save();
+  await settle();
+  assert.deepEqual(plain(calls[1]), { projectId: "proj-1", hostId: "local-host", customName: null });
+
+  failWith("non-error");
+  state().begin();
+  state().setDraft("Will Fail");
+  state().save();
+  await settle();
+  assert.deepEqual(errors, ["renameProjectFailed"]);
+  assert.equal(state().editing, true);
+
+  const remote = projectHarness({ ...ref, hostId: "other-host" }, "local-host", "my-repo");
+  assert.equal(remote.state().available, false);
+  remote.state().begin();
+  remote.state().setDraft("Nope");
+  remote.state().save();
+  assert.equal(remote.calls.length, 0);
+  assert.equal(remote.state().editing, false);
+  assert.equal(sidebarText.resources["zh-CN"].renameProject, "重命名项目");
+});

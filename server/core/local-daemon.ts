@@ -39,6 +39,7 @@ export interface LocalDaemon {
   getLastServerInfoMessage(): { serverId?: string } | null;
   clearAgentAttention(agentId: string | string[]): Promise<void>;
   updateAgent(agentId: string, updates: { name?: string; labels?: Record<string, string> }): Promise<void>;
+  renameProject(projectId: string, customName: string | null, requestId?: string): Promise<{ customName: string | null }>;
   removeProject(projectId: string, requestId?: string): Promise<{ removedWorkspaceIds: string[] }>;
   listProviderSubagents?(parentAgentId: string): Promise<{ subagents: readonly ProviderSubagent[] }>;
   fetchAgent?(agentId: string): Promise<{ agent: LocalDaemonAgentSnapshot | null } | null>;

@@ -65,6 +65,7 @@ describe("1. shared local daemon connection replaces paseo CLI subprocesses", ()
         getLastServerInfoMessage: () => ({ serverId }),
         clearAgentAttention: async (ids) => { calls.push(["clear", ids]); },
         updateAgent: async (id, updates) => { calls.push(["update", id, updates]); },
+        renameProject: async () => ({ customName: null }),
         removeProject: async () => ({ removedWorkspaceIds: [] }),
       };
     });
@@ -107,6 +108,7 @@ describe("1. shared local daemon connection replaces paseo CLI subprocesses", ()
       getLastServerInfoMessage: () => ({ serverId: "srv_self" }),
       clearAgentAttention: async () => {},
       updateAgent: async (id, patch) => { updates.push([id, patch]); },
+      renameProject: async () => ({ customName: null }),
       removeProject: async () => ({ removedWorkspaceIds: [] }),
     }));
     const hooks = new Map<string, (event: unknown, ctx: Any) => Promise<void>>();
@@ -1223,6 +1225,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark", agentBucket: statusMarks.agentBucket },
         "../look": { worktreeBadge: () => null },
         "../hide-project": { DeleteProjectModal: "D", HideProjectModal: "H", useDeleteProject: () => ({}), useHideProject: () => ({}) },
+        "../rename": { RenameModal: "R", renameFallback: () => ({ kind: "folder", name: "repo" }), useProjectRename: () => ({ available: true, begin() {} }) },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
         "./session-rows": { CardBranch: "CardBranch", CardProject: "CardProject", CardTerminals: "CardTerminals" },
         "./row": {
