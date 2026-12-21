@@ -33,9 +33,14 @@ function treePriority(node: TreeNode, status: ReadonlyMap<string, AgentStatusEnt
 interface ProjectSessionRank {
   readonly priority: number;
   readonly lastPromptMs: number;
+  readonly lastChatCreatedMs?: number;
 }
 
 export const DEFAULT_PROJECT_SESSION_RANK: ProjectSessionRank = { priority: SESSION_PRIORITY.done, lastPromptMs: 0 };
+
+export function projectRankTime(rank: ProjectSessionRank): number {
+  return rank.lastPromptMs || rank.lastChatCreatedMs || 0;
+}
 
 export interface ProjectRankSnapshot {
   readonly activeProjectKey: string | null;
@@ -53,10 +58,13 @@ export function reconcileProjectRanks(
   }
 
   // Archiving the selected chat can clear the selection before another project opens.
-  // Keep the previous ranks and their tie order, and give newly discovered projects a rank.
+  // Keep the previous ranks and their tie order. A project can appear before its first chat.
   let added: Map<string, ProjectSessionRank> | undefined;
   for (const [key, rank] of liveRanks) {
-    if (!previous.ranks.has(key)) (added ??= new Map(previous.ranks)).set(key, rank);
+    const held = previous.ranks.get(key);
+    if (!held || (held === DEFAULT_PROJECT_SESSION_RANK && rank !== held)) {
+      (added ??= new Map(previous.ranks)).set(key, rank);
+    }
   }
   return added ? { ...previous, ranks: added } : previous;
 }
@@ -70,8 +78,11 @@ export function projectSessionRanks(
   for (const block of blocks) {
     let priority = SESSION_PRIORITY.done;
     let lastPromptMs = 0;
+    let lastChatCreatedMs = 0;
     const visit = (node: TreeNode, isRoot: boolean): void => {
       if (node.kind === "agent" || node.agentKey !== null) {
+        const agentKey = node.kind === "agent" ? node.key : node.agentKey;
+        lastChatCreatedMs = Math.max(lastChatCreatedMs, (agentKey ? nodeMeta.get(agentKey)?.createdMs : undefined) ?? 0);
         const bucket = chatBucket(node, status);
         // Nested failures are shown on the child and capsule, not promoted to project urgency.
         if (isRoot || bucket !== "failed") priority = Math.min(priority, SESSION_PRIORITY[bucket]);
@@ -88,7 +99,8 @@ export function projectSessionRanks(
       for (const child of node.children) visit(child, false);
     };
     for (const root of block.roots) visit(root, true);
-    ranks.set(block.projectKey, { priority, lastPromptMs });
+    const rank = { priority, lastPromptMs, lastChatCreatedMs };
+    ranks.set(block.projectKey, priority === SESSION_PRIORITY.done && projectRankTime(rank) === 0 ? DEFAULT_PROJECT_SESSION_RANK : rank);
   }
   return ranks;
 }
@@ -104,7 +116,7 @@ export function orderProjectBlocks<T extends { projectKey: string }>(
     if (aPin !== undefined || bPin !== undefined) return (aPin ?? Infinity) - (bPin ?? Infinity);
     const left = rank(a.projectKey);
     const right = rank(b.projectKey);
-    return left.priority - right.priority || right.lastPromptMs - left.lastPromptMs;
+    return left.priority - right.priority || projectRankTime(right) - projectRankTime(left);
   });
 }
 

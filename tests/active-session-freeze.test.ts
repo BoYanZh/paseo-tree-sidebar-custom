@@ -343,6 +343,32 @@ test("project grouping: archiving the rank-leading chat holds project order unti
   assert.deepEqual(orderProjectBlocks(after, switched.ranks).map((b) => b.projectKey), ["b", "a"]);
 });
 
+test("project grouping: a newly opened project ranks by its first chat's creation before any prompt", () => {
+  const existing: ProjectTree = {
+    projectKey: "existing", roots: [{ kind: "workspace", key: "existing-ws", agentKey: "existing-chat", children: [] }],
+  };
+  const empty: ProjectTree = { projectKey: "new", roots: [] };
+  const created: ProjectTree = {
+    ...empty, roots: [{ kind: "workspace", key: "new-ws", agentKey: "new-chat", children: [] }],
+  };
+  const live = makeLive({ nodeMeta: {
+    "existing-ws": meta(1000, 1000),
+    "new-chat": meta(2500, 0, 2000),
+  } });
+  const ranksFor = (blocks: ProjectTree[]) => projectSessionRanks(blocks, live.agentStatus, live.nodeMeta, new Map());
+  const before = reconcileProjectRanks(null, "existing", ranksFor([existing, empty]));
+  const opened = reconcileProjectRanks(before, "new", ranksFor([existing, empty]));
+  const after = reconcileProjectRanks(opened, "new", ranksFor([existing, created]));
+  assert.ok(after);
+  assert.deepEqual(orderProjectBlocks([existing, created], after.ranks).map((b) => b.projectKey), ["new", "existing"]);
+
+  const archived = reconcileProjectRanks(after, null, ranksFor([existing, empty]));
+  assert.equal(archived, after);
+  const switched = reconcileProjectRanks(archived, "existing", ranksFor([existing, empty]));
+  assert.ok(switched);
+  assert.deepEqual(orderProjectBlocks([existing, empty], switched.ranks).map((b) => b.projectKey), ["existing", "new"]);
+});
+
 test("host grouping: holds priority and timestamp order while active in same project", () => {
   const rows: { node: TreeNode }[] = [
     { node: { kind: "workspace", key: "ws-a", agentKey: "agent-a", children: [] } },

@@ -20,7 +20,7 @@ import {
   isWorkspaceKeptByHostFilter,
   resolveHostFilter,
 } from "../shared/host-filter";
-import { DEFAULT_PROJECT_SESSION_RANK, orderHostSessionRoots, orderProjectBlocks, orderSessionRoots, pickHostNewWorkspaceProject, projectSessionRanks, reconcileProjectRanks, sectionSessionRootsByStatus, sessionTreeParents, type ProjectRankSnapshot } from "../shared/host-sessions";
+import { DEFAULT_PROJECT_SESSION_RANK, orderHostSessionRoots, orderProjectBlocks, orderSessionRoots, pickHostNewWorkspaceProject, projectRankTime, projectSessionRanks, reconcileProjectRanks, sectionSessionRootsByStatus, sessionTreeParents, type ProjectRankSnapshot } from "../shared/host-sessions";
 import {
   branchesBelow,
   buildTree,
@@ -822,8 +822,8 @@ export function NestedSidebar(
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
     if (isProjectPinned(key)) return PROJECTS;
-    const { priority, lastPromptMs } = projectRanks?.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
-    return projectsGroup(hostOf(key), priority, lastPromptMs);
+    const rank = projectRanks?.get(key) ?? DEFAULT_PROJECT_SESSION_RANK;
+    return projectsGroup(hostOf(key), rank.priority, projectRankTime(rank));
   }, [isProjectPinned, hostOf, projectRanks]);
   const projectIndex = useMemo(() => computeProjectIndex(projectBlocks, projectsGroupOf), [projectBlocks, projectsGroupOf]);
   const saveProjectPeers = useCallback((group: string, keys: readonly string[]) => {
