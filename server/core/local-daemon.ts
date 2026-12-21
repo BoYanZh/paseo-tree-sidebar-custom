@@ -38,8 +38,21 @@ export interface LocalDaemon {
   close(): Promise<void>;
   getLastServerInfoMessage(): { serverId?: string } | null;
   clearAgentAttention(agentId: string | string[]): Promise<void>;
+  markWorkspaceUnread(workspaceId: string, requestId?: string): Promise<void>;
+  cancelAgent(agentId: string): Promise<void>;
   updateAgent(agentId: string, updates: { name?: string; labels?: Record<string, string> }): Promise<void>;
   renameProject(projectId: string, customName: string | null, requestId?: string): Promise<{ customName: string | null }>;
+  setProjectIcon(
+    projectId: string,
+    source: { type: "automatic" } | { type: "upload"; data: string },
+    requestId?: string,
+  ): Promise<void>;
+  createTerminal(
+    cwd: string,
+    name?: string,
+    requestId?: string,
+    options?: { workspaceId?: string },
+  ): Promise<{ terminal: { id: string } | null; error?: string | null }>;
   removeProject(projectId: string, requestId?: string): Promise<{ removedWorkspaceIds: string[] }>;
   listProviderSubagents?(parentAgentId: string): Promise<{ subagents: readonly ProviderSubagent[] }>;
   fetchAgent?(agentId: string): Promise<{ agent: LocalDaemonAgentSnapshot | null } | null>;

@@ -174,6 +174,13 @@ test("Project headers use the owning host’s appearance and keep hide in the me
       ...modules,
       "@getpaseo/plugin/client": { ...modules["@getpaseo/plugin/client"], useProject: () => ({ displayName: "paseo", rootPath: "/repo/paseo" }) },
       "../hide-project": { useHideProject: () => ({ begin() {} }), useDeleteProject: () => ({ available: true }) },
+      "../project-icon": {
+        ProjectIconModal: "ProjectIconModal",
+        useProjectIcon: (ref: { hostId: string } | null) => ({ available: ref?.hostId === "mac", editing: false, pending: false, error: null, begin() {}, cancel() {}, upload() {}, reset() {} }),
+      },
+      "../session-actions": {
+        useOpenNewTerminal: () => ({ canOpen: (hostId: string) => hostId === "mac", open() {} }),
+      },
       "../rename": {
         RenameModal: "RenameModal",
         renameFallback: (_branch: string | null, dir: string) => ({ kind: "folder", name: dir.split("/").pop() ?? dir }),
@@ -202,14 +209,25 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     toggleProjectPin: (key: string) => pins.has(key) ? pins.delete(key) : pins.add(key),
     isChatProject: () => false,
     hostLabel: (hostId: string) => new Map([["mac", "Mac"], ["devbox", "Devbox"]]).get(hostId) ?? hostId,
-    projectIndex: new Map(), view: { active: {} }, guard: (fn: unknown) => fn,
+    projectIndex: new Map([["mac:paseo", { index: 1, last: 2 }]]), view: { active: {}, navigation: { openTerminal() {} } }, guard: (fn: unknown) => fn,
+    setNodesOpen: () => {},
+    moveProject: () => {},
+    moveProjectToEdge: () => {},
     unreadInProject: () => [], openContextMenu: (_name: string, _x: number, _y: number, items: typeof menu) => { menu = items; },
   };
   for (const [hostId, hostLabel, icon, color] of [
     ["mac", "Mac", "Laptop", hostAppearance.hostColorForeground("teal", "dark")],
     ["devbox", "Devbox", "Server", p.muted],
   ]) {
-    const props = { reference: { id: "paseo", key: `${hostId}:paseo`, hostId }, open: false, hasVisibleBody: false, ctx };
+    const props = {
+      reference: { id: "paseo", key: `${hostId}:paseo`, hostId },
+      open: false,
+      hasVisibleBody: false,
+      parentNodeKeys: ["n1", "n2"],
+      inactiveCount: 2,
+      onArchiveInactive: () => {},
+      ctx,
+    };
     const row = runtime.mount(ProjectRow, props);
     const header = findAll(row.tree(), (el) => typeof el.props.onPointerEnter === "function" && el.props.style?.marginBottom === 0)[0];
     assert.ok(header, "a collapsed project does not add empty header-to-body spacing");
@@ -264,6 +282,13 @@ test("Project headers use the owning host’s appearance and keep hide in the me
     assert.equal(renameItem.icon, "Pencil");
     assert.equal(Boolean(renameItem.disabled), hostId !== "mac");
     assert.equal(renameItem.disabledReason, hostId === "mac" ? undefined : "renameProjectOtherHost");
+    for (const id of ["new-terminal", "set-project-icon", "expand-all-children", "collapse-all-children", "move-to-top", "move-to-bottom", "archive-inactive"]) {
+      assert.ok(menu.some((item) => item.id === id), `expected ${id} in project context menu`);
+    }
+    const termItem = menu.find((item) => item.id === "new-terminal") as { disabled?: boolean };
+    assert.equal(Boolean(termItem.disabled), hostId !== "mac");
+    const iconItem = menu.find((item) => item.id === "set-project-icon") as { disabled?: boolean };
+    assert.equal(Boolean(iconItem.disabled), hostId !== "mac");
     assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Pin"), false);
     const pin = menu.find((item) => item.id === "pin-project")!;
     assert.equal(pin.label, "pinProject");

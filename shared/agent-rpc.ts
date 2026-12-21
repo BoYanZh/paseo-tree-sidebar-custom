@@ -34,6 +34,26 @@ export const markAgentsRead = defineRpc({
   output: z.object({ done: z.boolean() }),
 });
 
+/** Cancels a running agent turn on this plugin's own host. */
+export const cancelAgent = defineRpc({
+  name: "agent.cancel",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    agentId: z.string().min(1).max(256),
+  }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+/** Marks a workspace unread on this plugin's own host. */
+export const markWorkspaceUnread = defineRpc({
+  name: "workspace.mark-unread",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    workspaceId: z.string().min(1).max(256),
+  }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
 export const providerSubagentSchema = z.object({
   id: z.string().min(1),
   parentAgentId: z.string().min(1),

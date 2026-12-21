@@ -17,6 +17,7 @@ import {
   patchSidebarState,
   reorderProjectPins as reorderProjectPinsIn,
   setNodeOpenState,
+  setNodesOpenState,
   toggleNodeOpenState,
   toggleProjectCollapsed,
   toggleProjectPin as toggleProjectPinIn,
@@ -87,6 +88,7 @@ export interface SidebarCollapseController {
   reorderProjectPins(projectStableKeys: readonly string[]): void;
   toggleNode(nodeKey: string, hasChildren: boolean): void;
   setNodeOpen(nodeKey: string, open: boolean): void;
+  setNodesOpen(nodeKeys: readonly string[], open: boolean): void;
   isGroupOpen(key: string): boolean;
   toggleGroup(key: string): void;
   toggleLevelPin(nodeKey: string): void;
@@ -199,6 +201,18 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
     [commit, defaultCollapseSubagents],
   );
 
+  const setNodesOpen = useCallback(
+    (nodeKeys: readonly string[], open: boolean) => {
+      if (nodeKeys.length === 0) return;
+      markToggle();
+      commit(
+        () => ({ op: "setNodesOpen", nodeKeys: [...nodeKeys], open, defaultCollapseSubagents }),
+        (prev) => setNodesOpenState(prev, nodeKeys, open, defaultCollapseSubagents),
+      );
+    },
+    [commit, defaultCollapseSubagents],
+  );
+
   const isGroupOpen = useCallback((key: string) => isGroupOpenIn(key, current), [current]);
   const toggleGroup = useCallback((key: string) => {
     markToggle();
@@ -272,7 +286,7 @@ export function useSidebarCollapse(defaultCollapseSubagents: boolean): SidebarCo
   );
 
   return useMemo(
-    () => ({ ready, state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes }),
-    [ready, current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes],
+    () => ({ ready, state: current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, setNodesOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes }),
+    [ready, current, isProjectOpen, isNodeOpen, toggleProject, toggleProjectPin, reorderProjectPins, toggleNode, setNodeOpen, setNodesOpen, isGroupOpen, toggleGroup, toggleLevelPin, setTopPinned, reorderTopPins, setActivityFreezes],
   );
 }

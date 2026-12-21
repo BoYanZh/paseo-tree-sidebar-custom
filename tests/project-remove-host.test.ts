@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { getProjectOrder, setNodeOrder, setProjectOrder } from "../shared/project-order.ts";
-import { deleteProject, hiddenProjectKey, hideProject, removeProject, renameProject, unhideProject } from "../shared/project-rpc.ts";
+import { createTerminal, deleteProject, hiddenProjectKey, hideProject, removeProject, renameProject, setProjectIcon, unhideProject } from "../shared/project-rpc.ts";
 import { clearOwnHostId } from "../server/core/host-id.ts";
 import { DATA_DIR_NAME } from "../server/core/data-dir.ts";
 import { createLocalDaemonPool, type LocalDaemon } from "../server/core/local-daemon.ts";
@@ -27,6 +27,8 @@ describe("project hide / unhide / remove", () => {
   let daemonServerId = "srv_a";
   let removedIds: string[] = [];
   let renamedCalls: Array<{ projectId: string; customName: string | null }> = [];
+  let iconCalls: Array<{ projectId: string; source: unknown }> = [];
+  let terminalCalls: Array<{ cwd: string; name?: string; options?: { workspaceId?: string } }> = [];
   let daemonRemovedWorkspaces: string[] = [];
   let touched: string[] = [];
 
@@ -58,10 +60,19 @@ describe("project hide / unhide / remove", () => {
       close: async () => {},
       getLastServerInfoMessage: () => ({ serverId: daemonServerId }),
       clearAgentAttention: async () => {},
+      markWorkspaceUnread: async () => {},
+      cancelAgent: async () => {},
       updateAgent: async () => {},
       renameProject: async (projectId: string, customName: string | null) => {
         renamedCalls.push({ projectId, customName });
         return { customName };
+      },
+      setProjectIcon: async (projectId: string, source: { type: "automatic" } | { type: "upload"; data: string }) => {
+        iconCalls.push({ projectId, source });
+      },
+      createTerminal: async (cwd: string, name?: string, _reqId?: string, options?: { workspaceId?: string }) => {
+        terminalCalls.push({ cwd, name, options });
+        return { terminal: { id: "term_new" } };
       },
       removeProject: async (projectId: string) => {
         removedIds.push(projectId);
@@ -80,6 +91,8 @@ describe("project hide / unhide / remove", () => {
     daemonServerId = "srv_a";
     removedIds = [];
     renamedCalls = [];
+    iconCalls = [];
+    terminalCalls = [];
     daemonRemovedWorkspaces = [];
     clearOwnHostId();
     rmSync(join(home, "server-id"), { force: true });
@@ -325,6 +338,35 @@ describe("project hide / unhide / remove", () => {
         { projectId: "p1", customName: null },
         { projectId: "p1", customName: null },
       ]);
+    });
+  });
+
+  describe("project.icon.set and terminal.create enforce own host", () => {
+    const self = (serverId: string) => ({ paseo: { hosts: { list: async () => ({ self: { serverId } }) } } });
+
+    test("setProjectIcon refuses other hosts and forwards automatic/upload on own host", async () => {
+      await assert.rejects(
+        call(setProjectIcon, { projectId: "p1", hostId: "srv_other", source: { type: "automatic" } }, self("srv_a")),
+        /own host/,
+      );
+      assert.deepEqual(iconCalls, []);
+      await call(setProjectIcon, setProjectIcon.input.parse({ projectId: "p1", hostId: "srv_a", source: { type: "automatic" } }), self("srv_a"));
+      await call(setProjectIcon, setProjectIcon.input.parse({ projectId: "p1", hostId: "srv_a", source: { type: "upload", data: "AAAA" } }), self("srv_a"));
+      assert.deepEqual(iconCalls, [
+        { projectId: "p1", source: { type: "automatic" } },
+        { projectId: "p1", source: { type: "upload", data: "AAAA" } },
+      ]);
+    });
+
+    test("createTerminal refuses other hosts and returns terminalId on own host", async () => {
+      await assert.rejects(
+        call(createTerminal, { hostId: "srv_other", cwd: "/repo" }, self("srv_a")),
+        /own host/,
+      );
+      assert.deepEqual(terminalCalls, []);
+      const out = await call(createTerminal, createTerminal.input.parse({ hostId: "srv_a", cwd: "/repo", workspaceId: "ws_1" }), self("srv_a"));
+      assert.deepEqual(out, { ok: true, terminalId: "term_new" });
+      assert.deepEqual(terminalCalls, [{ cwd: "/repo", name: undefined, options: { workspaceId: "ws_1" } }]);
     });
   });
 });

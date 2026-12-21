@@ -26,6 +26,7 @@ import { DetachModal, useDetach } from "../detach";
 import { NewChildChatModal, useNewChildChat } from "../new-child-chat";
 import { RenameModal, renameFallback, useAgentRename, useCanRenameAgent, useCarrierRename, useWorkspaceRename } from "../rename";
 import { runAiRetitle } from "../retitle";
+import { useCancelAgent, useMarkWorkspaceUnread, useOpenNewTerminal, useReloadAgent } from "../session-actions";
 import { sidebarText } from "../sidebar-strings";
 import { useKeyed } from "../keyed-store";
 import { type ContextMenuItem } from "../sidebar/context-menu";
@@ -197,6 +198,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const detach = useDetach(rootAgent ?? null, root?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
   const newChild = useNewChildChat(rootAgent && root ? { parent: rootAgent, workspace: root.workspace, provider: root.provider, model: root.model } : null,
     !archive.pending && !archiveWorkspace.pending, ctx.view.navigation.openAgent);
+  const cancelAgentAction = useCancelAgent();
+  const markUnreadAction = useMarkWorkspaceUnread();
+  const reloadAgentAction = useReloadAgent();
+  const newTerminal = useOpenNewTerminal(ctx.view.navigation.openTerminal);
   const canRenameRoot = useCanRenameAgent(rootAgent ?? null);
   const renameLabel = t(canRenameRoot ? "renameChatAndWorkspace" : "renameWorkspace");
   const beginRename = rename.begin;
@@ -324,6 +329,25 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         onPress: detach.begin,
       });
     }
+    if (rootAgent && root?.activeTurn) {
+      const canStop = cancelAgentAction.canCancel(rootAgent);
+      items.push({
+        id: "stop-agent",
+        label: t("stopAgent"),
+        icon: "Square",
+        disabled: !canStop,
+        disabledReason: canStop ? undefined : t("stopAgentOtherHost"),
+        onPress: () => cancelAgentAction.run(rootAgent),
+      });
+    }
+    if (rootAgent) {
+      items.push({
+        id: "reload-agent",
+        label: t("reloadAgent"),
+        icon: "RefreshCw",
+        onPress: () => reloadAgentAction(rootAgent),
+      });
+    }
     const unread = ctx.unreadUnder(node.key);
     if (unread.length > 0) {
       items.push({
@@ -331,6 +355,16 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         label: unread.length === 1 ? t("markRead") : t("markReadBelow", { n: unread.length }),
         icon: "CheckCheck",
         onPress: () => ctx.markRead(unread),
+      });
+    } else {
+      const canUnread = markUnreadAction.canMark(reference);
+      items.push({
+        id: "mark-unread",
+        label: t("markUnread"),
+        icon: "Mail",
+        disabled: !canUnread,
+        disabledReason: canUnread ? undefined : t("markUnreadOtherHost"),
+        onPress: () => markUnreadAction.run(reference),
       });
     }
     items.push(
@@ -367,12 +401,21 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         onPress: () => ctx.toggleNode(node.key, true),
       });
     }
+    const canOpenTerminal = newTerminal.canOpen(reference.hostId);
     items.push(
+      {
+        id: "new-terminal",
+        label: t("newTerminal"),
+        icon: "SquareTerminal",
+        separatorBefore: true,
+        disabled: !canOpenTerminal,
+        disabledReason: canOpenTerminal ? undefined : t("newTerminalOtherHost"),
+        onPress: () => newTerminal.open({ hostId: reference.hostId, cwd: ws.directory, workspaceId: reference.id }),
+      },
       {
         id: "copy-path",
         label: te("copyPath"),
         icon: "Folder",
-        separatorBefore: true,
         onPress: () => {
           copyText(ws.directory).then(() => toast.show(te("copiedPath"))).catch(() => toast.error(te("copyFailed")));
         },
@@ -559,6 +602,7 @@ export const AgentRow = memo(function AgentRow({
   runningBadge: RunningBadge | null;
   ctx: Ctx;
 }) {
+  const paseo = usePaseo();
   const reference = ctx.agentRefs.get(node.key);
   const pinned = ctx.isTopPinned(node.key);
   const agent = useAgent(reference ?? node.key, (a) => ({
@@ -643,6 +687,10 @@ export const AgentRow = memo(function AgentRow({
   const detach = useDetach(reference ?? null, agent?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
   const newChild = useNewChildChat(reference && agent ? { parent: reference, workspace: agent.workspace, provider: agent.provider, model: agent.model } : null,
     !archive.pending && !archiveWorkspace.pending, ctx.view.navigation.openAgent);
+  const cancelAgentAction = useCancelAgent();
+  const markUnreadAction = useMarkWorkspaceUnread();
+  const reloadAgentAction = useReloadAgent();
+  const newTerminal = useOpenNewTerminal(ctx.view.navigation.openTerminal);
   const rowSelected = useKeyed(ctx.selectedRows, node.key) === true;
   const ownTerminals = useKeyed(ctx.workspaceTerminals, ownWorkspace ?? "");
   const hasTerminals = !!ownWorkspace && !!ownTerminals && ownTerminals.scripts.length + ownTerminals.terminals.length > 0;
@@ -727,6 +775,23 @@ export const AgentRow = memo(function AgentRow({
         onPress: detach.begin,
       });
     }
+    if (isAgentTurnActive(agent.status)) {
+      const canStop = cancelAgentAction.canCancel(reference);
+      items.push({
+        id: "stop-agent",
+        label: t("stopAgent"),
+        icon: "Square",
+        disabled: !canStop,
+        disabledReason: canStop ? undefined : t("stopAgentOtherHost"),
+        onPress: () => cancelAgentAction.run(reference),
+      });
+    }
+    items.push({
+      id: "reload-agent",
+      label: t("reloadAgent"),
+      icon: "RefreshCw",
+      onPress: () => reloadAgentAction(reference),
+    });
     const unread = ctx.unreadUnder(node.key);
     if (unread.length > 0) {
       items.push({
@@ -734,6 +799,16 @@ export const AgentRow = memo(function AgentRow({
         label: unread.length === 1 ? t("markRead") : t("markReadBelow", { n: unread.length }),
         icon: "CheckCheck",
         onPress: () => ctx.markRead(unread),
+      });
+    } else if (agentWsRef) {
+      const canUnread = markUnreadAction.canMark(agentWsRef);
+      items.push({
+        id: "mark-unread",
+        label: t("markUnread"),
+        icon: "Mail",
+        disabled: !canUnread,
+        disabledReason: canUnread ? undefined : t("markUnreadOtherHost"),
+        onPress: () => markUnreadAction.run(agentWsRef),
       });
     }
     items.push({
@@ -752,6 +827,14 @@ export const AgentRow = memo(function AgentRow({
         onPress: renameWorkspace.begin,
       });
     }
+    if (agentWsRef && ctx.retitleAvailable(reference.hostId)) {
+      items.push({
+        id: "ai-retitle",
+        label: te("aiRetitle"),
+        icon: "Sparkles",
+        onPress: () => runAiRetitle(paseo, agentWsRef, reference.id, toast, te),
+      });
+    }
     if (summary && summary.totalCount > 0) {
       items.push({
         id: "toggle-children",
@@ -760,12 +843,25 @@ export const AgentRow = memo(function AgentRow({
         onPress: () => ctx.toggleNode(node.key, true),
       });
     }
+    const canOpenTerminal = newTerminal.canOpen(reference.hostId);
     items.push(
+      {
+        id: "new-terminal",
+        label: t("newTerminal"),
+        icon: "SquareTerminal",
+        separatorBefore: items.length > 0,
+        disabled: !canOpenTerminal,
+        disabledReason: canOpenTerminal ? undefined : t("newTerminalOtherHost"),
+        onPress: () => newTerminal.open({
+          hostId: reference.hostId,
+          cwd: agent.cwd,
+          workspaceId: agentWsRef?.id,
+        }),
+      },
       {
         id: "copy-path",
         label: te("copyPath"),
         icon: "Folder",
-        separatorBefore: items.length > 0,
         onPress: () => {
           copyText(agent.cwd).then(() => toast.show(te("copiedPath"))).catch(() => toast.error(te("copyFailed")));
         },
@@ -825,7 +921,12 @@ export const AgentRow = memo(function AgentRow({
     {workspaceArchiveModal}
     <DetachModal state={detach} title={agent.label} p={p} />
     <NewChildChatModal state={newChild} title={agent.label} p={p} />
-    <RenameModal state={rename} title={t("renameChat")} p={p} />
+    <RenameModal
+      state={rename}
+      title={t("renameChat")}
+      p={p}
+      onAiRetitle={agentWsRef && ctx.retitleAvailable(reference.hostId) ? () => runAiRetitle(paseo, agentWsRef, reference.id, toast, te) : undefined}
+    />
     {agentWorkspaceFacts ? (
       <RenameModal
         state={renameWorkspace}

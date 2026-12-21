@@ -62,6 +62,12 @@ export const SidebarStatePatchSchema = z.discriminatedUnion("op", [
     open: z.boolean(),
     defaultCollapseSubagents: z.boolean(),
   }),
+  z.object({
+    op: z.literal("setNodesOpen"),
+    nodeKeys: z.array(z.string()),
+    open: z.boolean(),
+    defaultCollapseSubagents: z.boolean(),
+  }),
   z.object({ op: z.literal("setGroupOpen"), key: z.string(), open: z.boolean() }),
   z.object({ op: z.literal("setLevelPin"), nodeKey: z.string(), pinned: z.boolean() }),
   z.object({ op: z.literal("setTopPins"), agentKeys: z.array(z.string()), pinned: z.boolean() }),
@@ -267,6 +273,24 @@ export function setNodeOpenState(
   return normalizeCollapseState({ ...state, expandedNodes, collapsedNodes });
 }
 
+export function setNodesOpenState(
+  state: SidebarCollapseState,
+  nodeKeys: readonly string[],
+  open: boolean,
+  defaultCollapseSubagents: boolean,
+): SidebarCollapseState {
+  if (nodeKeys.length === 0) return state;
+  const targets = new Set(nodeKeys);
+  const expandedNodes = state.expandedNodes.filter((k) => !targets.has(k));
+  const collapsedNodes = state.collapsedNodes.filter((k) => !targets.has(k));
+  const defaultOpen = !defaultCollapseSubagents;
+  if (open !== defaultOpen) {
+    if (open) expandedNodes.push(...targets);
+    else collapsedNodes.push(...targets);
+  }
+  return normalizeCollapseState({ ...state, expandedNodes, collapsedNodes });
+}
+
 export function toggleNodeOpenState(
   state: SidebarCollapseState,
   nodeKey: string,
@@ -287,6 +311,8 @@ export function applySidebarStatePatch(state: SidebarCollapseState, patch: Sideb
       return reorderProjectPins(state, patch.visibleOrder);
     case "setNodeOpen":
       return setNodeOpenState(state, patch.nodeKey, patch.open, patch.defaultCollapseSubagents);
+    case "setNodesOpen":
+      return setNodesOpenState(state, patch.nodeKeys, patch.open, patch.defaultCollapseSubagents);
     case "setGroupOpen":
       return setGroupOpen(state, patch.key, patch.open);
     case "setLevelPin":

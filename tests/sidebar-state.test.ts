@@ -115,6 +115,27 @@ test("project pin controller saves scoped patches, reorders visible peers and ro
   assert.equal(invalidated, 1);
 });
 
+test("setNodesOpen expands or collapses a batch of nodes in one patch", () => {
+  const base = { ...EMPTY_COLLAPSE_STATE, expandedNodes: ["a"], collapsedNodes: ["b"] };
+  const expanded = applySidebarStatePatch(base, {
+    op: "setNodesOpen",
+    nodeKeys: ["b", "c"],
+    open: true,
+    defaultCollapseSubagents: true,
+  });
+  assert.deepEqual(expanded.expandedNodes, ["a", "b", "c"]);
+  assert.deepEqual(expanded.collapsedNodes, []);
+
+  const collapsed = applySidebarStatePatch(expanded, {
+    op: "setNodesOpen",
+    nodeKeys: ["a", "b", "c"],
+    open: false,
+    defaultCollapseSubagents: true,
+  });
+  assert.deepEqual(collapsed.expandedNodes, []);
+  assert.deepEqual(collapsed.collapsedNodes, []);
+});
+
 test("unloaded sidebar state ignores activity freezes and applies toggle patches without caching EMPTY_COLLAPSE_STATE", async () => {
   const runtime = createReact();
   let cache: SidebarCollapseState | undefined = undefined;

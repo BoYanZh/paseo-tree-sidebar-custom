@@ -1,8 +1,10 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
+  cancelAgent,
   inspectBackgroundWork,
   listProviderSubagents,
   markAgentsRead,
+  markWorkspaceUnread,
   renameAgent,
   type BackgroundWorkInspectOutput,
 } from "../shared/agent-rpc";
@@ -104,6 +106,28 @@ export function registerAgent(
       return true;
     });
     return { done: done === true };
+  });
+
+  server.handle(cancelAgent, async ({ hostId, agentId }, context) => {
+    const own = await ownHostId(context?.paseo);
+    if (!own || own !== hostId) throw new Error("Only sessions on this plugin's own host can be stopped.");
+    const done = await daemon.onHost(hostId, async (client) => {
+      await client.cancelAgent(agentId);
+      return true;
+    });
+    if (done !== true) throw new Error("Only sessions on this plugin's own host can be stopped.");
+    return { ok: true as const };
+  });
+
+  server.handle(markWorkspaceUnread, async ({ hostId, workspaceId }, context) => {
+    const own = await ownHostId(context?.paseo);
+    if (!own || own !== hostId) throw new Error("Only sessions on this plugin's own host can be marked as unread.");
+    const done = await daemon.onHost(hostId, async (client) => {
+      await client.markWorkspaceUnread(workspaceId);
+      return true;
+    });
+    if (done !== true) throw new Error("Only sessions on this plugin's own host can be marked as unread.");
+    return { ok: true as const };
   });
 
   server.handle(listProviderSubagents, async ({ hostId, parentAgentIds }) => {

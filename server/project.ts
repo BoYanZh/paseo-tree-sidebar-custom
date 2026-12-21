@@ -1,5 +1,16 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { deleteProject, hideProject, unhideProject, projectWorktrees, projectHostIdSchema, removeProject, renameProject, type WorktreeInfo } from "../shared/project-rpc";
+import {
+  createTerminal,
+  deleteProject,
+  hideProject,
+  unhideProject,
+  projectWorktrees,
+  projectHostIdSchema,
+  removeProject,
+  renameProject,
+  setProjectIcon,
+  type WorktreeInfo,
+} from "../shared/project-rpc";
 import { createLocalDaemonPool, type LocalDaemonPool } from "./core/local-daemon.ts";
 import { ownHostId } from "./core/host-id.ts";
 import { setProjectHidden } from "./project-order";
@@ -7,6 +18,8 @@ import { getWorktreeInfo } from "./core/worktree.ts";
 
 const DELETE_TIMEOUT_MS = 60_000;
 const RENAME_TIMEOUT_MS = 15_000;
+const ICON_TIMEOUT_MS = 15_000;
+const TERMINAL_TIMEOUT_MS = 15_000;
 
 export function registerProject(
   server: PluginServerContext,
@@ -23,6 +36,35 @@ export function registerProject(
     );
     if (renamed === null) throw new Error("Only projects on this plugin's own host can be renamed.");
     return { ok: true as const, customName: renamed.customName };
+  });
+
+  server.handle(setProjectIcon, async ({ projectId, hostId, source }, context) => {
+    const own = await ownHostId(context?.paseo);
+    if (!own || own !== hostId) throw new Error("Only projects on this plugin's own host can change their icon.");
+    const done = await daemon.onHost(
+      hostId,
+      async (client) => {
+        await client.setProjectIcon(projectId, source);
+        return true;
+      },
+      ICON_TIMEOUT_MS,
+    );
+    if (done !== true) throw new Error("Only projects on this plugin's own host can change their icon.");
+    return { ok: true as const };
+  });
+
+  server.handle(createTerminal, async ({ hostId, cwd, workspaceId, name }, context) => {
+    const own = await ownHostId(context?.paseo);
+    if (!own || own !== hostId) throw new Error("Terminals can only be opened on this plugin's own host.");
+    const created = await daemon.onHost(
+      hostId,
+      (client) => client.createTerminal(cwd, name, undefined, workspaceId ? { workspaceId } : undefined),
+      TERMINAL_TIMEOUT_MS,
+    );
+    if (created === null) throw new Error("Terminals can only be opened on this plugin's own host.");
+    const terminalId = created.terminal?.id;
+    if (!terminalId) throw new Error(created.error ?? "Could not create terminal.");
+    return { ok: true as const, terminalId };
   });
 
   server.handle(deleteProject, async ({ projectId, hostId }, context) => {

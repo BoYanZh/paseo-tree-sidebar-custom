@@ -166,6 +166,7 @@ export interface Ctx {
   isNodeOpen(nodeKey: string, hasChildren: boolean): boolean;
   toggleProject(projectKey: string): void;
   toggleNode(nodeKey: string, hasChildren: boolean): void;
+  setNodesOpen(nodeKeys: readonly string[], open: boolean): void;
   /** Groups closed by default (a project's idle workspaces); the choice is saved like the rest. */
   isGroupOpen(key: string): boolean;
   toggleGroup(key: string): void;
@@ -201,6 +202,8 @@ export interface Ctx {
   reordering: boolean;
   /** Moves a project one place up (-1) or down (+1). */
   moveProject(key: string, delta: -1 | 1): void;
+  /** Moves a project to the first or last position among its reorder peers. */
+  moveProjectToEdge(key: string, edge: "top" | "bottom"): void;
   /** Each project's place among its move/drag peers (all pins, or same-host automatic rank ties). */
   projectIndex: ReadonlyMap<string, { index: number; last: number }>;
   /** `dy`: how far the pointer moved since the press; `pageY`: where it is now on the page. */

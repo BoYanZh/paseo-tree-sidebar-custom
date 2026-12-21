@@ -52,6 +52,43 @@ export const renameProject = defineRpc({
   }),
 });
 
+/** Max binary size Paseo accepts for a custom project icon (512 KB). */
+export const MAX_PROJECT_ICON_BYTES = 512 * 1024;
+/** Base64 ceiling with a small buffer above ceil(512 KB * 4 / 3). */
+export const MAX_PROJECT_ICON_BASE64_LENGTH = 700_000;
+
+export const projectIconSourceSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("automatic") }),
+  z.object({ type: z.literal("upload"), data: z.string().min(1).max(MAX_PROJECT_ICON_BASE64_LENGTH) }),
+]);
+export type ProjectIconSource = z.infer<typeof projectIconSourceSchema>;
+
+/** Sets a custom square icon image on a project, or resets it to automatic. Own host only. */
+export const setProjectIcon = defineRpc({
+  name: "project.icon.set",
+  input: z.object({
+    projectId: z.string().min(1),
+    hostId: projectHostIdSchema,
+    source: projectIconSourceSchema,
+  }),
+  output: z.object({ ok: z.literal(true) }),
+});
+
+/** Opens a new terminal in `cwd` (optionally tied to a workspace) on this plugin's own host. */
+export const createTerminal = defineRpc({
+  name: "terminal.create",
+  input: z.object({
+    hostId: projectHostIdSchema,
+    cwd: z.string().min(1),
+    workspaceId: z.string().min(1).optional(),
+    name: z.string().min(1).max(80).optional(),
+  }),
+  output: z.object({
+    ok: z.literal(true),
+    terminalId: z.string().min(1),
+  }),
+});
+
 /** A host-scoped key; project ids alone can collide across connected hosts. */
 export const hiddenProjectKey = (hostId: string, projectId: string): string => JSON.stringify([hostId, projectId]);
 

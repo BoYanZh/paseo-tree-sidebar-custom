@@ -442,8 +442,12 @@ test("agent.provider-subagents.list lists running and failed sub-agents on ownHo
     close: async () => {},
     getLastServerInfoMessage: () => ({ serverId: "srv_own" }),
     clearAgentAttention: async () => {},
+    markWorkspaceUnread: async () => {},
+    cancelAgent: async () => {},
     updateAgent: async () => {},
     renameProject: async () => ({ customName: null }),
+    setProjectIcon: async () => {},
+    createTerminal: async () => ({ terminal: { id: "term_1" } }),
     removeProject: async () => ({ removedWorkspaceIds: [] }),
     listProviderSubagents: async (parentAgentId: string) => {
       queried.push(parentAgentId);

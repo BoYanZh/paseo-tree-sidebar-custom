@@ -819,6 +819,17 @@ export function NestedSidebar(
     },
     [projectBlocks, projectsGroupOf, saveProjectPeers, rootOf],
   );
+  const moveProjectToEdge = useCallback(
+    (key: string, edge: "top" | "bottom") => {
+      const group = projectsGroupOf(key);
+      const peers = projectBlocks.filter((b) => projectsGroupOf(b.projectKey) === group).map((b) => rootOf(b.projectKey));
+      const target = rootOf(key);
+      const rest = peers.filter((k) => k !== target);
+      if (rest.length === peers.length) return;
+      saveProjectPeers(group, edge === "top" ? [target, ...rest] : [...rest, target]);
+    },
+    [projectBlocks, projectsGroupOf, saveProjectPeers, rootOf],
+  );
 
   // Desktop drag. The pressed item's siblings are measured when the press begins, on the page, so
   // the measures are fresh (react-native-web reports layout only when a size changes, not when a
@@ -1464,6 +1475,7 @@ export function NestedSidebar(
       isNodeOpen: collapse.isNodeOpen,
       toggleProject,
       toggleNode: collapse.toggleNode,
+      setNodesOpen: collapse.setNodesOpen,
       isGroupOpen: collapse.isGroupOpen,
       toggleGroup: collapse.toggleGroup,
       isLevelPinned,
@@ -1480,6 +1492,7 @@ export function NestedSidebar(
       canDragSessions,
       reordering: false,
       moveProject,
+      moveProjectToEdge,
       projectIndex,
       dragMove,
       dragEnd,
@@ -1540,6 +1553,7 @@ export function NestedSidebar(
       collapse.isNodeOpen,
       toggleProject,
       collapse.toggleNode,
+      collapse.setNodesOpen,
       collapse.isGroupOpen,
       collapse.toggleGroup,
       isLevelPinned,
@@ -1555,6 +1569,7 @@ export function NestedSidebar(
       openContextMenu,
       canDragSessions,
       moveProject,
+      moveProjectToEdge,
       projectIndex,
       dragMove,
       dragEnd,

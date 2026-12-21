@@ -3,7 +3,7 @@ import { Fragment, memo, useContext, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgent, useHosts, useProject, useTranslation, useWorkspace, type ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import type { ProjectTree, TreePointer } from "../../shared/tree";
+import type { ProjectTree, TreeNode, TreePointer } from "../../shared/tree";
 import {
   DEFAULT_HOST_COLOR,
   DEFAULT_HOST_ICON,
@@ -20,8 +20,10 @@ import { CardDiff, CardLine, CardTitle } from "./hover-card";
 import { CardBranch, CardProject, CardTerminals } from "./session-rows";
 import { chatText } from "../chat-strings";
 import { DeleteProjectModal, HideProjectModal, useDeleteProject, useHideProject } from "../hide-project";
+import { ProjectIconModal, useProjectIcon } from "../project-icon";
 import { MoveButton } from "../project-order";
 import { RenameModal, renameFallback, useProjectRename } from "../rename";
+import { useOpenNewTerminal } from "../session-actions";
 import { sidebarText } from "../sidebar-strings";
 import { useKeyed } from "../keyed-store";
 import { ContextMenuArea, type ContextMenuItem } from "../sidebar/context-menu";
@@ -182,6 +184,8 @@ export const HostHeader = memo(function HostHeader({ hostId, ctx, expanded, disa
   );
 });
 
+const EMPTY_NODE_KEYS: readonly string[] = [];
+
 /** Keep the existing touch target on compact layouts. */
 function projectHeaderHeight(ctx: Ctx): number {
   return ctx.compact ? ctx.g.rowMinHeight : ctx.g.projectHeaderHeight;
@@ -200,6 +204,17 @@ export function ProjectList({ projects, ctx }: { projects: readonly ProjectTree[
       <ProjectBlock project={project} ctx={ctx} />
     </Fragment>
   ));
+}
+
+function collectParentKeys(nodes: readonly TreeNode[]): string[] {
+  const keys: string[] = [];
+  const walk = (node: TreeNode) => {
+    if (node.children.length === 0) return;
+    keys.push(node.key);
+    for (const child of node.children) walk(child);
+  };
+  for (const node of nodes) walk(node);
+  return keys;
 }
 
 /** A project: its header, then its rows on the indented rail; an empty project offers a new chat. */
@@ -224,6 +239,12 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   // The key the idle-workspaces group used, so a group someone opened stays open.
   const inactiveKey = `idle:${project.projectKey}`;
   const inactiveOpen = ctx.isGroupOpen(inactiveKey);
+  const parentNodeKeys = useMemo(() => collectParentKeys(project.roots), [project.roots]);
+  const archiveInactive = () => {
+    // The rows register what archiving them takes only once drawn.
+    if (!inactiveOpen) ctx.toggleGroup(inactiveKey);
+    ctx.archiveRows(inactive.map((node) => node.key));
+  };
   const hasVisibleBody = visibleRoots.length > 0 || pointers.length > 0 || inactive.length > 0 || (open && empty);
   const projectsGroup = ctx.projectsGroup(project.projectKey);
   const target = useMemo(() => ({ group: projectsGroup, key: project.projectKey }), [projectsGroup, project.projectKey]);
@@ -233,7 +254,15 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
   return (
     <DragItem target={target} inset={0} ctx={ctx}>
       <DragTargetContext.Provider value={hasReorderPeers ? target : null}>
-        <ProjectRow reference={ref} open={open} hasVisibleBody={hasVisibleBody} ctx={ctx} />
+        <ProjectRow
+          reference={ref}
+          open={open}
+          hasVisibleBody={hasVisibleBody}
+          parentNodeKeys={parentNodeKeys}
+          inactiveCount={inactive.length}
+          onArchiveInactive={inactive.length > 0 ? archiveInactive : undefined}
+          ctx={ctx}
+        />
       </DragTargetContext.Provider>
       {hasVisibleBody ? (
         // The project's line leaves its chevron and runs down to the first row.
@@ -606,11 +635,17 @@ export const ProjectRow = memo(function ProjectRow({
   reference,
   open,
   hasVisibleBody,
+  parentNodeKeys = EMPTY_NODE_KEYS,
+  inactiveCount = 0,
+  onArchiveInactive,
   ctx,
 }: {
   reference: ProjectRef;
   open: boolean;
   hasVisibleBody: boolean;
+  parentNodeKeys?: readonly string[];
+  inactiveCount?: number;
+  onArchiveInactive?: () => void;
   ctx: Ctx;
 }) {
   const toast = useToast();
@@ -627,6 +662,8 @@ export const ProjectRow = memo(function ProjectRow({
   const hide = useHideProject(reference);
   const removal = useDeleteProject(reference);
   const rename = useProjectRename(chat ? null : reference, project?.displayName ?? null);
+  const projectIcon = useProjectIcon(chat ? null : reference);
+  const newTerminal = useOpenNewTerminal(ctx.view.navigation.openTerminal);
   const pinned = ctx.isProjectPinned(reference.key);
   const { index, last } = ctx.projectIndex.get(reference.key) ?? { index: 0, last: 0 };
   const dragTarget = useContext(DragTargetContext);
@@ -639,6 +676,7 @@ export const ProjectRow = memo(function ProjectRow({
   const { p, g } = ctx;
   if (!name || !project) return null;
 
+  const canOpenTerminal = newTerminal.canOpen(reference.hostId);
   const buildMenuItems = (): ContextMenuItem[] => [
     {
       id: "new-session",
@@ -647,11 +685,38 @@ export const ProjectRow = memo(function ProjectRow({
       onPress: () => ctx.view.navigation.openProject(reference),
     },
     {
+      id: "new-terminal",
+      label: t("newTerminal"),
+      icon: "SquareTerminal",
+      disabled: !canOpenTerminal,
+      disabledReason: canOpenTerminal ? undefined : t("newTerminalOtherHost"),
+      onPress: () => newTerminal.open({ hostId: reference.hostId, cwd: project.rootPath }),
+    },
+    {
       id: "toggle-project",
       label: open ? te("collapse") : te("expand"),
       icon: open ? "ChevronUp" : "ChevronDown",
       onPress: () => ctx.toggleProject(reference.key),
     },
+    ...(parentNodeKeys.length > 0
+      ? [
+          {
+            id: "expand-all-children",
+            label: t("expandAllInProject"),
+            icon: "ChevronsDown",
+            onPress: () => {
+              if (!open) ctx.toggleProject(reference.key);
+              ctx.setNodesOpen(parentNodeKeys, true);
+            },
+          },
+          {
+            id: "collapse-all-children",
+            label: t("collapseAllInProject"),
+            icon: "ChevronsUp",
+            onPress: () => ctx.setNodesOpen(parentNodeKeys, false),
+          },
+        ]
+      : []),
     {
       id: "pin-project",
       label: te(pinned ? "unpinProject" : "pinProject"),
@@ -669,6 +734,14 @@ export const ProjectRow = memo(function ProjectRow({
             disabledReason: rename.available ? undefined : t("renameProjectOtherHost"),
             onPress: rename.begin,
           },
+          {
+            id: "set-project-icon",
+            label: t("setProjectIcon"),
+            icon: "Image",
+            disabled: !projectIcon.available,
+            disabledReason: projectIcon.available ? undefined : t("projectIconOtherHost"),
+            onPress: projectIcon.begin,
+          },
         ]),
     ...markReadItem(ctx.unreadInProject(reference.key), ctx, t),
     {
@@ -681,10 +754,17 @@ export const ProjectRow = memo(function ProjectRow({
       },
     },
     {
+      id: "move-to-top",
+      label: t("moveToTop"),
+      icon: "ArrowUpToLine",
+      separatorBefore: true,
+      disabled: index === 0,
+      onPress: () => ctx.moveProjectToEdge(reference.key, "top"),
+    },
+    {
       id: "move-up",
       label: t("moveUp"),
       icon: "ArrowUp",
-      separatorBefore: true,
       disabled: index === 0,
       onPress: () => ctx.moveProject(reference.key, -1),
     },
@@ -696,10 +776,29 @@ export const ProjectRow = memo(function ProjectRow({
       onPress: () => ctx.moveProject(reference.key, 1),
     },
     {
+      id: "move-to-bottom",
+      label: t("moveToBottom"),
+      icon: "ArrowDownToLine",
+      disabled: index >= last,
+      onPress: () => ctx.moveProjectToEdge(reference.key, "bottom"),
+    },
+    ...(onArchiveInactive && inactiveCount > 0
+      ? [
+          {
+            id: "archive-inactive",
+            label: t("archiveInactiveInProject", { n: inactiveCount }),
+            icon: "Archive",
+            separatorBefore: true,
+            danger: true,
+            onPress: onArchiveInactive,
+          },
+        ]
+      : []),
+    {
       id: "hide",
       label: t("hide"),
       icon: "EyeOff",
-      separatorBefore: true,
+      separatorBefore: !(onArchiveInactive && inactiveCount > 0),
       onPress: hide.begin,
     },
     // General's folder holds every free chat; removing it from Paseo would archive them all.
@@ -731,6 +830,7 @@ export const ProjectRow = memo(function ProjectRow({
       inProject={(workspaceKey) => ctx.workspaceProject.get(workspaceKey) === reference.key}
       p={p}
     />
+    {chat ? null : <ProjectIconModal name={name} state={projectIcon} p={p} />}
     {chat ? null : (
       <RenameModal
         state={rename}

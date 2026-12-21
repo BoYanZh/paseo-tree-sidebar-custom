@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { markAgentsRead, renameAgent } from "../shared/agent-rpc.ts";
+import { cancelAgent, markAgentsRead, markWorkspaceUnread, renameAgent } from "../shared/agent-rpc.ts";
 import {
   MAX_SAVED_NODE_GROUPS,
   capNodeOrders,
@@ -64,8 +64,12 @@ describe("1. shared local daemon connection replaces paseo CLI subprocesses", ()
         close: async () => { calls.push("close"); },
         getLastServerInfoMessage: () => ({ serverId }),
         clearAgentAttention: async (ids) => { calls.push(["clear", ids]); },
+        markWorkspaceUnread: async (wsId) => { calls.push(["unread", wsId]); },
+        cancelAgent: async (id) => { calls.push(["cancel", id]); },
         updateAgent: async (id, updates) => { calls.push(["update", id, updates]); },
         renameProject: async () => ({ customName: null }),
+        setProjectIcon: async () => {},
+        createTerminal: async () => ({ terminal: { id: "term_1" } }),
         removeProject: async () => ({ removedWorkspaceIds: [] }),
       };
     });
@@ -84,10 +88,22 @@ describe("1. shared local daemon connection replaces paseo CLI subprocesses", ()
     assert.deepEqual(renamed, { ok: true });
     const marked = await handlers.get(markAgentsRead.name)!({ hostId: "srv_self", agentIds: ["a1", "a1", "a2"] });
     assert.deepEqual(marked, { done: true });
+    await assert.rejects(
+      handlers.get(cancelAgent.name)!({ hostId: "srv_other", agentId: "a1" }, ctxSelf),
+      /own host/,
+    );
+    await assert.rejects(
+      handlers.get(markWorkspaceUnread.name)!({ hostId: "srv_other", workspaceId: "ws1" }, ctxSelf),
+      /own host/,
+    );
+    assert.deepEqual(await handlers.get(cancelAgent.name)!({ hostId: "srv_self", agentId: "a1" }, ctxSelf), { ok: true });
+    assert.deepEqual(await handlers.get(markWorkspaceUnread.name)!({ hostId: "srv_self", workspaceId: "ws1" }, ctxSelf), { ok: true });
     assert.deepEqual(calls, [
       "connect",
       ["update", "a1", { name: "Renamed" }],
       ["clear", ["a1", "a2"]],
+      ["cancel", "a1"],
+      ["unread", "ws1"],
     ]);
 
     serverId = "srv_mismatch";
@@ -107,8 +123,12 @@ describe("1. shared local daemon connection replaces paseo CLI subprocesses", ()
       close: async () => {},
       getLastServerInfoMessage: () => ({ serverId: "srv_self" }),
       clearAgentAttention: async () => {},
+      markWorkspaceUnread: async () => {},
+      cancelAgent: async () => {},
       updateAgent: async (id, patch) => { updates.push([id, patch]); },
       renameProject: async () => ({ customName: null }),
+      setProjectIcon: async () => {},
+      createTerminal: async () => ({ terminal: { id: "term_1" } }),
       removeProject: async () => ({ removedWorkspaceIds: [] }),
     }));
     const hooks = new Map<string, (event: unknown, ctx: Any) => Promise<void>>();
@@ -316,6 +336,12 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
             available: !!ref, editing: false, begin: () => workspaceRenames.push({ ref, current }),
           }),
         },
+        "../session-actions": {
+          useCancelAgent: () => ({ canCancel: () => true, run() {} }),
+          useMarkWorkspaceUnread: () => ({ canMark: () => true, run() {} }),
+          useReloadAgent: () => () => {},
+          useOpenNewTerminal: () => ({ canOpen: () => true, open() {} }),
+        },
         "../keyed-store": {
           useKeyed: (store: Any, key: string) => store.get(key),
         },
@@ -387,6 +413,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       isTopPinned: () => true,
       isLevelPinned: () => false,
       includesHost: () => true,
+      retitleAvailable: () => true,
       guard: (fn: Any) => fn,
       hasPendingPermission: () => true,
       unreadUnder: () => [],
@@ -415,6 +442,9 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
     assert.equal(menus.length, 1);
     assert.ok(menus[0].items.some((i: Any) => i.id === "archive" && i.label === "archiveChat" && !i.disabled));
     assert.ok(menus[0].items.some((i: Any) => i.id === "archive-workspace" && i.label === "archiveWorkspace" && i.danger && !i.disabled));
+    for (const id of ["reload-agent", "mark-unread", "ai-retitle", "new-terminal"]) {
+      assert.ok(menus[0].items.some((i: Any) => i.id === id), `expected ${id} in AgentRow context menu`);
+    }
     assert.ok(menus[0].details, "compact long-press receives detail lines");
 
     // Hovering preserves the needs_input StatusMark alongside HoverActions.
@@ -1225,7 +1255,9 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         "../marks": { ProviderMark: "ProviderMark", StatusMark: "StatusMark", agentBucket: statusMarks.agentBucket },
         "../look": { worktreeBadge: () => null },
         "../hide-project": { DeleteProjectModal: "D", HideProjectModal: "H", useDeleteProject: () => ({}), useHideProject: () => ({}) },
+        "../project-icon": { ProjectIconModal: "I", useProjectIcon: () => ({ available: true, editing: false, begin() {} }) },
         "../rename": { RenameModal: "R", renameFallback: () => ({ kind: "folder", name: "repo" }), useProjectRename: () => ({ available: true, begin() {} }) },
+        "../session-actions": { useOpenNewTerminal: () => ({ canOpen: () => true, open() {} }) },
         "./hover-card": { CardDiff: "CardDiff", CardLine: "CardLine", CardTitle: "CardTitle" },
         "./session-rows": { CardBranch: "CardBranch", CardProject: "CardProject", CardTerminals: "CardTerminals" },
         "./row": {
