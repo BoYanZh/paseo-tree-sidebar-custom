@@ -37,6 +37,30 @@ interface ProjectSessionRank {
 
 export const DEFAULT_PROJECT_SESSION_RANK: ProjectSessionRank = { priority: SESSION_PRIORITY.done, lastPromptMs: 0 };
 
+export interface ProjectRankSnapshot {
+  readonly activeProjectKey: string | null;
+  readonly ranks: ReadonlyMap<string, ProjectSessionRank>;
+}
+
+export function reconcileProjectRanks(
+  previous: ProjectRankSnapshot | null,
+  activeProjectKey: string | null,
+  liveRanks: ReadonlyMap<string, ProjectSessionRank> | null,
+): ProjectRankSnapshot | null {
+  if (!liveRanks) return null;
+  if (!previous || (activeProjectKey !== null && activeProjectKey !== previous.activeProjectKey)) {
+    return { activeProjectKey, ranks: liveRanks };
+  }
+
+  // Archiving the selected chat can clear the selection before another project opens.
+  // Keep the previous ranks and their tie order, and give newly discovered projects a rank.
+  let added: Map<string, ProjectSessionRank> | undefined;
+  for (const [key, rank] of liveRanks) {
+    if (!previous.ranks.has(key)) (added ??= new Map(previous.ranks)).set(key, rank);
+  }
+  return added ? { ...previous, ranks: added } : previous;
+}
+
 /** Rank the full tree, including folded and pinned chats. Output must not move projects. */
 export function projectSessionRanks(
   blocks: readonly ProjectTree[], status: ReadonlyMap<string, AgentStatusEntry>,

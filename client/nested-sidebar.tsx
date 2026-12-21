@@ -20,7 +20,7 @@ import {
   isWorkspaceKeptByHostFilter,
   resolveHostFilter,
 } from "../shared/host-filter";
-import { DEFAULT_PROJECT_SESSION_RANK, orderHostSessionRoots, orderProjectBlocks, orderSessionRoots, pickHostNewWorkspaceProject, projectSessionRanks, sectionSessionRootsByStatus, sessionTreeParents } from "../shared/host-sessions";
+import { DEFAULT_PROJECT_SESSION_RANK, orderHostSessionRoots, orderProjectBlocks, orderSessionRoots, pickHostNewWorkspaceProject, projectSessionRanks, reconcileProjectRanks, sectionSessionRootsByStatus, sessionTreeParents, type ProjectRankSnapshot } from "../shared/host-sessions";
 import {
   branchesBelow,
   buildTree,
@@ -672,7 +672,7 @@ export function NestedSidebar(
     () => unsavedLast(displayedOrder(allBlocks.map((b) => rootOf(b.projectKey)), savedOrder), (k) => k, chatOrderKeys, savedOrder),
     [allBlocks, savedOrder, rootOf, chatOrderKeys],
   );
-  const blocks = useMemo(() => {
+  const liveBlocks = useMemo(() => {
     // Hidden from this sidebar (project.hide): by host and id, since ids can repeat across hosts.
     // With General turned off its folder's project is left out, like a hidden project.
     const shown = visibleProjectBlocks(allBlocks, projectRefs, hiddenKeys).filter((b) => settings.showGeneral || !isChatProject(b.projectKey));
@@ -695,6 +695,29 @@ export function NestedSidebar(
     });
     return sectionByHost(ordered, (b) => hostOf(b.projectKey), knownHostIds);
   }, [allBlocks, projectRefs, hiddenKeys, hostFilter.size, grouping, includesHost, isLevelPinned, savedOrder, rootOf, rootGroup, nodeOrders, knownHostIds, hostOf, projectSections, settings.sortMode, sortNodeMeta, levelPinOrder, chatOrderKeys, settings.showGeneral, isChatProject]);
+
+  const liveProjectRanks = useMemo(
+    () => projectSections ? projectSessionRanks(liveBlocks, sortAgentStatus, sortNodeMeta, agentWorkspace) : null,
+    [projectSections, liveBlocks, sortAgentStatus, sortNodeMeta, agentWorkspace],
+  );
+  const selectedWorkspaceKey = view.active.workspace?.key ?? activeSessionTarget?.workspaceKey;
+  const selectedProjectKey = (selectedWorkspaceKey ? workspaceProject.get(selectedWorkspaceKey) : undefined)
+    ?? activeSessionTarget?.projectKey ?? null;
+  const previousProjectRanks = useRef<ProjectRankSnapshot | null>(null);
+  const projectRankSnapshot = useMemo(
+    () => reconcileProjectRanks(previousProjectRanks.current, selectedProjectKey, settingsReady ? liveProjectRanks : null),
+    [selectedProjectKey, liveProjectRanks, settingsReady],
+  );
+  useEffect(() => { previousProjectRanks.current = projectRankSnapshot; }, [projectRankSnapshot]);
+  const projectRanks = projectRankSnapshot?.ranks ?? liveProjectRanks;
+  const blocks = useMemo(() => {
+    if (!projectRanks || projectRanks === liveProjectRanks) return liveBlocks;
+    // Preserve automatic ties while letting explicit project or host reordering apply immediately.
+    const stable = applyOrder(liveBlocks, [...projectRanks.keys()], (b) => b.projectKey, "last");
+    const manual = applyOrder(stable, savedOrder, (b) => rootOf(b.projectKey), "last");
+    const baseline = unsavedLast(manual, (b) => rootOf(b.projectKey), chatOrderKeys, savedOrder);
+    return sectionByHost(baseline, (b) => hostOf(b.projectKey), knownHostIds);
+  }, [liveBlocks, projectRanks, liveProjectRanks, savedOrder, rootOf, chatOrderKeys, hostOf, knownHostIds]);
 
   const topPinnedNodes = useMemo(() => {
     if (rawTopPinnedNodes.length === 0) return rawTopPinnedNodes;
@@ -779,10 +802,6 @@ export function NestedSidebar(
     [blocksWithTopPins, view.active.workspace?.key, view.active.agent?.key, focusedSubagentParentKey],
   );
 
-  const projectRanks = useMemo(
-    () => projectSections ? projectSessionRanks(blocks, sortAgentStatus, sortNodeMeta, agentWorkspace) : null,
-    [projectSections, blocks, sortAgentStatus, sortNodeMeta, agentWorkspace],
-  );
   const topPinnedProjectKeys = useMemo(
     () => new Set(rawTopPinnedNodes.map((entry) => entry.projectKey)),
     [rawTopPinnedNodes],

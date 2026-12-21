@@ -13,6 +13,7 @@ import {
   orderHostSessionRoots,
   orderProjectBlocks,
   projectSessionRanks,
+  reconcileProjectRanks,
   sectionSessionRootsByStatus,
 } from "../shared/host-sessions.ts";
 import { sortSessionTreeByActivity, type NodeMeta } from "../shared/sidebar-logic.ts";
@@ -307,6 +308,39 @@ test("project grouping: keeps entire active project order and rank frozen across
     ["proj-1", ["ws-1c", "ws-1b", "ws-1a"]],
     ["proj-2", ["ws-2a"]],
   ]);
+});
+
+test("project grouping: archiving the rank-leading chat holds project order until switching projects", () => {
+  const newest: TreeNode = { kind: "workspace", key: "ws-new", agentKey: "new", children: [] };
+  const older: TreeNode = { kind: "workspace", key: "ws-old", agentKey: "old", children: [] };
+  const other: TreeNode = { kind: "workspace", key: "ws-other", agentKey: "other", children: [] };
+  const live = makeLive({
+    nodeMeta: {
+      "ws-new": meta(3000, 3000),
+      "ws-old": meta(1000, 1000),
+      "ws-other": meta(2000, 2000),
+    },
+    agentStatus: { new: { bucket: "attention", activeTurn: false } },
+  });
+  const ranksFor = (blocks: ProjectTree[]) => projectSessionRanks(blocks, live.agentStatus, live.nodeMeta, new Map());
+  const before = [{ projectKey: "a", roots: [newest, older] }, { projectKey: "b", roots: [other] }];
+  const snapshot = reconcileProjectRanks(null, "a", ranksFor(before));
+  assert.ok(snapshot);
+
+  const after = [{ projectKey: "b", roots: [other] }, { projectKey: "a", roots: [older] }];
+  const liveRanks = ranksFor(after);
+  for (const selected of ["a", null]) {
+    const held = reconcileProjectRanks(snapshot, selected, liveRanks);
+    assert.ok(held);
+    const ordered = orderProjectBlocks(after, held.ranks);
+    assert.deepEqual(ordered.map((b) => b.projectKey), ["a", "b"]);
+    assert.deepEqual(ordered[0]?.roots, [older]);
+  }
+
+  const cleared = reconcileProjectRanks(snapshot, null, liveRanks);
+  const switched = reconcileProjectRanks(cleared, "b", liveRanks);
+  assert.ok(switched);
+  assert.deepEqual(orderProjectBlocks(after, switched.ranks).map((b) => b.projectKey), ["b", "a"]);
 });
 
 test("host grouping: holds priority and timestamp order while active in same project", () => {
