@@ -257,7 +257,7 @@ const PinnedRow = memo(function PinnedRow({
   const diff = ws.additions === null || ws.deletions === null ? null : { additions: ws.additions, deletions: ws.deletions };
   const mark =
     rootRef && rootAgent?.provider ? (
-      <ProviderMark provider={rootAgent.provider} p={p} />
+      <ProviderMark provider={rootAgent.provider} hostId={rootRef.hostId} p={p} />
     ) : (
       <View style={{ width: 16, height: g.titleLine, alignItems: "center", justifyContent: "center" }}>
         <Icon name="FolderGit2" size={14} color={p.muted} />

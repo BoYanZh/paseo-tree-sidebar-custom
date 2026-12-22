@@ -3,10 +3,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform, Text, View } from "react-native";
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { useTranslation } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ProviderIcon } from "@getpaseo/plugin/client/ui";
 import type { WorktreeInfo } from "../shared/project-rpc";
 import { ROW, statusSlotWidth, TITLE_LINE, worktreeColor, type Bucket, type Palette, type WorktreeBadgeSpec } from "./look";
-import { providerMark } from "./provider-icons";
+import { providerColor } from "./provider-icons";
 import { sidebarText } from "./sidebar-strings";
 
 // ── Status mark: same geometry as Paseo's own sidebar ──────────────────
@@ -126,20 +126,15 @@ export function agentBucket(
   return "done";
 }
 
-/** The provider's own mark, as on Paseo's agent tabs; a generic bot for unknown providers. */
-export function ProviderMark({ provider, p }: { provider: string; p: Palette }) {
-  const mark = providerMark(provider);
+/** The provider's own mark, delegated to Paseo's native ProviderIcon with optional brand tint. */
+export function ProviderMark({ provider, hostId, p }: { provider: string; hostId?: string; p: Palette }) {
   return (
     <View
       accessible
       accessibilityLabel={provider}
       style={{ width: 16, height: TITLE_LINE, alignItems: "center", justifyContent: "center" }}
     >
-      {mark ? (
-        <Icon icon={{ svg: mark.svg }} size={15} color={mark.color ?? p.muted} />
-      ) : (
-        <Icon name="Bot" size={14} color={p.muted} />
-      )}
+      <ProviderIcon provider={provider} hostId={hostId} size={15} color={providerColor(provider) ?? p.muted} />
     </View>
   );
 }

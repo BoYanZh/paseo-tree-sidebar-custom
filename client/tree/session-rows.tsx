@@ -502,7 +502,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       card={() => (
         <>
           <CardTitle
-            mark={rootAgent && root?.provider ? <ProviderMark provider={root.provider} p={p} /> : <Glyph name="FolderGit2" ctx={ctx} />}
+            mark={rootAgent && root?.provider ? <ProviderMark provider={root.provider} hostId={rootAgent.hostId} p={p} /> : <Glyph name="FolderGit2" ctx={ctx} />}
             title={label}
             p={p}
           />
@@ -568,7 +568,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
             {/* The harness's logo always: the capsule folds and opens the row. */}
             {rootAgent && root?.provider ? (
-                  <ProviderMark provider={root.provider} p={ctx.p} />
+                  <ProviderMark provider={root.provider} hostId={rootAgent.hostId} p={ctx.p} />
                 ) : (
                   <Glyph name="FolderGit2" ctx={ctx} />
                 )}
@@ -959,7 +959,7 @@ export const AgentRow = memo(function AgentRow({
       }
       card={() => (
         <>
-          <CardTitle mark={<ProviderMark provider={agent.provider} p={p} />} title={agent.label} p={p} />
+          <CardTitle mark={<ProviderMark provider={agent.provider} hostId={reference.hostId} p={p} />} title={agent.label} p={p} />
           {detailLines}
         </>
       )}
@@ -1022,7 +1022,7 @@ export const AgentRow = memo(function AgentRow({
         return (
           <>
             {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
-            <ProviderMark provider={agent.provider} p={ctx.p} />
+            <ProviderMark provider={agent.provider} hostId={reference.hostId} p={ctx.p} />
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}
             </View>
