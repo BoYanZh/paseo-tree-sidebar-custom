@@ -261,6 +261,6 @@ export interface RunningBadge {
   readonly failedCount: number;
   /** Whether the running rows are shown; the capsule's chevron says so. */
   readonly open: boolean;
-  /** Folds or opens them: the row with its nested sessions, or the running rows alone. */
+  /** Folds or opens the running rows alone. */
   toggle(): void;
 }

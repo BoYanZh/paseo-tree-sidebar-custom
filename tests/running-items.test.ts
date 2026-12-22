@@ -369,10 +369,14 @@ test("heartbeats and other background kinds wait; shells, monitors and sub-agent
   assert.equal(runningOpenByDefault([subEntry], false), true);
   assert.equal(runningOpenByDefault([subEntry], true), false, "sub-agents start folded when defaultCollapseSubagents is on");
   assert.equal(runningOpenByDefault([subEntry, bg("heartbeat")], true), false);
-  assert.equal(runningOpenByDefault([subEntry, bg("shell")], true), true, "active shell still opens running work");
+  assert.equal(runningOpenByDefault([bg("shell")], true), false, "shells start folded when defaultCollapseSubagents is on");
+  assert.equal(runningOpenByDefault([bg("monitor")], true), false, "monitors start folded when defaultCollapseSubagents is on");
+  assert.equal(runningOpenByDefault([subEntry, bg("shell")], true), false, "all running items start folded when defaultCollapseSubagents is on");
+  assert.equal(runningOpenByDefault([bg("shell")], false), true);
+  assert.equal(runningOpenByDefault([bg("monitor")], false), true);
 });
 
-test("Node folds provider sub-agents by default when defaultCollapseSubagents is enabled", () => {
+test("Node folds running items independently by default even when child sessions are expanded", () => {
   const runtime = createReact();
   const subEntry = {
     type: "subagent" as const,
@@ -382,6 +386,8 @@ test("Node folds provider sub-agents by default when defaultCollapseSubagents is
   };
   let seenCollapseFlag: boolean | undefined;
   let openGroups = new Set<string>();
+  const toggledGroups: string[] = [];
+  const toggledNodes: string[] = [];
   const { Node } = loadClient<typeof import("../client/tree/node.tsx")>("client/tree/node.tsx", [], {
     react: runtime.react,
     modules: {
@@ -394,32 +400,35 @@ test("Node folds provider sub-agents by default when defaultCollapseSubagents is
         RunningRow: "RunningRow",
         RunningMoreRow: "RunningMoreRow",
       },
+      "./session-rows": { WorkspaceRow: "WorkspaceRow", AgentRow: "AgentRow" },
       "../../shared/running-items": {
         capEntries: (entries: unknown[]) => ({ visible: entries, hidden: 0 }),
         entryTrails: () => [{ continues: [], last: true }],
         isWaitingEntry: () => false,
         runningOpenByDefault: (entries: typeof subEntry[], collapse = false) => {
           seenCollapseFlag = collapse;
-          return entries.some(() => !collapse);
+          return collapse ? false : entries.length > 0;
         },
       },
     },
   });
-  const makeCtx = (defaultCollapseSubagents: boolean) => ({
-    isNodeOpen: () => true,
+  const makeCtx = (defaultCollapseSubagents: boolean, nodeOpen = true) => ({
+    isNodeOpen: () => nodeOpen,
+    toggleNode: (key: string) => { toggledNodes.push(key); },
     activePath: { activeNodeKey: null, ancestorNodes: new Set() },
     settings: { grouping: "project", keepActiveVisibleWhenCollapsed: true, defaultCollapseSubagents, maxRunningRows: 4 },
     isLevelPinned: () => false,
     agentWorkspace: new Map(),
     agentRefs: new Map([["p", { key: "p", hostId: "h", id: "p" }]]),
     isGroupOpen: (key: string) => openGroups.has(key),
-    toggleGroup: () => {},
+    toggleGroup: (key: string) => { toggledGroups.push(key); },
     focusedSubagentParentKey: null,
     focusedSubagentEntryKey: null,
     g: { slotX: () => 0 },
   });
-  const node = { kind: "agent", key: "p", ownsWorkspace: true, children: [] };
-  const props = { node, group: "project", depth: 0, place: null, trailContinues: [], trailLast: true, ctx: makeCtx(true) };
+  const child = { kind: "agent", key: "c", ownsWorkspace: false, children: [] };
+  const leafNode = { kind: "agent", key: "p", ownsWorkspace: true, children: [] };
+  const props = { node: leafNode, group: "project", depth: 0, place: null, trailContinues: [], trailLast: true, ctx: makeCtx(true) };
   const mounted = runtime.mount(Node as never, props as never);
   assert.equal(seenCollapseFlag, true);
   assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 0, "folded by default");
@@ -432,6 +441,60 @@ test("Node folds provider sub-agents by default when defaultCollapseSubagents is
   mounted.update({ ...props, ctx: makeCtx(false) } as never);
   assert.equal(seenCollapseFlag, false);
   assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 1, "open by default when setting is off");
+
+  // Parent with expanded child sessions still keeps running work independently folded by default.
+  const parentNode = { kind: "agent", key: "p", ownsWorkspace: true, children: [child] };
+  openGroups = new Set();
+  mounted.update({ ...props, node: parentNode, ctx: makeCtx(true, true) } as never);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 0, "folded despite open parent");
+  const badge = findAll(mounted.tree(), (el) => el.type === "AgentRow")[0]!.props.runningBadge;
+  assert.equal(badge.open, false);
+  badge.toggle();
+  assert.deepEqual(toggledGroups, ["run:p:open"], "badge toggles running work alone");
+  assert.deepEqual(toggledNodes, []);
+
+  openGroups = new Set(["run:p:open"]);
+  mounted.update({ ...props, node: parentNode, ctx: makeCtx(true, true) } as never);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 1, "opens independently");
+
+  mounted.update({ ...props, node: parentNode, ctx: makeCtx(true, false) } as never);
+  assert.equal(findAll(mounted.tree(), (el) => el.type === "RunningRow").length, 0, "hides when parent collapses");
+});
+
+test("RowCapsule expands folded running items before collapsing an open parent", () => {
+  const toggledNodes: string[] = [];
+  const toggledRunning: string[] = [];
+  const { RowCapsule } = loadClient<typeof import("../client/tree/row.tsx")>("client/tree/row.tsx", [], {
+    modules: {
+      "../../shared/sidebar-perf": { runningSubtasks: () => 0 },
+      "../keyed-store": { useKeyed: () => ({ totalCount: 1, runningCount: 0, needsCount: 0, failedCount: 0, attentionCount: 0 }) },
+      "@getpaseo/plugin/client": { useTranslation: () => ({ t: (k: string) => k }) },
+      "@getpaseo/plugin/client/ui": { Icon: "Icon" },
+    },
+  });
+  const ctx = {
+    toggleNode: (key: string) => { toggledNodes.push(key); },
+    descendantSummary: new Map(),
+  } as never;
+  const node = { kind: "agent" as const, key: "p", ownsWorkspace: true, children: [{ kind: "agent" as const, key: "c", ownsWorkspace: false, children: [] }] };
+  const closedBadge = { count: 1, active: 1, failedCount: 0, open: false, toggle: () => { toggledRunning.push("run"); } };
+  const openBadge = { ...closedBadge, open: true };
+
+  const openParentFoldedRunning = RowCapsule({ node, open: true, running: closedBadge, ctx });
+  assert.equal(openParentFoldedRunning.props.shown, false);
+  openParentFoldedRunning.props.onToggle();
+  assert.deepEqual(toggledRunning, ["run"]);
+  assert.deepEqual(toggledNodes, []);
+
+  const openParentOpenRunning = RowCapsule({ node, open: true, running: openBadge, ctx });
+  assert.equal(openParentOpenRunning.props.shown, true);
+  openParentOpenRunning.props.onToggle();
+  assert.deepEqual(toggledNodes, ["p"]);
+
+  const closedParentFoldedRunning = RowCapsule({ node, open: false, running: closedBadge, ctx });
+  assert.equal(closedParentFoldedRunning.props.shown, false);
+  closedParentFoldedRunning.props.onToggle();
+  assert.deepEqual(toggledNodes, ["p", "p"]);
 });
 
 test("agent.provider-subagents.list lists running and failed sub-agents on ownHost only", async () => {

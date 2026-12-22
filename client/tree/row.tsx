@@ -328,7 +328,8 @@ export function Row({
  * sessions and the agent's own running work (provider sub-agents, shells, monitors, heartbeats)
  * as one set: "● 2 / 27" is how many need attention (waiting, failed, unread finished, or busy)
  * out of how many. Waiting heartbeats count as idle. Status colors appear in the indicators.
- * A row with nested sessions folds them with its running work; a row without folds the work alone.
+ * When nested sessions are open while running work is still folded, pressing reveals the running
+ * work before collapsing the parent.
  */
 export function RowCapsule({
   node,
@@ -344,8 +345,13 @@ export function RowCapsule({
   const summary = useKeyed(ctx.descendantSummary, node.key);
   const nested = summary?.totalCount ?? 0;
   const total = nested + (running?.count ?? 0);
-  const shown = nested > 0 ? open : (running?.open ?? false);
-  const toggle = nested > 0 ? () => ctx.toggleNode(node.key, true) : running?.toggle;
+  const shown = nested > 0 ? open && (running === null || running.open) : (running?.open ?? false);
+  const toggle =
+    nested > 0
+      ? open && running !== null && !running.open
+        ? running.toggle
+        : () => ctx.toggleNode(node.key, true)
+      : running?.toggle;
   return (
     <FoldCapsule
       total={total}

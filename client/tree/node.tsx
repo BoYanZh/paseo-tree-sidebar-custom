@@ -51,8 +51,8 @@ export const Node = memo(function Node({
   const runningRef = node.kind === "agent" ? ctx.agentRefs.get(node.key) : node.agentKey ? ctx.agentRefs.get(node.agentKey) : undefined;
   const running = useRunning(runningRef ?? null, ctx);
   const [showAllRunning, setShowAllRunning] = useState(false);
-  // A row with nested sessions folds its running work with them. A row without folds it on its
-  // own: folded for waiting work and (when `defaultCollapseSubagents` is on) provider sub-agents.
+  // Running work keeps its own fold state: folded for waiting work and (when
+  // `defaultCollapseSubagents` is on) all running items, even when nested sessions are open.
   const runningKeys = runningFoldKeys(node.key);
   const runningDefault = runningOpenByDefault(running, ctx.settings.defaultCollapseSubagents);
   const runningOpen = runningDefault ? !ctx.isGroupOpen(runningKeys.closed) : ctx.isGroupOpen(runningKeys.opened);
@@ -62,7 +62,7 @@ export const Node = memo(function Node({
   );
   const holdsFocusedSubagent = runningRef !== undefined && runningRef.key === ctx.focusedSubagentParentKey;
   const keepFocusedSubagentOpen = holdsFocusedSubagent && ctx.settings.keepActiveVisibleWhenCollapsed;
-  const runningShown = running.length > 0 && ((hasChildren ? open : runningOpen) || keepFocusedSubagentOpen);
+  const runningShown = running.length > 0 && ((hasChildren ? open && runningOpen : runningOpen) || keepFocusedSubagentOpen);
   const capped = showAllRunning
     ? { visible: running, hidden: 0 }
     : capEntries(running, ctx.settings.maxRunningRows, holdsFocusedSubagent ? ctx.focusedSubagentEntryKey : null);
@@ -75,10 +75,10 @@ export const Node = memo(function Node({
             active: running.filter((e) => !isWaitingEntry(e) && !(e.type === "subagent" && e.subagent.status === "failed")).length,
             failedCount: running.filter((e) => e.type === "subagent" && e.subagent.status === "failed").length,
             open: runningShown,
-            toggle: hasChildren ? () => ctx.toggleNode(node.key, true) : toggleRunning,
+            toggle: toggleRunning,
           }
         : null,
-    [running, runningShown, hasChildren, toggleRunning, ctx, node.key],
+    [running, runningShown, toggleRunning],
   );
   // The row and everything under it move as one.
   return (

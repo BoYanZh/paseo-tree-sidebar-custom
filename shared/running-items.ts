@@ -309,12 +309,13 @@ export function isWaitingEntry(entry: RunningEntry): boolean {
 }
 
 /**
- * Running work starts open when something in it is working (excluding provider sub-agents when
- * `collapseSubagents` is true), and folded when it only waits or holds folded sub-agents.
+ * Running work starts folded when `collapseSubagents` is true (including active shells and
+ * monitors), or when it only waits (a heartbeat or schedule between runs).
  */
 export function runningOpenByDefault(
   entries: readonly RunningEntry[],
   collapseSubagents = false,
 ): boolean {
-  return entries.some((entry) => !isWaitingEntry(entry) && !(collapseSubagents && entry.type === "subagent"));
+  if (collapseSubagents) return false;
+  return entries.some((entry) => !isWaitingEntry(entry));
 }
