@@ -948,7 +948,7 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       });
     }
 
-    await t.test("bookmarks remove in place without hiding level pins or duplicating hover actions", () => {
+    await t.test("bookmarked rows omit the sidebar bookmark mark and only show shortcut hover button when enabled", () => {
       const rowParts = loadClient("client/tree/row.tsx", [], { modules: {
         "../../shared/sidebar-settings": { HOVER_ACTIONS }, "../look": look,
         "@getpaseo/plugin/client/ui": { Icon: "Icon" },
@@ -967,25 +967,22 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
           const hovered = row.props.children(true);
           const restingPins = findAll(row.props.children(false), el => el.type === "PinMark")[0]!;
           const pins = findAll(hovered, el => el.type === "PinMark")[0]!;
-          assert.equal(pins.props.shortcut, restingPins.props.shortcut);
           assert.equal(pins.props.level, restingPins.props.level);
           const renderedPins = rowParts.PinMark(pins.props);
           assert.equal(findAll(renderedPins, el => el.type === "Icon" && el.props.name === "Pin").length, level ? 1 : 0);
-          const inPlace = findAll(renderedPins, el => typeName(el) === "HoverButton");
+          assert.equal(findAll(renderedPins, el => el.type === "Icon" && el.props.name === "Bookmark").length, 0);
+          assert.equal(findAll(renderedPins, el => typeName(el) === "HoverButton").length, 0);
           const actions = findAll(hovered, el => el.type === "HoverActions")[0]!;
           const shortcutButtons = findAll(rowParts.HoverActions(actions.props), el => typeName(el) === "HoverButton" && el.props.icon === "Bookmark");
-          assert.equal(inPlace.length, shortcut ? 1 : 0);
-          assert.equal(shortcutButtons.length, !shortcut && hoverActions.includes("shortcut") ? 1 : 0);
-          if (shortcut) {
-            const button = rowParts.HoverButton(inPlace[0]!.props);
-            assert.equal(button.props.style.width, 11, "removal keeps the original bookmark slot");
-            assert.equal(inPlace[0]!.props.iconSize, 11);
-            assert.equal(inPlace[0]!.props.hoverIcon, "BookmarkMinus");
+          assert.equal(shortcutButtons.length, hoverActions.includes("shortcut") ? 1 : 0);
+          if (shortcut && hoverActions.includes("shortcut")) {
+            assert.equal(shortcutButtons[0]!.props.hoverIcon, "BookmarkMinus");
+            const button = rowParts.HoverButton(shortcutButtons[0]!.props);
             const before = removed.length;
             let stopped = false;
             button.props.onPress({ stopPropagation() { stopped = true; } });
             assert.equal(stopped, true);
-            assert.equal(removed.length, before + 1, "the original shortcut-removal action remains usable");
+            assert.equal(removed.length, before + 1, "the shortcut-removal hover action remains usable when enabled");
           }
         }
       }

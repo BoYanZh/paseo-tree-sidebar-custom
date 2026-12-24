@@ -238,7 +238,7 @@ function PreviewRowView({
   const trailing = row.provider ? (
     <WorkspaceTrailing settings={settings} p={p} diff={row.diff ?? null} activityAt={row.sample ? new Date(Date.now() - 5 * 60_000).toISOString() : null} />
   ) : null;
-  const pins = (row.shortcut || row.levelPin) && <PinMark shortcut={!!row.shortcut} level={!!row.levelPin} ctx={{ p, g }} />;
+  const pins = row.levelPin && <PinMark level={!!row.levelPin} ctx={{ p, g }} />;
   const archiveVisible = row.hovered && settings.hoverActions.includes("archive");
   const snug = row.provider !== undefined;
   const status = row.status && (!archiveVisible || row.status === "running" || row.status === "needs_input")
@@ -284,7 +284,7 @@ function PreviewRowView({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             {row.capsule ? <PreviewCapsule capsule={row.capsule} p={p} /> : null}
             {row.hovered ? <HoverButtons settings={settings} g={g} p={p}
-              archiveWidth={row.status ? statusSlotWidth(row.status, snug) : undefined} shortcutInPlace={!!row.shortcut} /> : null}
+              archiveWidth={row.status ? statusSlotWidth(row.status, snug) : undefined} /> : null}
             {status}
           </View>
           {row.provider && row.sample && layout !== "quiet" && showHostInRow(settings.rowDisplay, settings.grouping)
@@ -307,10 +307,10 @@ function WorktreeBadge({ mode, p }: { mode: SidebarSettings["worktreeBadgeMode"]
   );
 }
 
-function HoverButtons({ settings, g, p, archiveWidth, shortcutInPlace = false }: {
-  settings: SidebarSettings; g: SidebarGeometry; p: Palette; archiveWidth?: number; shortcutInPlace?: boolean;
+function HoverButtons({ settings, g, p, archiveWidth }: {
+  settings: SidebarSettings; g: SidebarGeometry; p: Palette; archiveWidth?: number;
 }) {
-  const ids = HOVER_ACTIONS.filter((id) => settings.hoverActions.includes(id) && !(id === "shortcut" && shortcutInPlace));
+  const ids = HOVER_ACTIONS.filter((id) => settings.hoverActions.includes(id));
   return (
     <>
       {ids.map((id) => (

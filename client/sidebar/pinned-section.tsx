@@ -394,9 +394,9 @@ const PinnedRow = memo(function PinnedRow({
               </Text>
             </View>
             {layout === "single" ? facts : null}
-            {hovered && !view.layout.compact ? (
+            {hovered && !view.layout.compact && settings.hoverActions.includes("shortcut") ? (
               <HoverButton icon="BookmarkMinus" label={te("unpin")} onPress={unpin} ctx={{ p, g }} />
-            ) : <Icon name="Bookmark" size={11} color={p.muted} />}
+            ) : null}
             <StatusMark bucket={bucket} p={p} />
             <RowHostBadges settings={settings} p={p} hostId={reference.hostId}
               outsideHostFilter={outsideHostFilter} detailHostId={reference.hostId} />

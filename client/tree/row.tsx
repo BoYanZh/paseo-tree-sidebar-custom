@@ -466,21 +466,19 @@ export const HOVER_ICON: Record<HoverAction, string> = {
 /**
  * The row's hover buttons: the actions of its own menu that the settings turn on, so a button does
  * exactly what the menu item does and is left out where the menu leaves it out or disables it.
- * Existing bookmarks still offer removal even when hover actions are off.
  */
-export function HoverActions({ items, ctx, archiveWidth, shortcutInPlace = false }: {
-  items: readonly ContextMenuItem[]; ctx: Ctx; archiveWidth?: number; shortcutInPlace?: boolean;
+export function HoverActions({ items, ctx, archiveWidth }: {
+  items: readonly ContextMenuItem[]; ctx: Ctx; archiveWidth?: number;
 }) {
   const enabled = new Set<string>(ctx.settings.hoverActions);
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
     <>
       {HOVER_ACTIONS.map((id) => {
-        if (id === "shortcut" && shortcutInPlace) return null;
         const item = byId.get(id);
         if (!item || item.disabled || !item.icon) return null;
+        if (!enabled.has(id)) return null;
         const bookmarked = id === "shortcut" && item.icon === "BookmarkMinus";
-        if (!enabled.has(id) && !bookmarked) return null;
         return (
           <HoverButton
             key={id}
@@ -566,18 +564,14 @@ export function HoverButton({
   );
 }
 
-/** The pin orders siblings; the bookmark denotes a separate shortcut. Color isn't the only cue. */
-export function PinMark({ shortcut, level, ctx, shortcutAction }: {
-  shortcut: boolean; level: boolean; ctx: Pick<Ctx, "p" | "g">; shortcutAction?: ContextMenuItem;
+/** The pin orders siblings within their level. */
+export function PinMark({ level, ctx }: {
+  level: boolean; ctx: Pick<Ctx, "p" | "g">;
 }) {
-  if (!shortcut && !level) return null;
+  if (!level) return null;
   return (
     <View style={{ height: ctx.g.titleLine, flexDirection: "row", alignItems: "center", gap: 2 }}>
-      {level ? <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.accent} /></View> : null}
-      {shortcut ? shortcutAction && !shortcutAction.disabled ? (
-        <HoverButton icon="Bookmark" hoverIcon="BookmarkMinus" width={11} iconSize={11}
-          label={shortcutAction.label} onPress={shortcutAction.onPress} ctx={ctx} />
-      ) : <Icon name="Bookmark" size={11} color={ctx.p.muted} /> : null}
+      <View style={{ transform: [{ translateY: 1 }] }}><Icon name="Pin" size={11} color={ctx.p.accent} /></View>
     </View>
   );
 }

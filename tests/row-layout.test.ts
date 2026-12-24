@@ -352,11 +352,18 @@ test("a nested chat shortcut opens that chat; removing it leaves the workspace's
     onOpenContextMenu: (_label: string, _x: number, _y: number, items: typeof menu) => { menu = items; },
   });
   const row = runtime.mount(PinnedRow, shortcut.props);
+  assert.equal(named(row.tree(), "Icon").some((el) => el.props.name === "Bookmark"), false);
   const link = named(row.tree(), "Pressable")[0];
   link.props.onPress();
   assert.deepEqual(opened, [child]);
   link.props.onPointerEnter();
-  const button = named(row.tree(), "HoverButton")[0];
+  assert.equal(named(row.tree(), "HoverButton").length, 0);
+  const withHoverShortcut = runtime.mount(PinnedRow, {
+    ...shortcut.props,
+    settings: { ...DEFAULT_SIDEBAR_SETTINGS, hoverActions: ["shortcut"] },
+  });
+  named(withHoverShortcut.tree(), "Pressable")[0].props.onPointerEnter();
+  const button = named(withHoverShortcut.tree(), "HoverButton")[0];
   assert.equal(button.props.icon, "BookmarkMinus");
   button.props.onPress();
   assert.deepEqual(removed.splice(0), [child.key]);

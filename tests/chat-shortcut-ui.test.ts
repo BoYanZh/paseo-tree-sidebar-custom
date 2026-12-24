@@ -26,10 +26,10 @@ test("chat hover never offers level pin or manual rename, even with legacy prefe
     pins[0].onPress(); // Pin/unpin remains available in the menu.
     buttons[0].props.onPress();
     assert.deepEqual(pressed, ["chat", "bookmark"]);
-    const activeMarks = [...(level ? ["Pin"] : []), ...(shortcut ? ["Bookmark"] : [])];
-    assert.deepEqual(named(row.PinMark({ shortcut, level, ctx }), "Icon").map(({ props }) => props.name), activeMarks);
+    const activeMarks = level ? ["Pin"] : [];
+    assert.deepEqual(named(row.PinMark({ level, ctx }), "Icon").map(({ props }) => props.name), activeMarks);
     const disabledHover = row.HoverActions({ items, ctx: { ...ctx, settings: { hoverActions: [] } } });
-    assert.deepEqual(named(disabledHover, "HoverButton").map(({ props }) => props.icon), shortcut ? ["Bookmark"] : []);
+    assert.deepEqual(named(disabledHover, "HoverButton").map(({ props }) => props.icon), []);
   }
 });
 
