@@ -92,6 +92,11 @@ export function computeActivePath(
     for (const root of project.roots) {
       if (walk(root)) hit = true;
     }
+    // The selected workspace can arrive before its agent is in the tree.
+    if (!hit && activeWorkspaceKey && project.idle?.some(node => node.key === activeWorkspaceKey)) {
+      activeNodeKey = activeWorkspaceKey;
+      hit = true;
+    }
     if (hit) ancestorProjects.add(project.projectKey);
   }
   return { activeNodeKey, ancestorProjects, ancestorNodes };
@@ -127,7 +132,11 @@ export function projectSessionRows(
   },
 ): { roots: readonly TreeNode[]; inactive: readonly TreeNode[] } {
   const { open, chat, activePath, keepActiveVisible, isOlderRoot, isLevelPinned } = options;
-  const shown = visibleRootsForProject(project, open, activePath, keepActiveVisible);
+  const selected = !chat && project.idle?.find(node => node.key === activePath.activeNodeKey);
+  const shown = visibleRootsForProject(
+    selected ? { ...project, roots: [selected, ...project.roots] } : project,
+    open, activePath, keepActiveVisible,
+  );
   if (!open) return { roots: shown, inactive: [] };
   const roots: TreeNode[] = [];
   const inactive: TreeNode[] = [];
@@ -135,7 +144,9 @@ export function projectSessionRows(
     const older = isOlderRoot(node.key) && node.key !== activePath.activeNodeKey && !activePath.ancestorNodes.has(node.key) && !isLevelPinned(node.key);
     (older ? inactive : roots).push(node);
   }
-  if (!chat && project.idle) inactive.push(...project.idle);
+  if (!chat && project.idle) {
+    for (const node of project.idle) if (node !== selected) inactive.push(node);
+  }
   return { roots, inactive };
 }
 

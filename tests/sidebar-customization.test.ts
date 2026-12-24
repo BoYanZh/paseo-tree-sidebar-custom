@@ -199,6 +199,12 @@ test("Project grouping keeps the active branch and puts older/empty roots in Ina
   assert.equal(open.roots[0].children, project.roots[0].children);
   assert.deepEqual(projectSessionRows(project, { ...options, open: false }), { roots: [project.roots[0]], inactive: [] });
   assert.deepEqual(projectSessionRows(project, { ...options, chat: true }).inactive, [project.roots[1]]);
+  for (const agent of [null, "ag:pending"]) {
+    const pending = { ...options, activePath: computeActivePath([project], idle.key, agent) };
+    assert.deepEqual(projectSessionRows(project, pending), { roots: [idle], inactive: project.roots });
+    assert.deepEqual(projectSessionRows(project, { ...pending, open: false }), { roots: [idle], inactive: [] });
+    assert.deepEqual(projectSessionRows(project, { ...pending, chat: true }).roots, []);
+  }
 });
 
 test("last_prompt vs last_activity vs manual sorting", () => {
