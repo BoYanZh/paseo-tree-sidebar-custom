@@ -29,18 +29,43 @@ type ArchiveOptions = {
   lastChat?: { key: string; byWorkspace: Pick<KeyedStore<string | null>, "get"> };
 };
 
-/** Archive leaf chats and clean non-worktree last-chat workspaces directly; confirm everything else. */
+export type ArchiveConfirmationReason =
+  | "worktreeChanges"
+  | "worktree"
+  | "descendants"
+  | "explicitWorkspace";
+
+/** Exact reasons why an archive requires confirmation instead of running immediately. */
+export function archiveConfirmationReasons(
+  target: ArchiveTarget,
+  descendants: number,
+  isLastChat: boolean,
+): ArchiveConfirmationReason[] {
+  const reasons: ArchiveConfirmationReason[] = [];
+  if (target.kind === "workspace") {
+    if (target.worktree) {
+      reasons.push(target.hasChanges ? "worktreeChanges" : "worktree");
+    }
+    if (!isLastChat) {
+      reasons.push("explicitWorkspace");
+    }
+  }
+  if (descendants > 0) {
+    reasons.push("descendants");
+  }
+  return reasons;
+}
+
+/** Archive leaf chats and non-worktree last-chat workspaces directly; confirm everything else. */
 export function shouldArchiveImmediately(
   target: ArchiveTarget,
   descendants: number,
   isLastChat: boolean,
 ): boolean {
-  if (descendants > 0) return false;
-  if (target.kind === "agent") return true;
-  return isLastChat && !target.worktree && !target.hasChanges;
+  return archiveConfirmationReasons(target, descendants, isLastChat).length === 0;
 }
 
-/** Archive a leaf chat or clean non-worktree last-chat workspace directly; require confirmation otherwise. */
+/** Archive a leaf chat or non-worktree last-chat workspace directly; require confirmation otherwise. */
 export function useArchive(target: ArchiveTarget | null, { enabled, descendants, lastChat }: ArchiveOptions): ArchiveState {
   const paseo = usePaseo();
   const toast = useToast();
@@ -120,23 +145,56 @@ export function useArchive(target: ArchiveTarget | null, { enabled, descendants,
   };
 }
 
-export function WorkspaceArchiveModal({ state, title, target, p, enabled }: {
+type ArchiveReasonKey =
+  | "archiveReasonWorktreeChanges"
+  | "archiveReasonWorktree"
+  | "archiveReasonDescendants"
+  | "archiveReasonExplicitWorkspace";
+
+function formatArchiveReasons(
+  reasons: readonly ArchiveConfirmationReason[],
+  descendants: number,
+  t: (key: ArchiveReasonKey, params?: Record<string, string | number>) => string,
+): string[] {
+  return reasons.map((reason) => {
+    switch (reason) {
+      case "worktreeChanges":
+        return t("archiveReasonWorktreeChanges");
+      case "worktree":
+        return t("archiveReasonWorktree");
+      case "descendants":
+        return t("archiveReasonDescendants", { n: descendants });
+      case "explicitWorkspace":
+        return t("archiveReasonExplicitWorkspace");
+    }
+  });
+}
+
+export function WorkspaceArchiveModal({ state, title, target, descendants = 0, explicit = true, p, enabled }: {
   state: ArchiveState;
   title: string;
   target: Extract<ArchiveTarget, { kind: "workspace" }>;
+  descendants?: number;
+  explicit?: boolean;
   p: Palette;
   enabled: boolean;
 }) {
   const { t } = useTranslation(sidebarText);
   if (!state.confirming) return null;
-  const contents = t("archiveWorkspaceContents");
-  const warning = target.worktree
-    ? `• ${contents}\n• ${t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree")}`
-    : contents;
+  const reasons = formatArchiveReasons(archiveConfirmationReasons(target, descendants, !explicit), descendants, t);
+  const parts: string[] = [t("archiveWorkspaceContents")];
+  if (target.worktree) {
+    parts.push(t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"));
+  }
+  if (descendants > 0) {
+    parts.push(t("archiveDescendants"));
+  }
+  const warning = parts.length > 1 ? parts.map((part) => `• ${part}`).join("\n") : parts[0];
   return <ArchiveModal
     state={state}
     title={title}
     warning={warning}
+    reasons={reasons}
     danger={target.worktree}
     p={p}
     confirmHidden={!enabled}
@@ -176,6 +234,8 @@ type ArchiveModalProps = {
   title: string;
   danger: boolean;
   p: Palette;
+  /** Explicit reasons why confirmation was required, shown in the dialog. */
+  reasons?: readonly string[];
   /** Why the last attempt failed, under the warning. The dialog stays open to show it. */
   error?: string | null;
   /** Nothing to confirm (the action cannot run from here): only the cancel button is shown. */
@@ -197,6 +257,7 @@ function ArchiveModalInner({
   title,
   danger,
   p,
+  reasons: explicitReasons,
   labels,
   error,
   confirmHidden,
@@ -205,10 +266,14 @@ function ArchiveModalInner({
   const { t } = useTranslation(sidebarText);
   const l = labels ?? { heading: t("archiveTitle"), icon: "Archive", confirm: t("archiveChat"), pending: t("archiving"), cancel: t("cancel") };
   let warning: string;
+  let reasons: readonly string[] = explicitReasons ?? [];
   if ("warning" in content) {
     warning = content.warning;
   } else {
     const { target, descendants } = content;
+    if (explicitReasons === undefined) {
+      reasons = formatArchiveReasons(archiveConfirmationReasons(target, descendants, true), descendants, t);
+    }
     const parts: string[] = [];
     if (target.kind === "workspace" && target.worktree) {
       parts.push(t(target.hasChanges ? "archiveWorktreeChanges" : "archiveWorktree"));
@@ -230,6 +295,27 @@ function ArchiveModalInner({
         <Text numberOfLines={2} style={{ color: p.foreground, fontSize: 14, fontWeight: "600" }}>
           {title}
         </Text>
+        {reasons.length > 0 ? (
+          <View
+            style={{
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: p.guide,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              gap: 4,
+            }}
+          >
+            <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600" }}>
+              {t("archiveReasonHeading")}
+            </Text>
+            {reasons.map((reason, idx) => (
+              <Text key={idx} style={{ color: danger ? p.danger : p.foreground, fontSize: 12, lineHeight: 18 }}>
+                • {reason}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <Text style={{ color: danger ? p.danger : p.muted, fontSize: 13, lineHeight: 19 }}>
           {warning}
         </Text>

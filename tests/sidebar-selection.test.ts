@@ -5,6 +5,7 @@ import type { ActivePath } from "../shared/sidebar-logic.ts";
 import {
   EMPTY_SELECTION,
   applyRowSelectionClick,
+  batchArchiveConfirmationReasons,
   flattenVisibleRowKeys,
   formatBatchReferences,
   partitionArchiveCandidates,
@@ -174,32 +175,44 @@ describe("visible flattening and batch helpers", () => {
     assert.equal(shouldBatchArchiveImmediately(result), false);
   });
 
-  test("shouldBatchArchiveImmediately allows only clean, non-worktree, childless items with nothing skipped", () => {
+  test("shouldBatchArchiveImmediately allows non-worktree, childless items with nothing skipped (even with local changes)", () => {
     const clean = partitionArchiveCandidates([
       { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 0 },
       { id: "2", canArchive: true, worktree: false, hasChanges: false },
     ]);
     assert.equal(shouldBatchArchiveImmediately(clean), true);
+    assert.deepEqual(batchArchiveConfirmationReasons(clean), []);
+
+    const withLocalChanges = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: false, hasChanges: true, descendants: 0 },
+    ]);
+    assert.equal(withLocalChanges.withChangesCount, 0);
+    assert.equal(shouldBatchArchiveImmediately(withLocalChanges), true);
+    assert.deepEqual(batchArchiveConfirmationReasons(withLocalChanges), []);
 
     const withWorktree = partitionArchiveCandidates([
       { id: "1", canArchive: true, worktree: true, hasChanges: false, descendants: 0 },
     ]);
     assert.equal(shouldBatchArchiveImmediately(withWorktree), false);
+    assert.deepEqual(batchArchiveConfirmationReasons(withWorktree), ["worktree"]);
 
-    const withChanges = partitionArchiveCandidates([
-      { id: "1", canArchive: true, worktree: false, hasChanges: true, descendants: 0 },
+    const withDirtyWorktree = partitionArchiveCandidates([
+      { id: "1", canArchive: true, worktree: true, hasChanges: true, descendants: 0 },
     ]);
-    assert.equal(shouldBatchArchiveImmediately(withChanges), false);
+    assert.equal(shouldBatchArchiveImmediately(withDirtyWorktree), false);
+    assert.deepEqual(batchArchiveConfirmationReasons(withDirtyWorktree), ["worktreeChanges"]);
 
     const withDescendants = partitionArchiveCandidates([
       { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 1 },
     ]);
     assert.equal(shouldBatchArchiveImmediately(withDescendants), false);
+    assert.deepEqual(batchArchiveConfirmationReasons(withDescendants), ["descendants"]);
 
     const withSkipped = partitionArchiveCandidates([
       { id: "1", canArchive: true, worktree: false, hasChanges: false, descendants: 0 },
       { id: "2", canArchive: false, worktree: false, hasChanges: false, descendants: 0 },
     ]);
     assert.equal(shouldBatchArchiveImmediately(withSkipped), false);
+    assert.deepEqual(batchArchiveConfirmationReasons(withSkipped), ["runningSkipped"]);
   });
 });

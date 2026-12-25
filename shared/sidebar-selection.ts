@@ -217,20 +217,37 @@ export function partitionArchiveCandidates<
       continue;
     }
     archivable.push(item);
-    if (item.worktree) worktreeCount += 1;
-    if (item.hasChanges) withChangesCount += 1;
+    if (item.worktree) {
+      worktreeCount += 1;
+      if (item.hasChanges) withChangesCount += 1;
+    }
     if ((item.descendants ?? 0) > 0) withDescendantsCount += 1;
   }
   return { archivable, runningSkipped, worktreeCount, withChangesCount, withDescendantsCount };
 }
 
-/** True when a batch archive only targets clean, non-worktree, childless items with nothing skipped. */
+export type BatchArchiveConfirmationReason =
+  | "runningSkipped"
+  | "worktreeChanges"
+  | "worktree"
+  | "descendants";
+
+/** Exact reasons why a batch archive requires confirmation instead of running immediately. */
+export function batchArchiveConfirmationReasons<T>(
+  partition: ArchivePartition<T>,
+): BatchArchiveConfirmationReason[] {
+  const reasons: BatchArchiveConfirmationReason[] = [];
+  if (partition.runningSkipped.length > 0) reasons.push("runningSkipped");
+  if (partition.withChangesCount > 0) reasons.push("worktreeChanges");
+  else if (partition.worktreeCount > 0) reasons.push("worktree");
+  if (partition.withDescendantsCount > 0) reasons.push("descendants");
+  return reasons;
+}
+
+/** True when a batch archive only targets non-worktree, childless items with nothing skipped. */
 export function shouldBatchArchiveImmediately<T>(partition: ArchivePartition<T>): boolean {
   return (
     partition.archivable.length > 0 &&
-    partition.runningSkipped.length === 0 &&
-    partition.worktreeCount === 0 &&
-    partition.withChangesCount === 0 &&
-    partition.withDescendantsCount === 0
+    batchArchiveConfirmationReasons(partition).length === 0
   );
 }

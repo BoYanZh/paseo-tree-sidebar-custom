@@ -275,7 +275,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const shownWorkspaceTarget = workspaceFromPrimary ? workspaceTarget : explicitWorkspaceTarget;
   const showPrimaryArchive = workspaceFromPrimary && !archiveWorkspace.confirming;
   const workspaceArchiveModal = shownWorkspaceTarget ? (
-    <WorkspaceArchiveModal state={showPrimaryArchive ? archive : archiveWorkspace} title={ws.label} target={shownWorkspaceTarget} p={p} enabled={showPrimaryArchive ? canArchive : canArchiveWorkspace} />
+    <WorkspaceArchiveModal
+      state={showPrimaryArchive ? archive : archiveWorkspace}
+      title={ws.label}
+      target={shownWorkspaceTarget}
+      descendants={showPrimaryArchive ? totalChildren : 0}
+      explicit={!showPrimaryArchive || lastChatKey === undefined}
+      p={p}
+      enabled={showPrimaryArchive ? canArchive : canArchiveWorkspace}
+    />
   ) : null;
   const canRetitle = ctx.retitleAvailable(reference.hostId);
   const triggerAiRetitle = () => runAiRetitle(paseo, reference, rootAgent?.id, toast, te);
@@ -744,8 +752,17 @@ export const AgentRow = memo(function AgentRow({
   const modal = target?.kind === "agent" ? (
     <ArchiveModal state={archive} title={agent.label} target={target} descendants={totalChildren} danger={false} p={p} confirmHidden={!canArchive} error={!canArchive && !archive.pending ? t("archiveBecameBlocked") : undefined} />
   ) : null;
+  const showPrimaryWorkspaceArchive = lastChat && !archiveWorkspace.confirming;
   const workspaceArchiveModal = workspaceTarget ? (
-    <WorkspaceArchiveModal state={lastChat && !archiveWorkspace.confirming ? archive : archiveWorkspace} title={agentWorkspaceFacts?.label ?? agent.label} target={workspaceTarget} p={p} enabled={canArchiveWorkspace} />
+    <WorkspaceArchiveModal
+      state={showPrimaryWorkspaceArchive ? archive : archiveWorkspace}
+      title={agentWorkspaceFacts?.label ?? agent.label}
+      target={workspaceTarget}
+      descendants={showPrimaryWorkspaceArchive ? totalChildren : 0}
+      explicit={!showPrimaryWorkspaceArchive}
+      p={p}
+      enabled={canArchiveWorkspace}
+    />
   ) : null;
 
   const buildMenuItems = (): ContextMenuItem[] => {

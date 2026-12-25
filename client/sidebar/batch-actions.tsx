@@ -13,6 +13,7 @@ import { sidebarText } from "../sidebar-strings";
 import { requestAndConfirmAiRetitle, type WorkspaceMetadataHandle } from "../../shared/retitle-signal";
 import { useRetitleAvailable } from "../retitle";
 import {
+  batchArchiveConfirmationReasons,
   formatBatchReferences,
   partitionArchiveCandidates,
   resolveBatchPinTarget,
@@ -579,6 +580,23 @@ export function BatchArchiveModal({
   }, [open, initialState]);
 
   const partition = useMemo(() => partitionArchiveCandidates(snapshotItems), [snapshotItems]);
+  const confirmationReasons = useMemo(() => {
+    return batchArchiveConfirmationReasons(partition).map((reason) => {
+      switch (reason) {
+        case "runningSkipped":
+          return te("batchArchiveReasonRunning", { n: partition.runningSkipped.length });
+        case "worktreeChanges":
+          return te("batchArchiveReasonWorktreeChanges", {
+            worktrees: partition.worktreeCount,
+            changes: partition.withChangesCount,
+          });
+        case "worktree":
+          return te("batchArchiveReasonWorktree", { worktrees: partition.worktreeCount });
+        case "descendants":
+          return te("batchArchiveReasonDescendants", { n: partition.withDescendantsCount });
+      }
+    });
+  }, [partition, te]);
 
   const execute = useCallback(
     async (targets: readonly SelectedRowDescriptor[]) => {
@@ -632,6 +650,34 @@ export function BatchArchiveModal({
                 skipped: partition.runningSkipped.length,
               })}
             </Text>
+            {confirmationReasons.length > 0 ? (
+              <View
+                style={{
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: p.guide,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  gap: 4,
+                }}
+              >
+                <Text style={{ color: p.muted, fontSize: 11, fontWeight: "600" }}>
+                  {ts("archiveReasonHeading")}
+                </Text>
+                {confirmationReasons.map((reason, idx) => (
+                  <Text
+                    key={idx}
+                    style={{
+                      color: partition.worktreeCount > 0 ? p.danger : p.foreground,
+                      fontSize: 12,
+                      lineHeight: 18,
+                    }}
+                  >
+                    • {reason}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
             {partition.worktreeCount > 0 || partition.withChangesCount > 0 ? (
               <Text style={{ color: p.danger, fontSize: 12, lineHeight: 18 }}>
                 {te("batchArchiveDanger", {

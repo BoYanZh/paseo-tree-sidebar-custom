@@ -80,7 +80,7 @@ test("a parent chat requires a live confirmation and cannot start after cancella
   assert.equal(h.view().confirming, false);
 });
 
-test("a clean non-worktree last chat archives its workspace immediately without confirmation", async () => {
+test("a non-worktree last chat archives its workspace immediately even with uncommitted local changes", async () => {
   const members = new Map<string, string | null>([[workspace.ref.key, chat.ref.key]]);
   const h = mountArchive(workspace, { lastChat: { key: chat.ref.key, byWorkspace: members } });
   h.view().begin();
@@ -88,9 +88,16 @@ test("a clean non-worktree last chat archives its workspace immediately without 
   await setImmediate();
   assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
   assert.deepEqual(h.notifications, [["ok", "archiveDone"]]);
+
+  const dirty = mountArchive({ ...workspace, hasChanges: true }, { lastChat: { key: chat.ref.key, byWorkspace: members } });
+  dirty.view().begin();
+  assert.equal(dirty.view().confirming, false);
+  await setImmediate();
+  assert.deepEqual(dirty.calls, [["workspace", workspace.ref.key]]);
+  assert.deepEqual(dirty.notifications, [["ok", "archiveDone"]]);
 });
 
-test("a clean non-worktree last chat with children, uncommitted changes, or an explicit workspace archive still confirms", async () => {
+test("a non-worktree last chat with children, an explicit workspace archive, or any worktree still confirms with explicit reasons", async () => {
   const members = new Map<string, string | null>([[workspace.ref.key, chat.ref.key]]);
   const lastChat = { key: chat.ref.key, byWorkspace: members };
 
@@ -99,15 +106,24 @@ test("a clean non-worktree last chat with children, uncommitted changes, or an e
   assert.equal(withChildren.view().confirming, true);
   assert.deepEqual(withChildren.calls, []);
 
-  const dirty = mountArchive({ ...workspace, hasChanges: true }, { lastChat });
-  dirty.view().begin();
-  assert.equal(dirty.view().confirming, true);
-  assert.deepEqual(dirty.calls, []);
-
   const explicit = mountArchive(workspace);
   explicit.view().begin();
   assert.equal(explicit.view().confirming, true);
   assert.deepEqual(explicit.calls, []);
+
+  const { archiveConfirmationReasons, shouldArchiveImmediately } = loadClient<typeof import("../client/archive")>("client/archive.tsx", [], {
+    modules: {
+      "@getpaseo/plugin/client": { usePaseo: () => ({}), useTranslation: () => ({ t: (k: string) => k }) },
+      "@getpaseo/plugin/client/ui": { Icon: () => null, Modal: () => null, useToast: () => ({ show() {}, error() {} }) },
+    },
+  });
+  assert.deepEqual([...archiveConfirmationReasons({ ...workspace, hasChanges: true }, 0, true)], []);
+  assert.equal(shouldArchiveImmediately({ ...workspace, hasChanges: true }, 0, true), true);
+  assert.deepEqual([...archiveConfirmationReasons(workspace, 2, true)], ["descendants"]);
+  assert.deepEqual([...archiveConfirmationReasons(workspace, 0, false)], ["explicitWorkspace"]);
+  assert.deepEqual([...archiveConfirmationReasons({ ...workspace, worktree: true, hasChanges: false }, 0, true)], ["worktree"]);
+  assert.deepEqual([...archiveConfirmationReasons({ ...workspace, worktree: true, hasChanges: true }, 1, true)], ["worktreeChanges", "descendants"]);
+  assert.deepEqual([...archiveConfirmationReasons(chat, 1, false)], ["descendants"]);
 });
 
 test("explicit workspace archive always confirms, then calls only the workspace API", async () => {
