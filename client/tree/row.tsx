@@ -171,6 +171,7 @@ export function readSelectionModifiers(event?: GestureResponderEvent): Selection
 export function Row({
   depth,
   active,
+  hasWorktreeBar,
   selected = false,
   onToggleSelect,
   label,
@@ -185,6 +186,7 @@ export function Row({
 }: {
   depth: number;
   active: boolean;
+  hasWorktreeBar?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
   label: string;
@@ -276,7 +278,7 @@ export function Row({
       })}
     >
       <Connectors ctx={ctx} borderWidth={borderWidth} />
-      {active && sel.barColor ? (
+      {active && !hasWorktreeBar && sel.barColor ? (
         <View
           pointerEvents="none"
           style={{

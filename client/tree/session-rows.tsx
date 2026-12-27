@@ -297,7 +297,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     />
   );
   const badge = worktreeBadge(worktree);
-  const barColorKey = worktreeBarColorKey(worktree, ws);
+  const barColorKey = settings.worktreeBadgeMode === "hidden" ? null : worktreeBarColorKey(worktree, ws);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
   const showFullBadge = badgeMode === "full" && showBadge;
@@ -490,6 +490,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     <Row
       depth={depth}
       active={active}
+      hasWorktreeBar={!!barColorKey}
       selected={rowSelected}
       withDetails={settings.rowLayout === "two-line"}
       onToggleSelect={() => ctx.toggleSelectRow(node.key)}
@@ -571,7 +572,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         );
         return (
           <>
-            {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
+            {barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
             {/* The harness's logo always: the capsule folds and opens the row. */}
             {rootAgent && root?.provider ? (
                   <ProviderMark provider={root.provider} hostId={rootAgent.hostId} p={ctx.p} />
@@ -744,7 +745,7 @@ export const AgentRow = memo(function AgentRow({
   const parentHostId = agent.parentHostId;
   const outsideHostFilter = (settings.grouping === "status" || ctx.inPinnedSection === true) && !ctx.includesHost(reference.hostId);
   const badge = worktreeBadge(worktree);
-  const barColorKey = worktreeBarColorKey(worktree, agentWorkspaceFacts, agent.cwd);
+  const barColorKey = settings.worktreeBadgeMode === "hidden" ? null : worktreeBarColorKey(worktree, agentWorkspaceFacts, agent.cwd);
   const showBadge = !lane?.joinAbove;
   const badgeMode = settings.worktreeBadgeMode;
   const showFullBadge = badgeMode === "full" && showBadge;
@@ -953,6 +954,7 @@ export const AgentRow = memo(function AgentRow({
     <Row
       depth={depth}
       active={active}
+      hasWorktreeBar={!!barColorKey}
       selected={rowSelected}
       withDetails={settings.rowLayout === "two-line"}
       onToggleSelect={() => ctx.toggleSelectRow(node.key)}
@@ -1034,7 +1036,7 @@ export const AgentRow = memo(function AgentRow({
         );
         return (
           <>
-            {badgeMode !== "hidden" && !active && barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
+            {barColorKey ? <WorktreeBar colorKey={barColorKey} lane={lane} p={p} /> : null}
             <ProviderMark provider={agent.provider} hostId={reference.hostId} p={ctx.p} />
             <View style={{ flex: 1, minWidth: 0, gap: g.lineGap }}>
               {body}

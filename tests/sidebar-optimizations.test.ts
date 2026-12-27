@@ -1140,10 +1140,18 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
       const remoteCtx = { ...ctx, retitleAvailable: () => false, worktrees: storeOf([]), settings: { ...settings, worktreeBadgeMode: "full" } };
       const props = { depth: 0, open: true, lane: null, runningBadge: null, ctx: remoteCtx };
       const workspace = { kind: "workspace", key: wsKey, agentKey: null, children: [] };
-      const results = [WorkspaceRow({ ...props, node: workspace }), AgentRow({ ...props, node, away: wsKey })];
+      const focused = (active: Any) => ({ ...remoteCtx, view: { ...ctx.view, active } });
+      const results = [
+        WorkspaceRow({ ...props, node: workspace }),
+        AgentRow({ ...props, node, away: wsKey }),
+        WorkspaceRow({ ...props, node: workspace, ctx: focused({ workspace }) }),
+        AgentRow({ ...props, node, away: wsKey, ctx: focused({ agent: node }) }),
+      ];
+      assert.deepEqual(results.map(result => findAll(result, el => el.type === "Row")[0]!.props.active), [false, false, true, true]);
       for (const result of results) {
         const row = findAll(result, (el) => el.type === "Row")[0]!;
         const bars = findAll(row.props.children(false), (el) => el.type === "WorktreeBar");
+        assert.equal(row.props.hasWorktreeBar, true);
         assert.equal(bars.length, 1);
         assert.equal(bars[0].props.colorKey, worktreeKey(wsSnap.hostId, wsSnap.directory));
       }
