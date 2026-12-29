@@ -3,12 +3,13 @@
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearWorktreeCache, getWorktreeInfo, type WorktreeInfo } from "../server/core/worktree.ts";
 
-const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+import { interceptGit } from "./helpers/git-spawn.ts";
+
 const savedEnv = { ...process.env };
 const fixtureEnv: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 fixtureEnv.GIT_CONFIG_NOSYSTEM = "1";
@@ -16,7 +17,7 @@ fixtureEnv.GIT_CONFIG_GLOBAL = "/dev/null";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync(
-    realGit,
+    "git",
     ["-c", "user.name=Atrium Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args],
     { cwd, env: fixtureEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
@@ -28,47 +29,22 @@ function asGit(info: WorktreeInfo): GitInfo {
 }
 
 let root: string;
-let logFile: string;
-let modeFile: string;
+let unknownSwitchExit = 129;
 let main: string;
 let linked: string;
 let detached: string;
 let prunable: string;
 
-const calls = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean) : []);
-const listCalls = () => calls().filter((c) => c.includes("worktree list"));
-// The shim logs `$*`, which starts with `-C <cwd>`: the temp directory's random name can contain "-z"
-// (e.g. tree-sidebar-old-git-zQ1234), so look at the last argument, never anywhere in the line.
-const triedZ = (call: string) => call.endsWith(" --porcelain -z");
+const calls: string[][] = [];
+interceptGit((args) => {
+  calls.push([...args]);
+  if (args.includes("-z")) return { code: unknownSwitchExit };
+});
+const listCalls = () => calls.filter((args) => args.includes("worktree") && args.includes("list"));
+const triedZ = (args: string[]) => args.at(-1) === "-z";
 
 before(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "tree-sidebar-old-git-")));
-  const bin = join(root, "bin");
-  mkdirSync(bin);
-  logFile = join(root, "calls.log");
-  modeFile = join(root, "mode");
-  // mode file absent or "old": -z is an unknown switch, exit 129. "other": same message, exit 1.
-  writeFileSync(
-    join(bin, "git"),
-    [
-      "#!/bin/sh",
-      'echo "$*" >> "$TREE_SIDEBAR_SHIM_LOG"',
-      'for a in "$@"; do',
-      '  if [ "$a" = "-z" ]; then',
-      "    echo \"error: unknown switch \\`z'\" >&2",
-      '    if [ "$(cat "$TREE_SIDEBAR_SHIM_MODE" 2>/dev/null)" = "other" ]; then exit 1; fi',
-      "    exit 129",
-      "  fi",
-      "done",
-      'exec "$TREE_SIDEBAR_REAL_GIT" "$@"',
-      "",
-    ].join("\n"),
-  );
-  chmodSync(join(bin, "git"), 0o755);
-  process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
-  process.env.TREE_SIDEBAR_SHIM_LOG = logFile;
-  process.env.TREE_SIDEBAR_SHIM_MODE = modeFile;
-  process.env.TREE_SIDEBAR_REAL_GIT = realGit;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 
@@ -96,8 +72,8 @@ after(() => {
 
 beforeEach(() => {
   clearWorktreeCache();
-  writeFileSync(logFile, "");
-  rmSync(modeFile, { force: true });
+  calls.length = 0;
+  unknownSwitchExit = 129;
 });
 
 describe("git without worktree list -z", () => {
@@ -140,7 +116,7 @@ describe("git without worktree list -z", () => {
   });
 
   test("control: -z failing with exit 1 is not retried without it, and the result is none", async () => {
-    writeFileSync(modeFile, "other");
+    unknownSwitchExit = 1;
     assert.deepEqual(await getWorktreeInfo(main), { kind: "none" });
     assert.equal(listCalls().length, 1, `worktree list ran again: ${JSON.stringify(listCalls())}`);
     assert.ok(triedZ(listCalls()[0]));

@@ -146,9 +146,11 @@ test("run: env overrides apply, undefined removes a variable, NO_COLOR is set", 
   }
 });
 
-test("run: a child killed by a signal has no exit code and counts as a failure", async () => {
+test("run: a child killed by SIGKILL reports the platform exit status and counts as a failure", async () => {
   const r = await js('process.kill(process.pid, "SIGKILL")');
-  assert.equal(r.code, null);
+  assert.equal(r.spawnError, null);
+  assert.equal(r.stderr, "");
+  assert.equal(r.code, process.platform === "win32" ? 1 : null);
   assert.equal(r.timedOut, false);
   assert.ok(failure(r));
 });
