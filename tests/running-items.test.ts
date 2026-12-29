@@ -324,6 +324,33 @@ test("sidebar host events promote an idle folded tree and remove its priority wh
   assertRunning(0);
 });
 
+test("remote discovery unwraps Paseo 0.23 lists and skips handles without list support", async () => {
+  const effects: (() => void)[] = [];
+  const { react, mount } = createReact();
+  const { useSyncProviderLists } = loadClient<typeof import("../client/running-items.ts")>("client/running-items.ts", [], {
+    react: { ...react, useEffect: (fn: () => void) => effects.push(fn) }, modules: {
+      "@getpaseo/plugin/client": {
+        useRpc: () => undefined,
+        getPaseoClient: () => ({ agents: { ref: (id: string) => id === "old" ? {} : {
+          providerSubagents: { list: async () => ({ subagents: id === "p" ? [sub("a")] : [] }) },
+        } } }),
+      },
+    },
+  });
+  const refs = new Map(["p", "empty", "old"].map(id => [id, { kind: "agent" as const, id, key: id, hostId: "remote" }]));
+  let lists: Record<string, readonly ProviderSubagent[]> = {};
+  const sink: ProviderSubagents = {
+    epochs: new Map([["remote", 1]]), byHost: new Map(), forAgent: () => undefined,
+    subscribe: () => () => {}, acknowledge() {}, dismiss() {},
+    async load(_host, fetch) { lists = await fetch(); },
+  };
+  mount(() => useSyncProviderLists("local", sink, refs, new Map()), null);
+  for (const effect of effects) effect();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(seedSubagents(new Map(), "p", lists.p).get("p")?.get("a")?.status, "running");
+  assert.deepEqual(plain(lists), { p: [sub("a")], empty: [] });
+});
+
 test("initial discovery reaches idle parents after the first 200 without mounting their rows", async () => {
   const ids = Array.from({ length: 205 }, (_, i) => `p${i}`);
   const refs = new Map(ids.map(id => [id, { kind: "agent" as const, id, key: id, hostId: "one" }]));

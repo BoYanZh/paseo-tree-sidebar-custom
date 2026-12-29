@@ -40,8 +40,8 @@ interface PendingList {
 }
 
 /**
- * Provider sub-agents per host, from `agent.provider_subagents.update` events. `getPaseoClient`
- * does not expose the list request to plugins yet, so the plugin seeds its own host via RPC.
+ * Provider sub-agents per host, from `agent.provider_subagents.update` events. The plugin
+ * seeds its own host via RPC and remote hosts via the optional Paseo 0.23 list API.
  * Each stream lives independently of row mounts and of other hosts connecting or disconnecting.
  */
 export function useProviderSubagents(ownHost: string | null): ProviderSubagents {
@@ -242,7 +242,9 @@ export function useSyncProviderLists(
               } else {
                 const entries = await Promise.all(batch.map(async ref => {
                   const lister = subagentLister(ref);
-                  return lister ? [ref.id, await lister.list()] as const : null;
+                  if (!lister) return null;
+                  const { subagents } = await lister.list();
+                  return Array.isArray(subagents) ? [ref.id, subagents] as const : null;
                 }));
                 lists = Object.fromEntries(entries.filter(e => e !== null));
               }
@@ -265,10 +267,10 @@ export function useAgentSubagents(subagents: ProviderSubagents, ref: AgentRef | 
 }
 
 interface SubagentLister {
-  list(): Promise<readonly ProviderSubagent[]>;
+  list(): Promise<{ readonly subagents: readonly ProviderSubagent[] }>;
 }
 
-/** The list call a future Paseo may add to the agent handle; absent in 0.17. */
+/** Older Paseo clients only expose live updates for remote hosts. */
 function subagentLister(ref: AgentRef): SubagentLister | null {
   const handle = getPaseoClient(ref.hostId).agents.ref(ref.id) as unknown as { providerSubagents?: Partial<SubagentLister> };
   const api = handle.providerSubagents;
