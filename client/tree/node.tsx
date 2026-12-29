@@ -19,6 +19,7 @@ import { WorkspaceRow, AgentRow } from "./session-rows";
 export const Node = memo(function Node({
   node,
   group,
+  inactive = false,
   depth,
   place,
   trailContinues,
@@ -28,6 +29,7 @@ export const Node = memo(function Node({
   node: TreeNode;
   /** The group it is dragged in: its parent's key, or its project's for a top row. */
   group: string;
+  inactive?: boolean;
   depth: number;
   place: string | null;
   trailContinues: readonly boolean[];
@@ -86,9 +88,9 @@ export const Node = memo(function Node({
       <TrailContext.Provider value={trail}>
         <DragTargetContext.Provider value={target}>
           {node.kind === "workspace" ? (
-            <WorkspaceRow node={node} depth={depth} open={open} lane={lane} runningBadge={runningBadge} ctx={ctx} />
+            <WorkspaceRow node={node} depth={depth} open={open} lane={lane} runningBadge={runningBadge} inactive={inactive} ctx={ctx} />
           ) : (
-            <AgentRow node={node} depth={depth} open={open} away={here !== place ? here : null} lane={lane} runningBadge={runningBadge} ctx={ctx} />
+            <AgentRow node={node} depth={depth} open={open} away={here !== place ? here : null} lane={lane} runningBadge={runningBadge} inactive={inactive} ctx={ctx} />
           )}
         </DragTargetContext.Provider>
       </TrailContext.Provider>
@@ -112,6 +114,7 @@ export const Node = memo(function Node({
           key={child.key}
           node={child}
           group={node.key}
+          inactive={inactive}
           depth={depth + 1}
           place={here}
           trailContinues={childContinues}

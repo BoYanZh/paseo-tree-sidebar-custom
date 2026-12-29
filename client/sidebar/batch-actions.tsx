@@ -7,7 +7,7 @@ import {
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import { Icon, Modal, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import type { ArchiveTarget } from "../archive";
+import { canQuickArchiveInactive, type ArchiveTarget } from "../archive";
 import type { Palette } from "../look";
 import { sidebarText } from "../sidebar-strings";
 import { requestAndConfirmAiRetitle, type WorkspaceMetadataHandle } from "../../shared/retitle-signal";
@@ -29,6 +29,7 @@ export interface SelectedRowDescriptor {
   readonly workspaceRef: WorkspaceRef | null;
   readonly agentRef: AgentRef | null;
   readonly pinned: boolean;
+  readonly inactive?: boolean;
   readonly canArchive: boolean;
   readonly worktree: boolean;
   readonly hasChanges: boolean;
@@ -266,7 +267,17 @@ export function useBatchController(options: {
   const openArchive = useCallback((): boolean => {
     if (busy || selectedItems.length === 0) return false;
     const partition = partitionArchiveCandidates(selectedItems);
-    if (shouldBatchArchiveImmediately(partition)) {
+    const inactive = selectedItems.every((item) => item.inactive);
+    const immediate = inactive
+      ? partition.archivable.every(({ archiveTarget: target }) =>
+          target && canQuickArchiveInactive(target))
+      : shouldBatchArchiveImmediately(partition);
+    if (immediate) {
+      if (partition.runningSkipped.length) {
+        removeKeys(partition.runningSkipped.map((item) => item.key));
+        toast.show(te("batchArchiveSkipped", { n: partition.runningSkipped.length }));
+      }
+      if (!partition.archivable.length) return false;
       const targets = partition.archivable;
       setBusy(true);
       void executeBatchArchive(paseo, targets, {

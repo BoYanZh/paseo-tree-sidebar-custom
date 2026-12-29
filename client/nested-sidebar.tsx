@@ -1230,6 +1230,11 @@ export function NestedSidebar(
         (prev.label !== descriptor.label ||
           prev.pinned !== descriptor.pinned ||
           prev.canArchive !== descriptor.canArchive ||
+          prev.inactive !== descriptor.inactive ||
+          prev.descendants !== descriptor.descendants ||
+          prev.archiveTarget?.kind !== descriptor.archiveTarget?.kind ||
+          (prev.archiveTarget?.kind === "workspace" && descriptor.archiveTarget?.kind === "workspace" &&
+            prev.archiveTarget.changesUnknown !== descriptor.archiveTarget.changesUnknown) ||
           prev.worktree !== descriptor.worktree ||
           prev.hasChanges !== descriptor.hasChanges ||
           prev.activeTurn !== descriptor.activeTurn ||
@@ -1330,7 +1335,7 @@ export function NestedSidebar(
   const { unreadUnder, unreadInProject, markRead } = useMarkRead(blocksWithTopPins, agentRefs);
 
   // Archiving a whole group: select its rows, wait until each has drawn and registered what
-  // archiving it takes, then open the batch dialog. Cancelling it drops the selection again.
+  // archiving it takes, then request batch archive. Cancelling it drops the selection again.
   const [groupArchive, setGroupArchive] = useState<readonly string[] | null>(null);
   const groupArchiveOpen = useRef(false);
   const archiveRows = useCallback((keys: readonly string[]) => {
@@ -1355,6 +1360,8 @@ export function NestedSidebar(
         return;
       }
       setGroupArchive(null);
+      const selected = selectionRef.current.selected;
+      if (selected.size !== groupArchive.length || !groupArchive.every((key) => selected.has(key))) return;
       groupArchiveOpen.current = openArchiveRef.current();
     };
     timer = setTimeout(check, 0);

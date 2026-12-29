@@ -322,6 +322,7 @@ export const ProjectBlock = memo(function ProjectBlock({ project, ctx }: { proje
               key={node.key}
               node={node}
               group={inactiveKey}
+              inactive
               depth={1}
               place={null}
               trailContinues={IDLE_CONTINUES}

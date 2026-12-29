@@ -97,6 +97,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   open,
   lane,
   runningBadge,
+  inactive = false,
   ctx,
 }: {
   node: Extract<TreeNode, { kind: "workspace" }>;
@@ -105,6 +106,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   /** Null with no badge. When it joins the row above, the badge shrinks to its icon on the title line. */
   lane: Lane | null;
   runningBadge: RunningBadge | null;
+  inactive?: boolean;
   ctx: Ctx;
 }) {
   const reference = ctx.workspaceRefs.get(node.key);
@@ -168,6 +170,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       kind: "workspace" as const,
       ref: reference,
       worktree: ws.kind === "worktree",
+      changesUnknown: ws.additions === null || ws.deletions === null,
       hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
     } : null,
     [reference, ws?.kind, ws?.additions, ws?.deletions],
@@ -188,7 +191,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     : canArchiveWorkspace;
   const canArchive = workspaceFromPrimary ? canArchiveWorkspace && canArchiveBatch : canArchiveBatch;
   const lastChat = lastChatKey === undefined ? undefined : { key: lastChatKey, byWorkspace: ctx.soleArchiveChats };
-  const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat });
+  const archive = useArchive(target, { inactive, enabled: canArchive, descendants: totalChildren, lastChat });
   // Every chat offers an explicit workspace action, even when the primary action already
   // promotes its last chat. This separate action always confirms the workspace-wide scope.
   const explicitWorkspaceTarget = rootAgent ? workspaceTarget : null;
@@ -242,12 +245,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       worktree: ws.kind === "worktree",
       hasChanges: (ws.additions ?? 0) + (ws.deletions ?? 0) > 0,
       descendants: totalChildren,
+      inactive,
       archiveTarget: batchTarget,
       activeTurn: rootAgent ? (root?.activeTurn ?? false) : ws.indicator === "running",
       copyRefId: rootAgent ? rootAgent.id : reference.id,
     });
   }, [
     setRowDescriptor,
+    inactive,
     node.key,
     rowPinned,
     ws?.kind,
@@ -597,6 +602,7 @@ export const AgentRow = memo(function AgentRow({
   away,
   lane,
   runningBadge,
+  inactive = false,
   ctx,
 }: {
   node: Extract<TreeNode, { kind: "agent" }>;
@@ -607,6 +613,7 @@ export const AgentRow = memo(function AgentRow({
   /** Null with no badge. When it joins the row above, the badge shrinks to its icon on the title line. */
   lane: Lane | null;
   runningBadge: RunningBadge | null;
+  inactive?: boolean;
   ctx: Ctx;
 }) {
   const paseo = usePaseo();
@@ -678,9 +685,10 @@ export const AgentRow = memo(function AgentRow({
       kind: "workspace" as const,
       ref: agentWsRef,
       worktree: archiveWorktree,
+      changesUnknown: agentWorkspaceFacts?.additions == null || agentWorkspaceFacts.deletions === null,
       hasChanges: archiveHasChanges,
     } : null,
-    [agentWsRef, hasArchiveWorkspace, archiveWorktree, archiveHasChanges],
+    [agentWsRef, hasArchiveWorkspace, archiveWorktree, archiveHasChanges, agentWorkspaceFacts?.additions, agentWorkspaceFacts?.deletions],
   );
   const workspaceActive = useKeyed(ctx.activeArchiveWorkspaces, agentWsKey ?? "") === true;
   const canArchiveChat = !!agent && !isAgentTurnActive(agent.status) && !hasActiveDescendants && !activeLinkedChild;
@@ -688,7 +696,7 @@ export const AgentRow = memo(function AgentRow({
   const target = lastChat ? workspaceTarget : chatTarget;
   const canArchive = lastChat ? canArchiveWorkspace : canArchiveChat;
   const lastChatArchive = lastChat ? { key: node.key, byWorkspace: ctx.soleArchiveChats } : undefined;
-  const archive = useArchive(target, { enabled: canArchive, descendants: totalChildren, lastChat: lastChatArchive });
+  const archive = useArchive(target, { inactive, enabled: canArchive, descendants: totalChildren, lastChat: lastChatArchive });
   const explicitWorkspaceTarget = workspaceTarget;
   const archiveWorkspace = useArchive(explicitWorkspaceTarget, { enabled: canArchiveWorkspace, descendants: 0 });
   const detach = useDetach(reference ?? null, agent?.parentAgent?.key ?? null, !archive.pending && !archiveWorkspace.pending);
@@ -720,12 +728,14 @@ export const AgentRow = memo(function AgentRow({
       worktree: isOwnWorktree,
       hasChanges: ownHasChanges,
       descendants: totalChildren,
+      inactive,
       archiveTarget: chatTarget,
       activeTurn: isAgentTurnActive(agent.status),
       copyRefId: reference.id,
     });
   }, [
     setRowDescriptor,
+    inactive,
     node.key,
     node.ownsWorkspace,
     agent?.label,

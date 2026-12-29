@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import type { ArchiveState, ArchiveTarget } from "../client/archive";
+import * as sidebarSelection from "../shared/sidebar-selection";
 import { archiveScope } from "../shared/archive-scope";
 import { createReact, loadClient } from "./helpers/client-sandbox";
 
@@ -48,6 +49,51 @@ function mountArchive(target: ArchiveTarget, overrides: Partial<Options> = {}, r
     calls, notifications, releaseChat,
   };
 }
+
+test("inactive primary actions bypass confirmation except for dirty or unknown worktrees", () => {
+  const clean = { ...workspace, worktree: true };
+  for (const target of [chat, workspace, clean]) {
+    const h = mountArchive(target, { inactive: true, descendants: 2 });
+    h.view().begin();
+    assert.equal(h.view().confirming, false);
+    assert.deepEqual(h.calls, [[target.kind, target.ref.key]]);
+    if (target.kind === "agent") h.releaseChat();
+  }
+  for (const target of [{ ...clean, hasChanges: true }, { ...clean, changesUnknown: true }]) {
+    const h = mountArchive(target, { inactive: true });
+    h.view().begin();
+    assert.equal(h.view().confirming, true);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test("inactive batch skips running rows and checks only worktrees it will archive", async () => {
+  const calls: string[] = [];
+  const removed: string[] = [];
+  const api = { ref: ({ key }: { key: string }) => ({ archive: async () => { calls.push(key); return {}; } }) };
+  const { useBatchController } = loadClient("client/sidebar/batch-actions.tsx", [], { modules: {
+    "../../shared/sidebar-selection": sidebarSelection,
+    "../archive": loadClient("client/archive.tsx"),
+    "../retitle": { useRetitleAvailable: () => () => false },
+    "@getpaseo/plugin/client": { usePaseo: () => ({ agents: api, workspaces: api }), useTranslation: () => ({ t: String }) },
+    "@getpaseo/plugin/client/ui": { useToast: () => ({ show() {} }) },
+  } });
+  const row = { key: "ws", inactive: true, canArchive: true, worktree: true, descendants: 2,
+    archiveTarget: { ...workspace, worktree: true } };
+  const running = { ...row, key: "running", canArchive: false };
+  const open = (...selectedItems: unknown[]) => useBatchController({
+    selectedItems, removeKeys: (keys: string[]) => removed.push(...keys),
+  }).openArchive();
+  assert.equal(open({ ...row, inactive: false }, row), true);
+  assert.equal(open({ ...row, archiveTarget: { ...row.archiveTarget, hasChanges: true } }), true);
+  assert.equal(open({ ...row, archiveTarget: { ...row.archiveTarget, changesUnknown: true } }), true);
+  assert.equal(open(running), false);
+  assert.deepEqual(calls, []);
+  assert.equal(open(row, running, { ...row, key: "chat", archiveTarget: chat, hasChanges: true }), false);
+  await setImmediate();
+  assert.deepEqual(calls, [workspace.ref.key, chat.ref.key]);
+  assert.deepEqual(removed, ["running", "running", "ws", "chat"]);
+});
 
 test("a leaf chat archives immediately, never the workspace, and coalesces repeated clicks", async () => {
   const h = mountArchive(chat);

@@ -12,6 +12,7 @@ export type ArchiveTarget =
       ref: WorkspaceRef;
       worktree: boolean;
       hasChanges: boolean;
+      changesUnknown?: boolean;
     }
   | { kind: "agent"; ref: AgentRef };
 
@@ -25,6 +26,7 @@ export interface ArchiveState {
 
 type ArchiveOptions = {
   enabled: boolean;
+  inactive?: boolean;
   descendants: number;
   lastChat?: { key: string; byWorkspace: Pick<KeyedStore<string | null>, "get"> };
 };
@@ -56,17 +58,23 @@ export function archiveConfirmationReasons(
   return reasons;
 }
 
-/** Archive leaf chats and non-worktree last-chat workspaces directly; confirm everything else. */
+/** Chat-only operations leave the workspace intact. Unknown worktree stats still need review. */
+export function canQuickArchiveInactive(target: ArchiveTarget): boolean {
+  return target.kind === "agent" || !target.worktree || (!target.hasChanges && !target.changesUnknown);
+}
+
 export function shouldArchiveImmediately(
   target: ArchiveTarget,
   descendants: number,
   isLastChat: boolean,
+  inactive = false,
 ): boolean {
+  if (inactive) return canQuickArchiveInactive(target);
   return archiveConfirmationReasons(target, descendants, isLastChat).length === 0;
 }
 
 /** Archive a leaf chat or non-worktree last-chat workspace directly; require confirmation otherwise. */
-export function useArchive(target: ArchiveTarget | null, { enabled, descendants, lastChat }: ArchiveOptions): ArchiveState {
+export function useArchive(target: ArchiveTarget | null, { enabled, inactive, descendants, lastChat }: ArchiveOptions): ArchiveState {
   const paseo = usePaseo();
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
@@ -85,12 +93,12 @@ export function useArchive(target: ArchiveTarget | null, { enabled, descendants,
     setConfirmation(null);
   }, []);
   // Menus retain callbacks after the row rerenders. Only act on a current, committed target.
-  const latest = useRef({ target, targetKey, enabled, descendants, lastChatKey, membership });
+  const latest = useRef({ target, targetKey, enabled, inactive, descendants, lastChatKey, membership });
   useLayoutEffect(() => {
-    latest.current = { target, targetKey, enabled, descendants, lastChatKey, membership };
+    latest.current = { target, targetKey, enabled, inactive, descendants, lastChatKey, membership };
     if (openConfirmation.current && openConfirmation.current.key !== targetKey) cancel();
     return () => { latest.current.enabled = false; };
-  }, [target, targetKey, enabled, descendants, lastChatKey, membership, cancel]);
+  }, [target, targetKey, enabled, inactive, descendants, lastChatKey, membership, cancel]);
 
   const currentTarget = useCallback((key: string) => {
     const current = latest.current;
@@ -130,7 +138,7 @@ export function useArchive(target: ArchiveTarget | null, { enabled, descendants,
       if (targetKey === null || openConfirmation.current?.key === targetKey) return;
       const target = currentTarget(targetKey);
       if (!target) return;
-      if (shouldArchiveImmediately(target, latest.current.descendants, latest.current.lastChatKey !== undefined)) {
+      if (shouldArchiveImmediately(target, latest.current.descendants, latest.current.lastChatKey !== undefined, latest.current.inactive)) {
         run(targetKey);
       } else {
         const next = { key: targetKey };
