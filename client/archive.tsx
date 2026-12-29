@@ -27,6 +27,7 @@ export interface ArchiveState {
 type ArchiveOptions = {
   enabled: boolean;
   inactive?: boolean;
+  emptyWorkspace?: Pick<KeyedStore<string | null>, "get">;
   descendants: number;
   lastChat?: { key: string; byWorkspace: Pick<KeyedStore<string | null>, "get"> };
 };
@@ -73,15 +74,14 @@ export function shouldArchiveImmediately(
   return archiveConfirmationReasons(target, descendants, isLastChat).length === 0;
 }
 
-/** Archive a leaf chat or non-worktree last-chat workspace directly; require confirmation otherwise. */
-export function useArchive(target: ArchiveTarget | null, { enabled, inactive, descendants, lastChat }: ArchiveOptions): ArchiveState {
+export function useArchive(target: ArchiveTarget | null, { enabled, inactive, descendants, lastChat, emptyWorkspace }: ArchiveOptions): ArchiveState {
   const paseo = usePaseo();
   const toast = useToast();
   const { t } = useTranslation(sidebarText);
   // A last-chat confirmation belongs to that chat, not any row that later represents the workspace.
   const lastChatKey = lastChat?.key;
-  const membership = lastChat?.byWorkspace;
-  const targetKey = target ? JSON.stringify([target.kind, target.ref.key, lastChatKey ?? null]) : null;
+  const membership = lastChat?.byWorkspace ?? emptyWorkspace;
+  const targetKey = target ? JSON.stringify([target.kind, target.ref.key, lastChatKey ?? null, !!emptyWorkspace]) : null;
   const [confirmation, setConfirmation] = useState<{ key: string } | null>(null);
   const openConfirmation = useRef(confirmation);
   const confirming = confirmation !== null && confirmation.key === targetKey;
@@ -105,7 +105,8 @@ export function useArchive(target: ArchiveTarget | null, { enabled, inactive, de
     const target = current.target;
     if (!target || current.targetKey !== key || !current.enabled || inFlight.current) return null;
     // The membership store can see a new chat before this row has rerendered.
-    if (current.lastChatKey !== undefined && current.membership?.get(target.ref.key) !== current.lastChatKey) return null;
+    // An empty workspace has no entry. A null entry means multiple chats.
+    if (current.membership && current.membership.get(target.ref.key) !== current.lastChatKey) return null;
     return target;
   }, []);
   const run = useCallback((key: string) => {
@@ -138,7 +139,9 @@ export function useArchive(target: ArchiveTarget | null, { enabled, inactive, de
       if (targetKey === null || openConfirmation.current?.key === targetKey) return;
       const target = currentTarget(targetKey);
       if (!target) return;
-      if (shouldArchiveImmediately(target, latest.current.descendants, latest.current.lastChatKey !== undefined, latest.current.inactive)) {
+      const { descendants, lastChatKey, membership, inactive } = latest.current;
+      const empty = membership !== undefined && lastChatKey === undefined && descendants === 0;
+      if (shouldArchiveImmediately(target, descendants, lastChatKey !== undefined, inactive || empty)) {
         run(targetKey);
       } else {
         const next = { key: targetKey };

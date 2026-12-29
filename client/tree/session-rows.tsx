@@ -191,7 +191,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     : canArchiveWorkspace;
   const canArchive = workspaceFromPrimary ? canArchiveWorkspace && canArchiveBatch : canArchiveBatch;
   const lastChat = lastChatKey === undefined ? undefined : { key: lastChatKey, byWorkspace: ctx.soleArchiveChats };
-  const archive = useArchive(target, { inactive, enabled: canArchive, descendants: totalChildren, lastChat });
+  // Selecting an idle workspace moves it out of Inactive without adding a chat.
+  const archive = useArchive(target, {
+    inactive, enabled: canArchive, descendants: totalChildren, lastChat,
+    emptyWorkspace: node.agentKey === null ? ctx.soleArchiveChats : undefined,
+  });
   // Every chat offers an explicit workspace action, even when the primary action already
   // promotes its last chat. This separate action always confirms the workspace-wide scope.
   const explicitWorkspaceTarget = rootAgent ? workspaceTarget : null;

@@ -727,6 +727,10 @@ describe("3 & 5. AgentRow worktree cleanup, needs_input hover mark, pin order, a
         assert.equal(items.find((i: Any) => i.id === "archive").label, label);
         const explicit = items.find((i: Any) => i.id === "archive-workspace");
         assert.equal(!!explicit, label === "archiveChat");
+        if (label === "archiveWorkspace") {
+          items.find((i: Any) => i.id === "archive").onPress();
+          assert.equal(archiveCalls.at(-1).options.emptyWorkspace, ctx.soleArchiveChats);
+        }
         if (explicit) {
           assert.equal(explicit.label, "archiveWorkspace");
           assert.equal(explicit.disabled, false);

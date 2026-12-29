@@ -50,6 +50,27 @@ function mountArchive(target: ArchiveTarget, overrides: Partial<Options> = {}, r
   };
 }
 
+test("selecting an empty workspace keeps quick archive and rechecks membership at click time", () => {
+  const emptyWorkspace = new Map<string, string | null>();
+  for (const inactive of [false, true]) {
+    const h = mountArchive(workspace, { emptyWorkspace, inactive });
+    h.view().begin();
+    assert.equal(h.view().confirming, false);
+    assert.deepEqual(h.calls, [["workspace", workspace.ref.key]]);
+  }
+  const dirty = mountArchive({ ...workspace, worktree: true, hasChanges: true }, { emptyWorkspace });
+  dirty.view().begin();
+  assert.equal(dirty.view().confirming, true);
+  assert.deepEqual(dirty.calls, []);
+  const busy = mountArchive(workspace, { emptyWorkspace, enabled: false });
+  busy.view().begin();
+  assert.deepEqual(busy.calls, []);
+  const stale = mountArchive(workspace, { emptyWorkspace });
+  emptyWorkspace.set(workspace.ref.key, chat.ref.key);
+  stale.view().begin();
+  assert.deepEqual(stale.calls, []);
+});
+
 test("inactive primary actions bypass confirmation except for dirty or unknown worktrees", () => {
   const clean = { ...workspace, worktree: true };
   for (const target of [chat, workspace, clean]) {
