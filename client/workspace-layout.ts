@@ -172,8 +172,53 @@ export function parseFocusedRunningTab(raw: string | null): FocusedRunningTab | 
 
 const subscribeNever = () => () => {};
 
+// Paseo evaluates one bundle per host in the same renderer, but mounts only one
+// sidebar. Keep each host's layout private and share just its subagent operations.
+interface SubagentHost {
+  open(workspaceId: string, parentAgentId: string, subagentId: string, placement?: WorkspaceTabPlacement): void;
+  focused(workspaceId: string): string | null;
+  subscribe(workspaceId: string, listener: () => void): () => void;
+}
+const registryKey = Symbol.for("tree-sidebar-custom.subagent-hosts.v1");
+type Registry = { hosts: Map<string, SubagentHost>; listeners: Set<() => void> };
+const registry = (globalThis as typeof globalThis & { [registryKey]?: Registry })[registryKey] ??=
+  { hosts: new Map<string, SubagentHost>(), listeners: new Set<() => void>() };
+
+function subscribeHosts(listener: () => void) {
+  registry.listeners.add(listener);
+  return () => { registry.listeners.delete(listener); };
+}
+
+function subagentHost(layout: WorkspaceLayoutGetter, hostId: string): SubagentHost {
+  return {
+    open: (id, parentAgentId, subagentId, placement) => layout(id).open(
+      { panelId: "paseo/subagent", params: { parentAgentId, subagentId } },
+      placement ? { placement } : undefined,
+    ),
+    focused: id => readFocusedSubagentKey(layout(id).get(), hostId),
+    subscribe: (id, listener) => layout(id).subscribe(listener),
+  };
+}
+
+export function registerSubagentHost(layout: WorkspaceLayoutGetter, identity: Promise<{ hostId: string | null }>) {
+  let disposed = false;
+  let remove = subscribeNever();
+  void identity.then(({ hostId }) => {
+    if (disposed || !hostId) return;
+    const host = subagentHost(layout, hostId);
+    registry.hosts.set(hostId, host);
+    remove = () => {
+      if (registry.hosts.get(hostId) !== host) return;
+      registry.hosts.delete(hostId);
+      registry.listeners.forEach(listener => listener());
+    };
+    registry.listeners.forEach(listener => listener());
+  }, () => {});
+  return () => { disposed = true; remove(); };
+}
+
 /**
- * Tracks whether the currently visible workspace on `ownHost` has a `paseo/subagent` or
+ * Tracks whether the currently visible workspace has a `paseo/subagent` or
  * `tree-sidebar/background-work` tab focused. Subscribes to at most the one active workspace's
  * layout and returns a primitive key string so unrelated tab updates never re-render the sidebar.
  */
@@ -182,14 +227,16 @@ export function useFocusedRunningTabKey(
   activeWorkspace: WorkspaceRef | null,
   ownHost: string | null,
 ): string | null {
-  const activeOnOwnHost =
-    Boolean(workspaceLayout && activeWorkspace && ownHost && activeWorkspace.hostId === ownHost);
-  const workspaceId = activeOnOwnHost && activeWorkspace ? activeWorkspace.id : null;
+  const remote = useSyncExternalStore(subscribeHosts, () =>
+    activeWorkspace && activeWorkspace.hostId !== ownHost ? registry.hosts.get(activeWorkspace.hostId) : undefined);
+  const workspaceId = activeWorkspace?.hostId === ownHost || remote ? activeWorkspace?.id : null;
   const subscribe = useCallback(
     (listener: () => void) => {
-      if (!workspaceLayout || !workspaceId) return subscribeNever();
+      if (!workspaceId) return subscribeNever();
       let unsubLayout = subscribeNever();
       try {
+        if (remote) return remote.subscribe(workspaceId, listener);
+        if (!workspaceLayout) return subscribeNever();
         unsubLayout = workspaceLayout(workspaceId).subscribe(listener);
       } catch {
         unsubLayout = subscribeNever();
@@ -200,16 +247,18 @@ export function useFocusedRunningTabKey(
         unsubBg();
       };
     },
-    [workspaceLayout, workspaceId],
+    [workspaceLayout, workspaceId, remote],
   );
   const getSnapshot = useCallback((): string | null => {
-    if (!workspaceLayout || !workspaceId || !ownHost) return null;
+    if (!workspaceId) return null;
     try {
+      if (remote) return remote.focused(workspaceId);
+      if (!workspaceLayout || !ownHost) return null;
       return readFocusedRunningTabKey(workspaceLayout(workspaceId).get(), ownHost);
     } catch {
       return null;
     }
-  }, [workspaceLayout, workspaceId, ownHost]);
+  }, [workspaceLayout, workspaceId, ownHost, remote]);
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
@@ -228,13 +277,8 @@ export function canOpenSubagentWithLayout(
   parent: AgentRef,
   workspaceRef: WorkspaceRef | null,
 ): boolean {
-  return Boolean(
-    workspaceLayout &&
-      ownHost &&
-      workspaceRef &&
-      parent.hostId === ownHost &&
-      workspaceRef.hostId === ownHost,
-  );
+  return workspaceRef?.hostId === parent.hostId &&
+    ((parent.hostId === ownHost && Boolean(workspaceLayout)) || registry.hosts.has(parent.hostId));
 }
 
 export function canOpenBackgroundWorkTab(
@@ -255,8 +299,7 @@ export function canOpenBackgroundWorkTab(
 
 /**
  * Opens a provider sub-agent in its own `paseo/subagent` tab when supported (Paseo 0.19+ on the
- * plugin's own host, or a host exposing `navigation.openProviderSubagent`), falling back to
- * `navigation.openAgent(parent)` on older or remote hosts.
+ * target host with this plugin, or a host exposing `navigation.openProviderSubagent`).
  */
 export function openProviderSubagentTab(input: {
   readonly parent: AgentRef;
@@ -270,19 +313,16 @@ export function openProviderSubagentTab(input: {
   readonly dismiss: () => void;
 }): boolean {
   const { parent, subagentId, placement, ownHost, workspaceRef, activeWorkspaceKey, workspaceLayout, navigation, dismiss } = input;
-  if (canOpenSubagentWithLayout(workspaceLayout, ownHost, parent, workspaceRef) && workspaceLayout && workspaceRef) {
+  const host = parent.hostId === ownHost && workspaceLayout
+    ? subagentHost(workspaceLayout, ownHost)
+    : registry.hosts.get(parent.hostId);
+  if (workspaceRef?.hostId === parent.hostId && host) {
     try {
       const switchingWorkspace = activeWorkspaceKey !== workspaceRef.key;
       if (switchingWorkspace) {
         navigation.openWorkspace(workspaceRef);
       }
-      workspaceLayout(workspaceRef.id).open(
-        {
-          panelId: "paseo/subagent",
-          params: { parentAgentId: parent.id, subagentId },
-        },
-        placement ? { placement } : undefined,
-      );
+      host.open(workspaceRef.id, parent.id, subagentId, placement);
       if (!switchingWorkspace) {
         dismiss();
       }

@@ -686,6 +686,40 @@ test("workspace-layout opens paseo/subagent tabs on ownHost, switches workspace 
   assert.deepEqual(plain(events), ["nav.agent:ag_2"]);
 });
 
+test("separate sidebar bundles open a native tab through the matching host across reloads", async () => {
+  const globals = { globalThis: {} };
+  const load = () => loadClient<typeof import("../client/workspace-layout")>("client/workspace-layout.ts", [], { globals });
+  const sidebar = load();
+  const remote = load();
+  const events: unknown[] = [];
+  const layout = (id: string) => ({
+    open(target: unknown) { events.push([id, target]); return { tabId: "sub", paneId: null }; },
+    get: () => ({ focusedTabId: null, tabs: [] }),
+    subscribe: () => () => {},
+  });
+  const register = () => remote.registerSubagentHost(layout, Promise.resolve({ hostId: "devbox" }));
+  const old = register();
+  const current = register();
+  await Promise.resolve();
+  old();
+  const open = (hostId: string) => sidebar.openProviderSubagentTab({
+    parent: { kind: "agent", hostId: "devbox", id: "parent", key: "p" },
+    workspaceRef: { kind: "workspace", hostId, id: "ws", key: "w" },
+    activeWorkspaceKey: "w", ownHost: "local", subagentId: "child",
+    workspaceLayout: () => { throw new Error("wrong host"); },
+    navigation: { openAgent() { events.push("fallback"); }, openWorkspace() {}, openTerminal() {}, openProject() {} },
+    dismiss() { events.push("dismiss"); },
+  });
+  assert.equal(open("devbox"), true);
+  assert.equal(open("local"), false);
+  current();
+  assert.equal(open("devbox"), false);
+  assert.deepEqual(plain(events), [
+    ["ws", { panelId: "paseo/subagent", params: { parentAgentId: "parent", subagentId: "child" } }],
+    "dismiss", "fallback", "fallback",
+  ]);
+});
+
 test("RunningRow opens sub-agent and background-work tabs on ownHost, dismisses failures, and falls back on remote hosts", async () => {
   const { react, mount } = createReact();
   const sharedRunning = await import("../shared/running-items.ts");

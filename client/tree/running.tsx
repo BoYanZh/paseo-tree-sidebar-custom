@@ -169,7 +169,8 @@ export function RunningRow({ entry, parent, depth, ctx }: { entry: RunningEntry;
   const canOpenBgTab =
     entry.type === "background" &&
     canOpenBackgroundWorkTab(ctx.workspaceLayout, ctx.openPanel, ctx.ownHost, parent, workspaceRef);
-  const canOpenBeside = canOpenWithLayout && !ctx.compact;
+  const canOpenBeside = canOpenWithLayout && !ctx.compact &&
+    (entry.type === "subagent" || parent.hostId === ctx.ownHost);
 
   const activeKey =
     entry.type === "subagent"

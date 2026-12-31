@@ -8,7 +8,9 @@ import {
   WorkspaceLayoutContext,
   extractOpenPanel,
   extractWorkspaceLayout,
+  registerSubagentHost,
 } from "./client/workspace-layout";
+import { projectWorktrees } from "./shared/project-rpc";
 import { registerWorktreeBadge } from "./client/worktree-badge-item";
 
 export default function contribute(client: PluginClientContext) {
@@ -46,7 +48,11 @@ export default function contribute(client: PluginClientContext) {
   });
   // Paseo's own sidebar rows get the worktree badge too; a toggle in its Show menu.
   const removeWorktreeBadge = registerWorktreeBadge(client);
+  const unregister = workspaceLayout && typeof client.rpc === "function"
+    ? registerSubagentHost(workspaceLayout, client.rpc(projectWorktrees, { cwds: [] }))
+    : undefined;
   return () => {
+    unregister?.();
     void removeSidebar();
     void removeSettings();
     void removeBackgroundWorkPanel();
