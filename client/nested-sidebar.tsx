@@ -122,6 +122,7 @@ import {
   displayedOrder,
   filterDelegatedProjectBlocks,
   filterEmptyProjectBlocks,
+  occupiedWorkspaces,
   hiddenKeySet,
   keepHiddenSlots,
   isHiddenProject,
@@ -350,7 +351,9 @@ export function NestedSidebar(
     [chatDir, projectRoot],
   );
 
-  const { tree: rawTree, workspaceRefs, agentRefs, agentWorkspace, workspaceProject } = useMemo(() => {
+  // Watch all workspace refs, including hidden rows, so a new terminal can bring a row back.
+  const [workspaceTerminals, setWorkspaceTerminals] = useState<TerminalIndex>(() => new Map());
+  const { tree: rawTree, workspaceRefs, agentRefs, agentWorkspace, workspaceProject, occupiedProjects } = useMemo(() => {
     const project = index(byProject);
     const creator = index(byCreator);
     const workspace = index(byWorkspace);
@@ -359,6 +362,7 @@ export function NestedSidebar(
     for (const [agent, ws] of workspace.owner) if (ws) agentWorkspace.set(agent, ws);
     const workspaceProject = new Map<string, string>();
     for (const [ws, pr] of project.owner) if (pr) workspaceProject.set(ws, projectAlias.get(pr) ?? pr);
+    const occupied = occupiedWorkspaces(agentWorkspace, workspaceTerminals.keys());
     const workspaceVisible = (key: string | undefined) => {
       const projectKey = key ? workspaceProject.get(key) : undefined;
       const ref = projectKey ? projectRefs.get(projectKey) : undefined;
@@ -374,7 +378,7 @@ export function NestedSidebar(
     // A hidden, filtered-out, or not-yet-loaded parent must not swallow a visible session on another host.
     return {
       tree: buildTree({
-        workspaces: workspaceOrder.map((r) => r.key),
+        workspaces: workspaceOrder.map((r) => r.key).filter((key) => occupied.has(key)),
         agents: agentOrder.map((r) => r.key),
         workspaceProject,
         workspaceParentAgent: sessionTreeParents(grouping, creator.owner, project.refs, workspace.refs,
@@ -396,11 +400,12 @@ export function NestedSidebar(
             ))),
       }),
       workspaceRefs: project.refs,
+      occupiedProjects: new Map([...workspaceProject].filter(([key]) => occupied.has(key))),
       agentRefs: workspace.refs,
       agentWorkspace,
       workspaceProject,
     };
-  }, [workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isLevelPinned]);
+  }, [workspaceTerminals, workspaceOrder, agentOrder, byProject, byCreator, byWorkspace, byParent, projectAlias, grouping, projectRefs, hiddenKeys, settings.showGeneral, isChatProject, hostFilter.size, includesHost, isLevelPinned]);
 
   const { pinned: rawTopPinnedNodes, blocks: tree } = useMemo(
     () => (settings.showPinnedSection ? extractTopPinnedNodes(rawTree, collapse.state.topPins) : { pinned: [], blocks: rawTree }),
@@ -501,9 +506,6 @@ export function NestedSidebar(
     }
   }, [agentStatus, ownEntityCwds]);
 
-  // Terminals and scripts are not rows: the row that carries their workspace counts them. Only
-  // workspaces in the tree count; the watcher re-renders only the rows whose workspace chips changed.
-  const [workspaceTerminals, setWorkspaceTerminals] = useState<TerminalIndex>(() => new Map());
   const sharedTerminals = useRef<ReadonlyMap<string, WorkspaceTerminals>>(new Map());
   sharedTerminals.current = shareUnchanged(sharedTerminals.current, workspaceTerminals, sameTerminalBucket);
   const terminalsStore = useKeyedStore(sharedTerminals.current);
@@ -809,7 +811,7 @@ export function NestedSidebar(
   // Hide unpinned projects left empty solely because their chats moved into the top pinned section.
   const projectBlocks = useMemo(() => {
     if (!projectRanks) return [];
-    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, workspaceProject, isChatProject, isProjectPinned).filter((block) =>
+    const shown = settings.showEmptyProjects ? blocks : filterEmptyProjectBlocks(blocks, occupiedProjects, isChatProject, isProjectPinned).filter((block) =>
       isProjectPinned(block.projectKey)
       || isChatProject(block.projectKey)
       || block.roots.length > 0
@@ -818,7 +820,7 @@ export function NestedSidebar(
     );
     // Keep the full tree for navigation and other grouping modes; omit only delegated project headers.
     return orderProjectBlocks(filterDelegatedProjectBlocks(shown, isProjectPinned), projectRanks, projectPinIndex);
-  }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, workspaceProject, isChatProject, topPinnedProjectKeys]);
+  }, [blocks, projectRanks, projectPinIndex, isProjectPinned, settings.showEmptyProjects, occupiedProjects, isChatProject, topPinnedProjectKeys]);
   const projectsGroupOf = useCallback((key: string) => {
     // All project pins can move among one another, never through the automatic-ranked projects.
     if (isProjectPinned(key)) return PROJECTS;

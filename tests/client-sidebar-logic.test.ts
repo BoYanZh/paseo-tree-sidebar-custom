@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 import { hiddenProjectKey } from "../shared/project-rpc.ts";
-import { displayedOrder, filterDelegatedProjectBlocks, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
+import { occupiedWorkspaces, displayedOrder, filterDelegatedProjectBlocks, filterEmptyProjectBlocks, unsavedLast, hiddenKeySet, isHiddenProject, keepHiddenSlots, orderKeyHost, reorderSection, replaceProjectOrderSlots, sectionSaved, visibleProjectBlocks } from "../client/sidebar-visibility.ts";
 import { applyOrder, move, placeAt, projectOrderKey } from "../shared/project-order.ts";
 import { orderProjectBlocks } from "../shared/host-sessions.ts";
 import { loadClient, plain } from "./helpers/client-sandbox.ts";
@@ -69,7 +69,7 @@ test("pinned remote projects stay visible and ordered while workspace snapshots 
 });
 
 test("Project grouping passes project pins to the empty-project filter", () => {
-  assert.match(source("client/nested-sidebar.tsx"), /filterEmptyProjectBlocks\(blocks, workspaceProject, isChatProject, isProjectPinned\)/);
+  assert.match(source("client/nested-sidebar.tsx"), /filterEmptyProjectBlocks\(blocks, occupiedProjects, isChatProject, isProjectPinned\)/);
 });
 
 describe("delegated project visibility", () => {
@@ -524,4 +524,15 @@ describe("latestActivityDay: a row is older only when nothing under it was activ
     assert.equal(latestActivityDay(agent("old", [agent("unknown")]), days), Infinity);
     assert.equal(latestActivityDay({ kind: "workspace", key: "ws", agentKey: null, children: [] }, days), Infinity);
   });
+});
+
+test("terminal-only workspaces disappear on close and return on reopen, idle chats stay", () => {
+  const agents = new Map([["idle", "chat"]]);
+  const terminals = new Set(["shell", "script"]);
+  const shown = () => ["empty", "chat", "shell", "script"].filter((key) => occupiedWorkspaces(agents, terminals).has(key));
+  assert.deepEqual(shown(), ["chat", "shell", "script"]);
+  terminals.delete("shell");
+  assert.deepEqual(shown(), ["chat", "script"]);
+  terminals.add("shell");
+  assert.deepEqual(shown(), ["chat", "shell", "script"]);
 });

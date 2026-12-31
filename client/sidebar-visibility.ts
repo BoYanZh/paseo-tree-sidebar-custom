@@ -4,6 +4,11 @@ import { legacyRoot } from "../shared/project-order";
 import { hiddenProjectKey, type HiddenProject } from "../shared/project-rpc";
 import type { ProjectTree } from "../shared/tree";
 
+/** Terminal index keys represent nonempty terminal or script buckets. */
+export function occupiedWorkspaces(agentWorkspace: ReadonlyMap<string, string>, terminalKeys: Iterable<string>) {
+  return new Set([...agentWorkspace.values(), ...terminalKeys]);
+}
+
 /** Host-scoped keys of the hidden projects: ids alone can repeat across hosts. */
 export function hiddenKeySet(hidden: readonly HiddenProject[]): ReadonlySet<string> {
   return new Set(hidden.map((h) => hiddenProjectKey(h.hostId, h.projectId)));
