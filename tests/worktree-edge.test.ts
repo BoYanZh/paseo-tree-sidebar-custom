@@ -158,6 +158,22 @@ describe("defaultBranch", () => {
     assert.equal(asGit(await getWorktreeInfo(repo)).defaultBranch, "master");
   });
 
+  test("dangling origin/HEAD pointing to a missing ref falls back to local branches", async () => {
+    const repo = join(root, "dangling-origin-head");
+    initRepo(repo, "master");
+    git(repo, "update-ref", "refs/remotes/origin/master", "HEAD");
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    assert.equal(asGit(await getWorktreeInfo(repo)).defaultBranch, "master");
+  });
+
+  test("dangling origin/HEAD is not fooled by a nested ref sharing its name as prefix", async () => {
+    const repo = join(root, "dangling-prefix-origin-head");
+    initRepo(repo, "master");
+    git(repo, "update-ref", "refs/remotes/origin/main/old", "HEAD");
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    assert.equal(asGit(await getWorktreeInfo(repo)).defaultBranch, "master");
+  });
+
   test("master only, and main beats master when both exist", async () => {
     const masterOnly = join(root, "master-only");
     initRepo(masterOnly, "master");

@@ -99,19 +99,25 @@ async function canonicalGitPath(value: string): Promise<string | null> {
 }
 
 async function findDefaultBranch(cwd: string): Promise<string | null> {
+  let remoteTarget: string | null = null;
   const remote = await git(cwd, "symbolic-ref", "--quiet", `${ORIGIN_PREFIX}HEAD`);
   if (failure(remote) === null) {
     const target = remote.stdout.replace(gitLineEnding, "");
-    if (target.startsWith(ORIGIN_PREFIX)) return target.slice(ORIGIN_PREFIX.length) || null;
+    if (target.startsWith(ORIGIN_PREFIX) && target.length > ORIGIN_PREFIX.length) {
+      remoteTarget = target;
+    }
   } else if (remote.timedOut || remote.spawnError || remote.truncated || remote.code === null) {
     return null;
   }
 
   const main = "refs/heads/main";
   const master = "refs/heads/master";
-  const local = await git(cwd, "for-each-ref", "--format=%(refname)", main, master);
+  const patterns = remoteTarget ? [remoteTarget, main, master] : [main, master];
+  const local = await git(cwd, "for-each-ref", "--format=%(refname)", ...patterns);
   if (failure(local) !== null) return null;
   const refs = new Set(local.stdout.split(/\r?\n/));
+  // Ignore a dangling origin/HEAD whose target ref no longer exists.
+  if (remoteTarget && refs.has(remoteTarget)) return remoteTarget.slice(ORIGIN_PREFIX.length);
   if (refs.has(main)) return "main";
   if (refs.has(master)) return "master";
   return null;
